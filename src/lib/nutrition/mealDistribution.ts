@@ -46,27 +46,21 @@ export function rebalanceMealPercentages(
   changedIndex: number,
   newValue: number
 ): number[] {
-  const clamped = Math.max(5, Math.min(70, Math.round(newValue)));
-  const remaining = 100 - clamped;
+  const clamped = Math.max(5, Math.min(60, Math.round(newValue)));
   const otherIndices = percentages.map((_, idx) => idx).filter((idx) => idx !== changedIndex);
-  const prevOtherSum = otherIndices.reduce((s, idx) => s + percentages[idx], 0);
-
-  const next = [...percentages];
+  const next = percentages.map((value) => Math.max(5, Math.min(60, Math.round(value))));
   next[changedIndex] = clamped;
-
-  let allocated = 0;
-  otherIndices.forEach((idx, pos) => {
-    if (pos === otherIndices.length - 1) {
-      next[idx] = Math.max(0, remaining - allocated);
-    } else {
-      const share =
-        prevOtherSum > 0
-          ? Math.round((percentages[idx] / prevOtherSum) * remaining)
-          : Math.round(remaining / otherIndices.length);
-      next[idx] = Math.max(0, share);
-      allocated += next[idx];
+  let difference = 100 - next.reduce((sum, value) => sum + value, 0);
+  while (difference !== 0) {
+    const direction = Math.sign(difference);
+    const candidates = otherIndices.filter((index) => direction > 0 ? next[index] < 60 : next[index] > 5);
+    if (candidates.length === 0) break;
+    for (const index of candidates) {
+      if (difference === 0) break;
+      next[index] += direction;
+      difference -= direction;
     }
-  });
+  }
 
   return next;
 }
@@ -122,6 +116,7 @@ export function calculateMealDistribution(params: {
   let percentages =
     customPercentages &&
     customPercentages.length === slots.length &&
+    customPercentages.every((value) => Number.isInteger(value) && value >= 5 && value <= 60) &&
     Math.abs(customPercentages.reduce((a, b) => a + b, 0) - 100) <= 0.5
       ? [...customPercentages]
       : slots.map((s) => s.defaultPct);
@@ -138,33 +133,11 @@ export function calculateMealDistribution(params: {
   const meals: MealPlanItem[] = slots.map((slot, index) => {
     const pct = percentages[index];
     const ratio = pct / 100;
-    const isSnack = slot.id.includes('snack');
-
-    // Allocate foods proportionally; snacks prioritize dairy, fruits, legumes_nuts
+    // Allocate each food according to the meal's share of daily energy.
     const foods: MealFoodAllocation[] = [];
     ediblePortions.forEach((portion) => {
-      let mealWeightRatio = ratio;
-      if (slots.length >= 4) {
-        const isMainGroup =
-          portion.food.group === 'grains' ||
-          portion.food.group === 'protein_meat' ||
-          portion.food.group === 'vegetables' ||
-          portion.food.group === 'fats_oils';
-
-        const mainMealsPctSum = slots
-          .map((s, i) => (!s.id.includes('snack') ? percentages[i] : 0))
-          .reduce((a, b) => a + b, 0);
-        const snackMealsPctSum = 100 - mainMealsPctSum;
-
-        if (isMainGroup && mainMealsPctSum > 0) {
-          mealWeightRatio = isSnack ? 0 : pct / mainMealsPctSum;
-        } else if (!isMainGroup && snackMealsPctSum > 0 && (portion.food.group === 'dairy' || portion.food.group === 'fruits')) {
-          mealWeightRatio = isSnack ? pct / snackMealsPctSum : 0;
-        }
-      }
-
-      const grams = Math.round(portion.grams * mealWeightRatio);
-      if (grams >= 5) {
+      const grams = Math.round(portion.grams * ratio);
+      if (grams > 0) {
         const factor = grams / 100;
         foods.push({
           foodName: portion.food.name,

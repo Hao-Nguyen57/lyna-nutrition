@@ -43,7 +43,7 @@ export function evaluateSafetyRules(profile: UserProfile, bmiValue: number): Saf
   const isAdultTargetAge = profile.age >= 19 && profile.age <= 59;
   if (!isAdultTargetAge && errors.length === 0) {
     warnings.push(
-      'Phiên bản MVP này ưu tiên người trưởng thành khỏe mạnh từ 19–59 tuổi. Với độ tuổi ngoài khoảng này, hệ thống không tự động áp dụng chế độ tăng/giảm cân.'
+      'Ứng dụng hỗ trợ người trưởng thành khỏe mạnh từ 19–59 tuổi. Vui lòng tham vấn bác sĩ hoặc chuyên gia dinh dưỡng.'
     );
   }
 
@@ -56,7 +56,7 @@ export function evaluateSafetyRules(profile: UserProfile, bmiValue: number): Saf
       eating_disorder_risk: 'Người có nguy cơ hoặc tiền sử rối loạn ăn uống',
     };
     warnings.push(
-      `Đối tượng đặc biệt (${conditionLabels[profile.specialCondition]}): Hệ thống không tự động đề xuất chế độ tăng/giảm cân. Vui lòng tham vấn bác sĩ hoặc chuyên gia dinh dưỡng lâm sàng.`
+      `Đối tượng đặc biệt (${conditionLabels[profile.specialCondition]}): Vui lòng tham vấn bác sĩ hoặc chuyên gia dinh dưỡng lâm sàng.`
     );
   }
 

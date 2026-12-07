@@ -44,6 +44,7 @@ interface DashboardLayoutProps {
   onSelectTab: (tab: NavTabId) => void;
   onCopySummary: () => Promise<boolean>;
   onPrint: () => void;
+  exportDisabled: boolean;
   onReset: () => void;
   children: React.ReactNode;
 }
@@ -53,6 +54,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   onSelectTab,
   onCopySummary,
   onPrint,
+  exportDisabled,
   onReset,
   children,
 }) => {
@@ -112,6 +114,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           <button
             type="button"
             onClick={handleCopy}
+            disabled={exportDisabled}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#F3F6F5] hover:bg-slate-200/70 text-xs font-semibold text-slate-700 transition-colors"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-[#176B57]" /> : <Copy className="w-3.5 h-3.5" />}
@@ -120,6 +123,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           <button
             type="button"
             onClick={onPrint}
+            disabled={exportDisabled}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -145,6 +149,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <button
               type="button"
               onClick={handleCopy}
+              disabled={exportDisabled}
               className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700"
               title="Sao chép kết quả"
             >
@@ -154,6 +159,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <button
               type="button"
               onClick={onPrint}
+              disabled={exportDisabled}
               className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700"
               title="In hoặc lưu PDF"
             >

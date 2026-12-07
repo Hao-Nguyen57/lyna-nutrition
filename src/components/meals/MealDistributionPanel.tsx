@@ -111,7 +111,10 @@ export const MealDistributionPanel: React.FC<MealDistributionPanelProps> = ({
                     <p className="text-[11px] text-slate-500">Chiếm {meal.percentage}% năng lượng ngày</p>
                   </div>
                 </div>
-                <span className="text-base font-bold text-[#176B57]">{meal.targetKcal} kcal</span>
+                <span className="text-right text-sm font-bold text-[#176B57]">
+                  Mục tiêu {meal.targetKcal} kcal<br />
+                  <span className="text-xs font-normal text-slate-600">Thực phẩm {meal.actualKcal} kcal</span>
+                </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2 my-3 text-center">

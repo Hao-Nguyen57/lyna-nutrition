@@ -9,6 +9,7 @@ import {
   computeNutritionPlan,
   evaluateSafetyRules,
   rebalanceMacroPercentages,
+  rebalanceMealPercentages,
 } from '../lib/nutrition';
 import { UserProfile } from '../types/user';
 
@@ -152,6 +153,17 @@ describe('Nutrition Engine - Macros, Portions & Meal Distribution', () => {
     expect(dist.meals.length).toBe(5);
     expect(dist.totalPercentage).toBe(100);
     expect(Math.abs(dist.kcalToleranceDiff)).toBeLessThanOrEqual(5);
+    for (const meal of dist.meals) {
+      expect(Math.abs(meal.actualKcal - portions.totals.kcal * meal.percentage / 100)).toBeLessThan(20);
+    }
+  });
+
+  it('keeps meal sliders within bounds after repeated adjustments', () => {
+    let percentages = [30, 40, 30];
+    percentages = rebalanceMealPercentages(percentages, 0, 5);
+    percentages = rebalanceMealPercentages(percentages, 1, 5);
+    expect(percentages.reduce((sum, value) => sum + value, 0)).toBe(100);
+    expect(percentages.every((value) => value >= 5 && value <= 60)).toBe(true);
   });
 });
 

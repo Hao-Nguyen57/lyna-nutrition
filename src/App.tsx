@@ -9,6 +9,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { PortionsPage } from './pages/PortionsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SourcesPage } from './pages/SourcesPage';
+import { SafetyBanner } from './components/common/SafetyBanner';
 import {
   buildNutritionSummaryText,
   copySummaryToClipboard,
@@ -19,8 +20,10 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
   const { profile, updateProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
+  const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
 
   const handleCopySummary = async () => {
+    if (blocked) return false;
     const text = buildNutritionSummaryText(profile, plan, portions, mealDistribution);
     return copySummaryToClipboard(text);
   };
@@ -30,10 +33,18 @@ export function App() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       onCopySummary={handleCopySummary}
-      onPrint={triggerPrintPdf}
+      onPrint={() => { if (!blocked) triggerPrintPdf(); }}
+      exportDisabled={blocked}
       onReset={resetProfile}
     >
-      {activeTab === 'overview' && (
+      {blocked && !['profile', 'knowledge', 'sources'].includes(activeTab) && (
+        <div>
+          <SafetyBanner safety={plan.safety} />
+          <p className="text-sm text-slate-700">Vui lòng kiểm tra hồ sơ hoặc tham vấn chuyên gia trước khi sử dụng kế hoạch dinh dưỡng.</p>
+          <button type="button" className="mt-4 text-[#176B57] font-semibold" onClick={() => setActiveTab('profile')}>Cập nhật hồ sơ →</button>
+        </div>
+      )}
+      {!blocked && activeTab === 'overview' && (
         <OverviewPage
           profile={profile}
           plan={plan}
@@ -53,7 +64,7 @@ export function App() {
         />
       )}
 
-      {activeTab === 'needs' && (
+      {!blocked && activeTab === 'needs' && (
         <NutritionNeedsPage
           profile={profile}
           plan={plan}
@@ -61,7 +72,7 @@ export function App() {
         />
       )}
 
-      {activeTab === 'portions' && (
+      {!blocked && activeTab === 'portions' && (
         <PortionsPage
           profile={profile}
           portions={portions}
@@ -69,7 +80,7 @@ export function App() {
         />
       )}
 
-      {activeTab === 'meals' && (
+      {!blocked && activeTab === 'meals' && (
         <MealDistributionPage
           profile={profile}
           mealDistribution={mealDistribution}
