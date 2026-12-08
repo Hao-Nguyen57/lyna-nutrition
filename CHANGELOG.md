@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## v0.2.1 – Smart Meal Redistribution (2026-12-08)
+
+### Tính năng bổ sung
+- **Quản lý trạng thái từng bữa ăn**: Hỗ trợ 4 trạng thái `PENDING` (Chưa ăn), `IN_PROGRESS` (Đang ghi nhận), `COMPLETED` (Đã hoàn thành) và `SKIPPED` (Đã bỏ bữa) kèm các nút *Bỏ bữa này*, *Khôi phục bữa ăn*, *Đánh dấu đã ăn / Mở lại bữa* và *Điều chỉnh khẩu phần*.
+- **Smart Meal Redistribution Engine (`redistributionEngine.ts`)**: Tự động tính toán lại năng lượng và Macro còn lại dựa trên lượng thực tế đã ăn, hỗ trợ 3 chế độ phân bổ:
+  1. `SMART_BALANCE` (Tự động cân bằng – mặc định)
+  2. `MAIN_MEAL_PRIORITY` (Ưu tiên bữa chính)
+  3. `CUSTOM_DISTRIBUTION` (Phân bổ thủ công tổng 100%)
+- **Bảo vệ khẩu phần thực tế & minh bạch dữ liệu**: Không dồn toàn bộ năng lượng vào 1 bữa, hiển thị rõ phần dinh dưỡng chưa thể phân bổ (`unallocatedNutrients`) và phần đã vượt (`excessNutrients`), không phân bổ số âm và không sửa bữa đã hoàn thành.
+- **Đề xuất món ăn thay thế cho bữa chính & bữa phụ**: Tách rõ danh sách **Món dự kiến trong kế hoạch (`plannedItems`)** và **Thực tế đã tiêu thụ (`items`)**, chỉ cộng vào tổng đã ăn sau khi người dùng bấm *Xác nhận đã ăn*.
+- **Giao diện xác nhận bỏ bữa & tổng quan phân bổ lại**: Bổ sung `SkipMealModal` (xem trước trước/sau khi bỏ bữa, cảnh báo nếu bữa đã có thực phẩm) và `MealRedistributionSummary`.
+- **LocalStorage Migration (`v2.1.0`)**: Tự động chuẩn hóa dữ liệu v0.2 cũ mà không mất lịch sử nhật ký.
+
 ## v0.2.0 – Food Diary & Calorie Tracker (2026-12-08)
 
 ### Tính năng mới

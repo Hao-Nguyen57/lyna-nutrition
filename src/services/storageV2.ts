@@ -1,9 +1,9 @@
-import { CustomRecipe, DailyDiary, UserFoodPreferences } from '../types/diary';
+import { CustomRecipe, DailyDiary, Meal, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { UserProfile } from '../types/user';
 import { loadUserProfile, saveUserProfile } from './storage';
 
-export const SCHEMA_VERSION = '2.0.0';
+export const SCHEMA_VERSION = '2.1.0';
 
 export const STORAGE_KEYS_V2 = {
   SCHEMA_VERSION: 'lyna_nutrition_schema_version',
@@ -55,12 +55,63 @@ function safeSetJson<T>(key: string, value: T): { ok: boolean; error?: string } 
   }
 }
 
+export function normalizeMealRecord(rawMeal: Partial<Meal> & Pick<Meal, 'id' | 'mealType' | 'label' | 'targetSnapshot' | 'items'>): Meal {
+  const actualItems = Array.isArray(rawMeal.items)
+    ? rawMeal.items
+    : Array.isArray(rawMeal.actualItems)
+    ? rawMeal.actualItems
+    : [];
+  const originalTarget = rawMeal.originalTarget ?? { ...rawMeal.targetSnapshot };
+  const status =
+    rawMeal.status ?? (actualItems.length > 0 ? 'IN_PROGRESS' : 'PENDING');
+
+  return {
+    id: rawMeal.id,
+    mealType: rawMeal.mealType,
+    label: rawMeal.label,
+    status,
+    targetSnapshot: rawMeal.targetSnapshot ?? originalTarget,
+    originalTarget,
+    adjustedTarget: rawMeal.adjustedTarget ?? null,
+    skippedAt: rawMeal.skippedAt ?? null,
+    skipReason: rawMeal.skipReason,
+    items: actualItems,
+    actualItems,
+    plannedItems: Array.isArray(rawMeal.plannedItems) ? rawMeal.plannedItems : [],
+    lastRedistributedAt: rawMeal.lastRedistributedAt ?? null,
+    notes: rawMeal.notes,
+  };
+}
+
+export function normalizeDiaryRecord(rawDiary: DailyDiary): DailyDiary {
+  return {
+    ...rawDiary,
+    meals: Array.isArray(rawDiary.meals)
+      ? rawDiary.meals.map((m) => normalizeMealRecord(m))
+      : [],
+    redistributionMode: rawDiary.redistributionMode ?? 'SMART_BALANCE',
+    customRedistributionPercentages:
+      rawDiary.customRedistributionPercentages ?? null,
+    redistribution: rawDiary.redistribution ?? null,
+  };
+}
+
 export function ensureV2StorageMigration(): void {
   try {
     const currentVer = window.localStorage.getItem(STORAGE_KEYS_V2.SCHEMA_VERSION);
-    if (!currentVer) {
-      // Preserve v0.1 profile and initialize v0.2 schema version
+    if (currentVer !== SCHEMA_VERSION) {
+      // Preserve v0.1 profile and migrate v0.2 diaries safely
       loadUserProfile();
+      const rawDiaries = safeGetJson<Record<string, DailyDiary>>(STORAGE_KEYS_V2.DIARIES, {});
+      const migrated: Record<string, DailyDiary> = {};
+      for (const [dateKey, diary] of Object.entries(rawDiaries)) {
+        if (diary && typeof diary === 'object') {
+          migrated[dateKey] = normalizeDiaryRecord(diary);
+        }
+      }
+      if (Object.keys(migrated).length > 0) {
+        saveDiaries(migrated);
+      }
       window.localStorage.setItem(STORAGE_KEYS_V2.SCHEMA_VERSION, SCHEMA_VERSION);
     }
   } catch {
@@ -69,7 +120,14 @@ export function ensureV2StorageMigration(): void {
 }
 
 export function loadDiaries(): Record<string, DailyDiary> {
-  return safeGetJson<Record<string, DailyDiary>>(STORAGE_KEYS_V2.DIARIES, {});
+  const raw = safeGetJson<Record<string, DailyDiary>>(STORAGE_KEYS_V2.DIARIES, {});
+  const normalized: Record<string, DailyDiary> = {};
+  for (const [dateKey, diary] of Object.entries(raw)) {
+    if (diary && typeof diary === 'object') {
+      normalized[dateKey] = normalizeDiaryRecord(diary);
+    }
+  }
+  return normalized;
 }
 
 export function saveDiaries(diaries: Record<string, DailyDiary>) {
@@ -156,11 +214,18 @@ export function validateAndImportDataJson(rawJson: string): {
       return { ok: false, error: 'Thiếu cấu trúc nhật ký ăn uống trong tệp sao lưu.' };
     }
 
+    const normalizedDiaries: Record<string, DailyDiary> = {};
+    for (const [dateKey, diary] of Object.entries(parsed.diaries)) {
+      if (diary && typeof diary === 'object') {
+        normalizedDiaries[dateKey] = normalizeDiaryRecord(diary);
+      }
+    }
+
     const normalized: FullExportPayloadV2 = {
-      schemaVersion: parsed.schemaVersion ?? SCHEMA_VERSION,
+      schemaVersion: SCHEMA_VERSION,
       exportedAt: parsed.exportedAt ?? new Date().toISOString(),
       profile: parsed.profile,
-      diaries: parsed.diaries,
+      diaries: normalizedDiaries,
       customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
       customRecipes: Array.isArray(parsed.customRecipes) ? parsed.customRecipes : [],
       preferences: parsed.preferences ?? DEFAULT_FOOD_PREFERENCES,

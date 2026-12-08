@@ -1,5 +1,18 @@
 import React, { useState } from 'react';
-import { Copy, Edit3, Plus, Trash2, Utensils } from 'lucide-react';
+import {
+  ArrowRight,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  Copy,
+  Edit3,
+  Plus,
+  RotateCcw,
+  SkipForward,
+  Trash2,
+  Utensils,
+} from 'lucide-react';
+import { MEAL_STATUS_LABELS } from '../../lib/diary/diaryEngine';
 import { sumNutrients } from '../../lib/diary/portionMath';
 import { Meal, MealTypeId } from '../../types/diary';
 
@@ -8,9 +21,19 @@ interface MealDiaryCardProps {
   isLocked: boolean;
   canCopyPrevDay: boolean;
   onAddFood: (mealType: MealTypeId) => void;
-  onUpdateWeight: (mealType: MealTypeId, itemId: string, newWeightG: number, foodId: string) => void;
+  onUpdateWeight: (
+    mealType: MealTypeId,
+    itemId: string,
+    newWeightG: number,
+    foodId: string
+  ) => void;
   onRemoveItem: (mealType: MealTypeId, itemId: string) => void;
   onCopyPrevDay: (mealType: MealTypeId) => void;
+  onRequestSkip: (meal: Meal) => void;
+  onRestoreMeal: (mealType: MealTypeId) => void;
+  onCompleteMeal: (mealType: MealTypeId) => void;
+  onConfirmPlannedItem: (mealType: MealTypeId, itemId: string) => void;
+  onRemovePlannedItem: (mealType: MealTypeId, itemId: string) => void;
 }
 
 export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
@@ -21,33 +44,153 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
   onUpdateWeight,
   onRemoveItem,
   onCopyPrevDay,
+  onRequestSkip,
+  onRestoreMeal,
+  onCompleteMeal,
+  onConfirmPlannedItem,
+  onRemovePlannedItem,
 }) => {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editWeight, setEditWeight] = useState<number>(100);
 
   const agg = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot));
   const consumedKcal = agg.totals.energyKcal;
-  const targetKcal = meal.targetSnapshot.targetEnergyKcal;
-  const pct = targetKcal > 0 ? Math.round((consumedKcal / targetKcal) * 100) : 0;
+  const originalTarget = meal.originalTarget ?? meal.targetSnapshot;
+  const activeTarget = meal.adjustedTarget ?? originalTarget;
+  const hasAdjustedTarget = Boolean(meal.adjustedTarget);
+
+  const isSkipped = meal.status === 'SKIPPED';
+  const isCompleted = meal.status === 'COMPLETED';
+  const mealActionsDisabled = isLocked || isSkipped;
+
+  const pct =
+    activeTarget.targetEnergyKcal > 0
+      ? Math.round((consumedKcal / activeTarget.targetEnergyKcal) * 100)
+      : 0;
+
+  const statusBadgeClass: Record<Meal['status'], string> = {
+    PENDING: 'bg-slate-100 text-slate-600',
+    IN_PROGRESS: 'bg-[#4D86C5]/15 text-[#376ba6]',
+    COMPLETED: 'bg-[#54A987]/20 text-[#176B57]',
+    SKIPPED: 'bg-slate-200/80 text-slate-600', // Neutral tone, never alarming
+  };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+    <div
+      className={`rounded-2xl border p-4 sm:p-5 space-y-3 transition-colors ${
+        isSkipped
+          ? 'bg-slate-50/90 border-slate-200/80'
+          : 'bg-white border-slate-200/80'
+      }`}
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-[#176B57]/10 text-[#176B57] flex items-center justify-center shrink-0">
+      <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
+        <div className="flex items-start gap-2.5">
+          <div
+            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+              isSkipped
+                ? 'bg-slate-200/80 text-slate-500'
+                : 'bg-[#176B57]/10 text-[#176B57]'
+            }`}
+          >
             <Utensils className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="text-sm font-semibold text-slate-900">{meal.label}</h4>
-            <p className="text-[11px] text-slate-500">
-              Đã ghi nhận: <strong className="text-slate-800">{consumedKcal}</strong> / {targetKcal} kcal ({pct}%)
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h4
+                className={`text-sm font-semibold ${
+                  isSkipped ? 'text-slate-500' : 'text-slate-900'
+                }`}
+              >
+                {meal.label}
+              </h4>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusBadgeClass[meal.status]}`}
+              >
+                {MEAL_STATUS_LABELS[meal.status]}
+              </span>
+            </div>
+
+            <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                Thực tế: <strong className="text-slate-800">{consumedKcal} kcal</strong>
+              </span>
+              <span>·</span>
+              {isSkipped ? (
+                <span>Mục tiêu ban đầu: {originalTarget.targetEnergyKcal} kcal</span>
+              ) : hasAdjustedTarget ? (
+                <span className="inline-flex items-center gap-1">
+                  Ban đầu {originalTarget.targetEnergyKcal}
+                  <ArrowRight className="w-3 h-3 text-slate-400" />
+                  <strong className="text-[#176B57]">
+                    Điều chỉnh {activeTarget.targetEnergyKcal} kcal
+                  </strong>{' '}
+                  ({pct}%)
+                </span>
+              ) : (
+                <span>
+                  Mục tiêu: {originalTarget.targetEnergyKcal} kcal ({pct}%)
+                </span>
+              )}
+            </div>
+
+            {isSkipped && meal.skipReason && (
+              <p className="text-[11px] text-slate-500 mt-0.5 italic">
+                Lý do: {meal.skipReason}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {canCopyPrevDay && !isLocked && (
+        {/* Action buttons */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!isLocked && isSkipped && (
+            <button
+              type="button"
+              onClick={() => onRestoreMeal(meal.mealType)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Khôi phục bữa ăn
+            </button>
+          )}
+
+          {!isLocked && isCompleted && (
+            <button
+              type="button"
+              onClick={() => onRestoreMeal(meal.mealType)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Mở lại bữa
+            </button>
+          )}
+
+          {!isLocked && !isSkipped && !isCompleted && (
+            <>
+              <button
+                type="button"
+                onClick={() => onRequestSkip(meal)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                title="Bỏ bữa này và phân bổ lại dinh dưỡng"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                <span>Bỏ bữa này</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onCompleteMeal(meal.mealType)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#176B57]/30 text-xs font-medium text-[#176B57] hover:bg-[#176B57]/5"
+                title="Đánh dấu đã hoàn thành bữa ăn"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Đánh dấu đã ăn</span>
+              </button>
+            </>
+          )}
+
+          {canCopyPrevDay && !mealActionsDisabled && !isCompleted && (
             <button
               type="button"
               onClick={() => onCopyPrevDay(meal.mealType)}
@@ -58,51 +201,117 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
               <span className="hidden sm:inline">Chép hôm qua</span>
             </button>
           )}
-          <button
-            type="button"
-            disabled={isLocked}
-            onClick={() => onAddFood(meal.mealType)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] text-white text-xs font-semibold hover:bg-[#135948] disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Thêm món
-          </button>
+
+          {!isSkipped && !isCompleted && (
+            <button
+              type="button"
+              disabled={mealActionsDisabled}
+              onClick={() => onAddFood(meal.mealType)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] text-white text-xs font-semibold hover:bg-[#135948] disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Thêm món
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Macro summary bar */}
+      {/* Macro summary bar (Actual vs Original / Adjusted target) */}
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         <div className="rounded-lg bg-[#4D86C5]/10 py-1.5 px-2">
           <span className="text-[10px] text-slate-500 block">Protein</span>
-          <span className="font-bold text-[#4D86C5]">
-            {agg.totals.proteinG ?? 0} g
-          </span>
+          <span className="font-bold text-[#4D86C5]">{agg.totals.proteinG ?? 0} g</span>
+          {!isSkipped && (
+            <span className="text-[10px] text-slate-500 block">
+              MT: {activeTarget.proteinTargetG}g
+              {hasAdjustedTarget ? ` (gốc ${originalTarget.proteinTargetG}g)` : ''}
+            </span>
+          )}
         </div>
         <div className="rounded-lg bg-[#54A987]/10 py-1.5 px-2">
           <span className="text-[10px] text-slate-500 block">Carb</span>
-          <span className="font-bold text-[#54A987]">
-            {agg.totals.carbohydrateG ?? 0} g
-          </span>
+          <span className="font-bold text-[#54A987]">{agg.totals.carbohydrateG ?? 0} g</span>
+          {!isSkipped && (
+            <span className="text-[10px] text-slate-500 block">
+              MT: {activeTarget.carbohydrateTargetG}g
+              {hasAdjustedTarget ? ` (gốc ${originalTarget.carbohydrateTargetG}g)` : ''}
+            </span>
+          )}
         </div>
         <div className="rounded-lg bg-[#DDA649]/10 py-1.5 px-2">
           <span className="text-[10px] text-slate-500 block">Lipid</span>
-          <span className="font-bold text-[#DDA649]">
-            {agg.totals.fatG ?? 0} g
-          </span>
+          <span className="font-bold text-[#DDA649]">{agg.totals.fatG ?? 0} g</span>
+          {!isSkipped && (
+            <span className="text-[10px] text-slate-500 block">
+              MT: {activeTarget.fatTargetG}g
+              {hasAdjustedTarget ? ` (gốc ${originalTarget.fatTargetG}g)` : ''}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Items list */}
+      {/* Planned items section (clearly separated from Actual consumed!) */}
+      {meal.plannedItems && meal.plannedItems.length > 0 && !isSkipped && (
+        <div className="rounded-xl border border-dashed border-[#72B5A0] bg-[#F3F6F5]/70 p-3 space-y-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#176B57]">
+            <CalendarClock className="w-3.5 h-3.5" />
+            <span>Món dự kiến trong kế hoạch (chưa cộng vào tổng đã ăn)</span>
+          </div>
+          <div className="divide-y divide-slate-200/70">
+            {meal.plannedItems.map((pItem) => (
+              <div
+                key={pItem.id}
+                className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-medium text-slate-800">{pItem.foodNameSnapshot}</span>
+                  <span className="text-[11px] text-slate-500 ml-1.5">
+                    {pItem.weightG}g · {pItem.nutrientsSnapshot.energyKcal} kcal (P{' '}
+                    {pItem.nutrientsSnapshot.proteinG ?? '—'}g)
+                  </span>
+                </div>
+                {!isLocked && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onConfirmPlannedItem(meal.mealType, pItem.id)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#176B57] text-white text-[11px] font-semibold hover:bg-[#135948]"
+                    >
+                      <Check className="w-3 h-3" />
+                      Xác nhận đã ăn
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemovePlannedItem(meal.mealType, pItem.id)}
+                      className="p-1 rounded-lg text-slate-400 hover:text-[#C76C58]"
+                      title="Xóa khỏi kế hoạch"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Actual Consumed Items list */}
       {meal.items.length === 0 ? (
-        <div className="rounded-xl bg-[#F3F6F5] py-4 px-3 text-center text-xs text-slate-500">
-          Chưa có món ăn nào trong {meal.label.toLowerCase()}.
+        <div className="rounded-xl bg-[#F3F6F5] py-3.5 px-3 text-center text-xs text-slate-500">
+          {isSkipped
+            ? `${meal.label} đã được bỏ qua. Nhu cầu dinh dưỡng đã được tính toán lại cho các bữa còn lại.`
+            : `Chưa có món ăn thực tế nào trong ${meal.label.toLowerCase()}.`}
         </div>
       ) : (
         <div className="divide-y divide-slate-100">
           {meal.items.map((item) => {
             const isEditing = editingItemId === item.id;
             return (
-              <div key={item.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div
+                key={item.id}
+                className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+              >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs sm:text-sm font-medium text-slate-900">
@@ -124,14 +333,16 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {item.weightG} g
                     {item.portionLabelSnapshot ? ` (${item.portionLabelSnapshot})` : ''} ·{' '}
-                    <strong className="text-slate-700">{item.nutrientsSnapshot.energyKcal} kcal</strong> · P{' '}
-                    {item.nutrientsSnapshot.proteinG ?? '—'}g / C{' '}
+                    <strong className="text-slate-700">
+                      {item.nutrientsSnapshot.energyKcal} kcal
+                    </strong>{' '}
+                    · P {item.nutrientsSnapshot.proteinG ?? '—'}g / C{' '}
                     {item.nutrientsSnapshot.carbohydrateG ?? '—'}g / L{' '}
                     {item.nutrientsSnapshot.fatG ?? '—'}g
                   </p>
                 </div>
 
-                {!isLocked && (
+                {!isLocked && !isCompleted && (
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isEditing ? (
                       <>
@@ -165,7 +376,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                             setEditWeight(item.weightG);
                           }}
                           className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                          title="Sửa khối lượng"
+                          title="Điều chỉnh khẩu phần"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>

@@ -7,16 +7,27 @@ import {
 } from '../lib/diary/dateUtils';
 import {
   addMealItemToDiary,
+  addPlannedItemToMeal,
+  addSnackMealToDiary,
+  completeMealInDiary,
+  confirmPlannedItemAsEaten,
   copyMealFromSourceDiary,
   createDailyDiary,
   createMealItemFromFood,
   removeMealItemFromDiary,
+  removePlannedItemFromMeal,
+  restoreMealInDiary,
+  skipMealInDiary,
   summarizeDailyDiary,
   syncMealsWithProfilePreserveItems,
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
 import { generateDailyInsights } from '../lib/diary/insightsEngine';
 import { generateFoodRecommendations } from '../lib/diary/recommendationEngine';
+import {
+  applyRedistributionToDiary,
+  computeMealRedistribution,
+} from '../lib/diary/redistributionEngine';
 import {
   AppSettingsV2,
   ensureV2StorageMigration,
@@ -39,6 +50,7 @@ import {
   DailyDiary,
   EntryMethod,
   MealTypeId,
+  RedistributionMode,
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
@@ -85,24 +97,45 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
 
   const allFoods = useMemo(() => [...customFoods, ...FOOD_DATABASE_V2], [customFoods]);
 
-  // Active diary for selectedDate (read-only view if not yet logged, or created on first mutation)
+  const redistributionOpts = useCallback(
+    (diary: DailyDiary, modeOverride?: RedistributionMode, customOverride?: Record<string, number> | null) => ({
+      foods: allFoods,
+      mode: modeOverride ?? diary.redistributionMode ?? 'SMART_BALANCE',
+      customPercentages:
+        customOverride !== undefined ? customOverride : diary.customRedistributionPercentages,
+      favoriteFoodIds: preferences.favoriteFoodIds,
+      excludedFoodIds: preferences.excludedFoodIds,
+      dietaryPreferences: preferences.dietaryPreferences,
+    }),
+    [allFoods, preferences]
+  );
+
+  // Active diary for selectedDate (dynamically synced with profile & live redistribution)
   const activeDiary = useMemo(() => {
     const existing = diaries[selectedDate];
-    if (existing) {
-      return syncMealsWithProfilePreserveItems(existing, profile);
-    }
-    return createDailyDiary(selectedDate, profile, plan, appSettings.timezone);
-  }, [diaries, selectedDate, profile, plan, appSettings.timezone]);
+    const base = existing
+      ? syncMealsWithProfilePreserveItems(existing, profile)
+      : createDailyDiary(selectedDate, profile, plan, appSettings.timezone);
+
+    return applyRedistributionToDiary(base, redistributionOpts(base));
+  }, [diaries, selectedDate, profile, plan, appSettings.timezone, redistributionOpts]);
+
+  const activeRedistribution = useMemo(
+    () =>
+      activeDiary.redistribution ??
+      computeMealRedistribution(activeDiary, redistributionOpts(activeDiary)),
+    [activeDiary, redistributionOpts]
+  );
 
   const activeSummary = useMemo(() => summarizeDailyDiary(activeDiary), [activeDiary]);
 
   const todayDiary = useMemo(() => {
     const existing = diaries[todayStr];
-    if (existing) {
-      return syncMealsWithProfilePreserveItems(existing, profile);
-    }
-    return createDailyDiary(todayStr, profile, plan, appSettings.timezone);
-  }, [diaries, todayStr, profile, plan, appSettings.timezone]);
+    const base = existing
+      ? syncMealsWithProfilePreserveItems(existing, profile)
+      : createDailyDiary(todayStr, profile, plan, appSettings.timezone);
+    return applyRedistributionToDiary(base, redistributionOpts(base));
+  }, [diaries, todayStr, profile, plan, appSettings.timezone, redistributionOpts]);
 
   const todaySummary = useMemo(() => summarizeDailyDiary(todayDiary), [todayDiary]);
 
@@ -114,7 +147,9 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
   const todayRecommendations = useMemo(() => {
     const remainingMealsCount = Math.max(
       1,
-      todayDiary.meals.filter((m) => m.items.length === 0).length
+      todayDiary.meals.filter(
+        (m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS'
+      ).length
     );
     return generateFoodRecommendations({
       foods: allFoods,
@@ -136,7 +171,9 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
   const activeRecommendations = useMemo(() => {
     const remainingMealsCount = Math.max(
       1,
-      activeDiary.meals.filter((m) => m.items.length === 0).length
+      activeDiary.meals.filter(
+        (m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS'
+      ).length
     );
     return generateFoodRecommendations({
       foods: allFoods,
@@ -167,6 +204,26 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
     [profile, plan, appSettings.timezone]
   );
 
+  const mutateSelectedDiary = useCallback(
+    (
+      dateStr: string,
+      updater: (base: DailyDiary) => DailyDiary,
+      modeOverride?: RedistributionMode,
+      customOverride?: Record<string, number> | null
+    ) => {
+      setDiaries((prev) => {
+        const base = ensureDiaryForMutation(prev, dateStr);
+        const modified = updater(base);
+        const redistributed = applyRedistributionToDiary(
+          modified,
+          redistributionOpts(modified, modeOverride, customOverride)
+        );
+        return { ...prev, [dateStr]: redistributed };
+      });
+    },
+    [ensureDiaryForMutation, redistributionOpts]
+  );
+
   const addFoodToMeal = useCallback(
     (params: {
       date?: string;
@@ -192,11 +249,9 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
         entryMethod: params.entryMethod,
       });
 
-      setDiaries((prev) => {
-        const base = ensureDiaryForMutation(prev, targetDate);
-        const updated = addMealItemToDiary(base, params.mealType, item);
-        return { ...prev, [targetDate]: updated };
-      });
+      mutateSelectedDiary(targetDate, (base) =>
+        addMealItemToDiary(base, params.mealType, item)
+      );
 
       setPreferences((prev) => ({
         ...prev,
@@ -208,36 +263,141 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
 
       return { ok: true };
     },
-    [selectedDate, appSettings.timezone, ensureDiaryForMutation]
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
   );
 
   const updateItemWeight = useCallback(
     (mealType: MealTypeId, itemId: string, newWeightG: number, foodId: string) => {
       const food = allFoods.find((f) => f.id === foodId);
-      setDiaries((prev) => {
-        const base = ensureDiaryForMutation(prev, selectedDate);
-        const updated = updateMealItemWeight(
-          base,
-          mealType,
-          itemId,
-          newWeightG,
-          food?.nutrientsPer100g
-        );
-        return { ...prev, [selectedDate]: updated };
-      });
+      mutateSelectedDiary(selectedDate, (base) =>
+        updateMealItemWeight(base, mealType, itemId, newWeightG, food?.nutrientsPer100g)
+      );
     },
-    [allFoods, selectedDate, ensureDiaryForMutation]
+    [allFoods, selectedDate, mutateSelectedDiary]
   );
 
   const removeItem = useCallback(
     (mealType: MealTypeId, itemId: string) => {
-      setDiaries((prev) => {
-        const base = ensureDiaryForMutation(prev, selectedDate);
-        const updated = removeMealItemFromDiary(base, mealType, itemId);
-        return { ...prev, [selectedDate]: updated };
-      });
+      mutateSelectedDiary(selectedDate, (base) =>
+        removeMealItemFromDiary(base, mealType, itemId)
+      );
     },
-    [selectedDate, ensureDiaryForMutation]
+    [selectedDate, mutateSelectedDiary]
+  );
+
+  // Smart Meal Redistribution actions
+  const skipMeal = useCallback(
+    (
+      mealType: MealTypeId,
+      mode: RedistributionMode,
+      skipReason?: string,
+      customPercentages?: Record<string, number> | null
+    ) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      mutateSelectedDiary(
+        selectedDate,
+        (base) => skipMealInDiary(base, mealType, skipReason),
+        mode,
+        customPercentages !== undefined ? customPercentages : null
+      );
+    },
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+  );
+
+  const restoreMeal = useCallback(
+    (mealType: MealTypeId) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      mutateSelectedDiary(selectedDate, (base) => restoreMealInDiary(base, mealType));
+    },
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+  );
+
+  const completeMeal = useCallback(
+    (mealType: MealTypeId) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      mutateSelectedDiary(selectedDate, (base) => completeMealInDiary(base, mealType));
+    },
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+  );
+
+  const changeRedistributionMode = useCallback(
+    (mode: RedistributionMode, customPercentages?: Record<string, number> | null) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      mutateSelectedDiary(
+        selectedDate,
+        (base) => ({
+          ...base,
+          redistributionMode: mode,
+          customRedistributionPercentages:
+            customPercentages !== undefined
+              ? customPercentages
+              : base.customRedistributionPercentages,
+        }),
+        mode,
+        customPercentages
+      );
+    },
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+  );
+
+  const addSnackMeal = useCallback(
+    (snackType: MealTypeId) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      mutateSelectedDiary(selectedDate, (base) => addSnackMealToDiary(base, snackType));
+    },
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+  );
+
+  const applyRecommendationToPlan = useCallback(
+    (params: { mealType: MealTypeId; foodId: string; weightG: number }) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      const food = allFoods.find((f) => f.id === params.foodId);
+      if (!food) return;
+      const planned = createMealItemFromFood({
+        food,
+        weightG: params.weightG,
+        quantity: params.weightG,
+        portionId: null,
+        entryMethod: 'recommendation',
+      });
+      mutateSelectedDiary(selectedDate, (base) =>
+        addPlannedItemToMeal(base, params.mealType, planned)
+      );
+    },
+    [allFoods, selectedDate, appSettings.timezone, mutateSelectedDiary]
+  );
+
+  const removePlannedItem = useCallback(
+    (mealType: MealTypeId, itemId: string) => {
+      mutateSelectedDiary(selectedDate, (base) =>
+        removePlannedItemFromMeal(base, mealType, itemId)
+      );
+    },
+    [selectedDate, mutateSelectedDiary]
+  );
+
+  const confirmPlannedItem = useCallback(
+    (mealType: MealTypeId, itemId: string) => {
+      mutateSelectedDiary(selectedDate, (base) =>
+        confirmPlannedItemAsEaten(base, mealType, itemId)
+      );
+    },
+    [selectedDate, mutateSelectedDiary]
+  );
+
+  const previewSkipMeal = useCallback(
+    (
+      mealType: MealTypeId,
+      mode: RedistributionMode,
+      customPercentages?: Record<string, number> | null
+    ) => {
+      const simulated = skipMealInDiary(activeDiary, mealType);
+      return computeMealRedistribution(
+        simulated,
+        redistributionOpts(simulated, mode, customPercentages)
+      );
+    },
+    [activeDiary, redistributionOpts]
   );
 
   const toggleDayComplete = useCallback(() => {
@@ -263,14 +423,12 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
       const sourceMeal = sourceDiary.meals.find((m) => m.mealType === mealType);
       if (!sourceMeal || sourceMeal.items.length === 0) return false;
 
-      setDiaries((prev) => {
-        const base = ensureDiaryForMutation(prev, selectedDate);
-        const updated = copyMealFromSourceDiary(base, sourceDiary, mealType);
-        return { ...prev, [selectedDate]: updated };
-      });
+      mutateSelectedDiary(selectedDate, (base) =>
+        copyMealFromSourceDiary(base, sourceDiary, mealType)
+      );
       return true;
     },
-    [selectedDate, appSettings.timezone, diaries, ensureDiaryForMutation]
+    [selectedDate, appSettings.timezone, diaries, mutateSelectedDiary]
   );
 
   const toggleFavoriteFood = useCallback((foodId: string) => {
@@ -338,6 +496,7 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
     setAppSettings,
     storageWarning,
     activeDiary,
+    activeRedistribution,
     activeSummary,
     activeInsights,
     activeRecommendations,
@@ -347,6 +506,15 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
     addFoodToMeal,
     updateItemWeight,
     removeItem,
+    skipMeal,
+    restoreMeal,
+    completeMeal,
+    changeRedistributionMode,
+    addSnackMeal,
+    applyRecommendationToPlan,
+    removePlannedItem,
+    confirmPlannedItem,
+    previewSkipMeal,
     toggleDayComplete,
     copyMealFromPreviousDay,
     toggleFavoriteFood,

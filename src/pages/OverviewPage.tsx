@@ -197,19 +197,38 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {todayDiary.meals.map((meal) => {
               const mealAgg = sumNutrients(meal.items.map((i) => i.nutrientsSnapshot));
+              const isSkipped = meal.status === 'SKIPPED';
+              const activeMealTarget = meal.adjustedTarget ?? meal.originalTarget ?? meal.targetSnapshot;
               return (
                 <button
                   key={meal.mealType}
                   type="button"
                   onClick={() => onNavigate('diary')}
-                  className="text-left bg-white rounded-xl border border-slate-200/80 p-3 hover:border-[#176B57] transition-colors"
+                  className={`text-left rounded-xl border p-3 transition-colors ${
+                    isSkipped
+                      ? 'bg-slate-50 border-slate-200 text-slate-500'
+                      : 'bg-white border-slate-200/80 hover:border-[#176B57]'
+                  }`}
                 >
-                  <p className="text-xs font-semibold text-slate-900">{meal.label}</p>
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-xs font-semibold text-slate-900">{meal.label}</p>
+                    {isSkipped && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-medium">
+                        Đã bỏ
+                      </span>
+                    )}
+                    {meal.status === 'COMPLETED' && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#54A987]/20 text-[#176B57] font-medium">
+                        Xong
+                      </span>
+                    )}
+                  </div>
                   <p className="text-sm font-bold text-[#176B57] mt-1">
-                    {mealAgg.totals.energyKcal} / {meal.targetSnapshot.targetEnergyKcal} kcal
+                    {mealAgg.totals.energyKcal} / {isSkipped ? 0 : activeMealTarget.targetEnergyKcal} kcal
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {meal.items.length} món đã ghi nhận
+                    {meal.adjustedTarget && !isSkipped ? ' · Đã điều chỉnh' : ''}
                   </p>
                 </button>
               );

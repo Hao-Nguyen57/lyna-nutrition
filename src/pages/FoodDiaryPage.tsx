@@ -8,7 +8,10 @@ import {
   DailyDiary,
   DailyInsightItem,
   EntryMethod,
+  Meal,
+  MealRedistribution,
   MealTypeId,
+  RedistributionMode,
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
@@ -19,6 +22,8 @@ import { FoodRecommendationCard } from '../components/diary/FoodRecommendationCa
 import { FoodSearchDialog } from '../components/diary/FoodSearchDialog';
 import { MacroProgressCard } from '../components/diary/MacroProgressCard';
 import { MealDiaryCard } from '../components/diary/MealDiaryCard';
+import { MealRedistributionSummary } from '../components/diary/MealRedistributionSummary';
+import { SkipMealModal } from '../components/diary/SkipMealModal';
 
 interface FoodDiaryPageProps {
   todayStr: string;
@@ -26,6 +31,7 @@ interface FoodDiaryPageProps {
   isSelectedDateFuture: boolean;
   diaries: Record<string, DailyDiary>;
   activeDiary: DailyDiary;
+  activeRedistribution: MealRedistribution;
   activeSummary: DailyDiarySummary;
   activeInsights: DailyInsightItem[];
   activeRecommendations: RecommendationOutput;
@@ -54,6 +60,29 @@ interface FoodDiaryPageProps {
   ) => void;
   onRemoveItem: (mealType: MealTypeId, itemId: string) => void;
   onCopyMealPrevDay: (mealType: MealTypeId) => boolean;
+  onSkipMeal: (
+    mealType: MealTypeId,
+    mode: RedistributionMode,
+    skipReason?: string
+  ) => void;
+  onRestoreMeal: (mealType: MealTypeId) => void;
+  onCompleteMeal: (mealType: MealTypeId) => void;
+  onChangeRedistributionMode: (
+    mode: RedistributionMode,
+    customPercentages?: Record<string, number> | null
+  ) => void;
+  onAddSnackMeal: (snackType: MealTypeId) => void;
+  onApplyRecommendationToPlan: (params: {
+    mealType: MealTypeId;
+    foodId: string;
+    weightG: number;
+  }) => void;
+  onRemovePlannedItem: (mealType: MealTypeId, itemId: string) => void;
+  onConfirmPlannedItem: (mealType: MealTypeId, itemId: string) => void;
+  onPreviewSkipMeal: (
+    mealType: MealTypeId,
+    mode: RedistributionMode
+  ) => MealRedistribution;
   onToggleFavorite: (foodId: string) => void;
   onSaveCustomFood: (food: Food) => void;
   onSaveRecipe: (recipe: CustomRecipe) => void;
@@ -66,6 +95,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   isSelectedDateFuture,
   diaries,
   activeDiary,
+  activeRedistribution,
   activeSummary,
   activeInsights,
   activeRecommendations,
@@ -81,6 +111,15 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onUpdateItemWeight,
   onRemoveItem,
   onCopyMealPrevDay,
+  onSkipMeal,
+  onRestoreMeal,
+  onCompleteMeal,
+  onChangeRedistributionMode,
+  onAddSnackMeal,
+  onApplyRecommendationToPlan,
+  onRemovePlannedItem,
+  onConfirmPlannedItem,
+  onPreviewSkipMeal,
   onToggleFavorite,
   onSaveCustomFood,
   onSaveRecipe,
@@ -88,6 +127,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
 }) => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [targetMeal, setTargetMeal] = useState<MealTypeId>('breakfast');
+  const [skippingMeal, setSkippingMeal] = useState<Meal | null>(null);
 
   const prevDateStr = shiftDateString(selectedDate, -1);
   const prevDiary = diaries[prevDateStr];
@@ -116,6 +156,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   };
 
   const target = activeDiary.nutritionTargetSnapshot;
+  const isDayLocked = isSelectedDateFuture || activeDiary.isComplete;
 
   return (
     <div className="space-y-6">
@@ -223,34 +264,52 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               <MealDiaryCard
                 key={meal.mealType}
                 meal={meal}
-                isLocked={isSelectedDateFuture || activeDiary.isComplete}
+                isLocked={isDayLocked}
                 canCopyPrevDay={hasPrevItems}
                 onAddFood={handleOpenAdd}
                 onUpdateWeight={onUpdateItemWeight}
                 onRemoveItem={onRemoveItem}
                 onCopyPrevDay={onCopyMealPrevDay}
+                onRequestSkip={(m) => setSkippingMeal(m)}
+                onRestoreMeal={onRestoreMeal}
+                onCompleteMeal={onCompleteMeal}
+                onConfirmPlannedItem={onConfirmPlannedItem}
+                onRemovePlannedItem={onRemovePlannedItem}
               />
             );
           })}
         </div>
       </div>
 
-      {/* Smart Food Recommendation */}
+      {/* Smart Meal Redistribution Summary & Per-Meal Smart Recommendations */}
+      <MealRedistributionSummary
+        diary={activeDiary}
+        redistribution={activeRedistribution}
+        isLocked={isDayLocked}
+        onChangeMode={onChangeRedistributionMode}
+        onAddSnackMeal={onAddSnackMeal}
+        onApplyToPlan={onApplyRecommendationToPlan}
+        onConfirmEaten={handleConfirmRecommendation}
+      />
+
+      {/* Overall Smart Food Recommendation (v0.2 preserved) */}
       <FoodRecommendationCard
         output={activeRecommendations}
-        meals={activeDiary.meals}
-        isLocked={isSelectedDateFuture || activeDiary.isComplete}
+        meals={activeDiary.meals.filter((m) => m.status !== 'SKIPPED')}
+        isLocked={isDayLocked || activeRedistribution.isDayEndedNoMealsLeft}
         onConfirmAdd={handleConfirmRecommendation}
       />
 
       {/* Mobile Floating Quick-Add Button */}
-      {!isSelectedDateFuture && !activeDiary.isComplete && (
+      {!isDayLocked && !activeRedistribution.isDayEndedNoMealsLeft && (
         <button
           type="button"
           onClick={() => {
-            const nextEmpty =
-              activeDiary.meals.find((m) => m.items.length === 0)?.mealType ?? 'breakfast';
-            handleOpenAdd(nextEmpty);
+            const nextEligible =
+              activeDiary.meals.find(
+                (m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS'
+              )?.mealType ?? 'breakfast';
+            handleOpenAdd(nextEligible);
           }}
           className="lg:hidden fixed right-4 bottom-20 z-20 inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-[#176B57] text-white text-xs font-semibold shadow-md"
         >
@@ -258,6 +317,13 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
           Thêm món
         </button>
       )}
+
+      <SkipMealModal
+        meal={skippingMeal}
+        onClose={() => setSkippingMeal(null)}
+        onPreview={onPreviewSkipMeal}
+        onConfirmSkip={onSkipMeal}
+      />
 
       <FoodSearchDialog
         isOpen={dialogOpen}

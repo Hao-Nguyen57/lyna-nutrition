@@ -9,7 +9,20 @@ export type MealTypeId =
   | 'dinner'
   | 'evening_snack';
 
-export type EntryMethod = 'search' | 'manual' | 'recipe' | 'recommendation' | 'copied';
+export type MealStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'SKIPPED';
+
+export type RedistributionMode =
+  | 'SMART_BALANCE'
+  | 'MAIN_MEAL_PRIORITY'
+  | 'CUSTOM_DISTRIBUTION';
+
+export type EntryMethod =
+  | 'search'
+  | 'manual'
+  | 'recipe'
+  | 'recommendation'
+  | 'copied'
+  | 'planned_confirmed';
 
 export interface MealItem {
   id: string;
@@ -40,8 +53,20 @@ export interface Meal {
   id: string;
   mealType: MealTypeId;
   label: string;
+  status: MealStatus;
+  /** v0.2 backward-compatible active target (mirrors originalTarget unless redistributed) */
   targetSnapshot: MealTargetSnapshot;
+  originalTarget: MealTargetSnapshot;
+  adjustedTarget: MealTargetSnapshot | null;
+  skippedAt: string | null;
+  skipReason?: string;
+  /** Actual consumed items (canonical field kept for v0.2 compatibility) */
   items: MealItem[];
+  /** Mirror of actual consumed items per v0.2 redistribution schema */
+  actualItems: MealItem[];
+  /** Planned items not yet eaten - never counted in actual consumed totals */
+  plannedItems: MealItem[];
+  lastRedistributedAt: string | null;
   notes?: string;
 }
 
@@ -57,6 +82,71 @@ export interface NutritionTargetSnapshot {
   formulaVersion: string;
 }
 
+export interface RemainingNutrientSummary {
+  energyKcal: number;
+  proteinG: number;
+  carbohydrateG: number;
+  fatG: number;
+  fiberG: number | null;
+}
+
+export interface ExcessNutrientSummary {
+  energyKcal: number;
+  proteinG: number;
+  carbohydrateG: number;
+  fatG: number;
+}
+
+export interface UnallocatedNutrientSummary {
+  energyKcal: number;
+  proteinG: number;
+  carbohydrateG: number;
+  fatG: number;
+}
+
+export interface MealRedistributionRecommendation {
+  mealType: MealTypeId;
+  foodId: string;
+  foodName: string;
+  categoryLabel: string;
+  preparationState: 'raw' | 'cooked' | 'ready';
+  suggestedWeightG: number;
+  suggestedPortionLabel: string | null;
+  nutrients: NutrientValues;
+  reason: string;
+  actionHint: string;
+  coveragePercent: number;
+  score: number;
+  alternatives: Array<{
+    foodId: string;
+    foodName: string;
+    suggestedWeightG: number;
+    nutrients: NutrientValues;
+  }>;
+}
+
+export interface MealRedistribution {
+  id: string;
+  date: string;
+  skippedMealIds: string[];
+  eligibleMealIds: string[];
+  redistributionMode: RedistributionMode;
+  customPercentages: Record<string, number> | null;
+  dailyNutritionTargetSnapshot: NutritionTargetSnapshot;
+  actualConsumedSnapshot: NutrientValues;
+  remainingNutrients: RemainingNutrientSummary;
+  excessNutrients: ExcessNutrientSummary;
+  originalDistribution: Record<string, MealTargetSnapshot>;
+  adjustedDistribution: Record<string, MealTargetSnapshot>;
+  unallocatedNutrients: UnallocatedNutrientSummary;
+  recommendedFoods: Record<string, MealRedistributionRecommendation[]>;
+  warnings: string[];
+  isDayEndedNoMealsLeft: boolean;
+  hasIncompleteData: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DailyDiary {
   id: string;
   date: string; // YYYY-MM-DD in user timezone
@@ -64,6 +154,9 @@ export interface DailyDiary {
   profileId: string;
   nutritionTargetSnapshot: NutritionTargetSnapshot;
   meals: Meal[];
+  redistributionMode: RedistributionMode;
+  customRedistributionPercentages: Record<string, number> | null;
+  redistribution: MealRedistribution | null;
   isComplete: boolean;
   createdAt: string;
   updatedAt: string;

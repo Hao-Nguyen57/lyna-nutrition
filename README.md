@@ -16,6 +16,7 @@ Dự án thuộc hệ sinh thái chăm sóc sức khỏe khách hàng của **Ly
 - **Thư viện 104 thực phẩm Việt Nam**: Chia 13 nhóm, tách riêng sống/chín, tìm kiếm có dấu/không dấu/gần đúng, quy đổi khẩu phần thực tế và đơn vị mật độ `ml` có kiểm soát.
 - **Tạo món thủ công & Công thức từ nguyên liệu**: Lưu vào thư viện cá nhân, tính dinh dưỡng theo khẩu phần.
 - **Smart Food Recommendation**: Đề xuất 3–5 thực phẩm phù hợp nhất cho năng lượng và Macro còn lại, kiểm tra ràng buộc đa chất (không AI API).
+- **Smart Meal Redistribution (Bỏ bữa & Phân bổ lại thông minh)**: Hỗ trợ trạng thái từng bữa (`Chưa ăn`, `Đang ghi nhận`, `Đã hoàn thành`, `Đã bỏ bữa`), 3 chế độ phân bổ lại (*Tự động cân bằng*, *Ưu tiên bữa chính*, *Phân bổ thủ công*), tách riêng kế hoạch dự kiến (`plannedItems`) và thực tế đã ăn (`actualItems`), minh bạch phần chưa thể phân bổ và phần vượt mục tiêu.
 - **Lịch sử & Báo cáo dinh dưỡng**: Biểu đồ xu hướng 7/14/30 ngày, phân tách ngày hoàn thành và ngày trống, xuất/nhập JSON và xuất CSV hỗ trợ tiếng Việt.
 
 ## Cài đặt và chạy trên máy tính

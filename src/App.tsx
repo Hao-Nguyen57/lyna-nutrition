@@ -58,6 +58,7 @@ export function App() {
           isSelectedDateFuture={diaryState.isSelectedDateFuture}
           diaries={diaryState.diaries}
           activeDiary={diaryState.activeDiary}
+          activeRedistribution={diaryState.activeRedistribution}
           activeSummary={diaryState.activeSummary}
           activeInsights={diaryState.activeInsights}
           activeRecommendations={diaryState.activeRecommendations}
@@ -75,6 +76,15 @@ export function App() {
           onUpdateItemWeight={diaryState.updateItemWeight}
           onRemoveItem={diaryState.removeItem}
           onCopyMealPrevDay={diaryState.copyMealFromPreviousDay}
+          onSkipMeal={diaryState.skipMeal}
+          onRestoreMeal={diaryState.restoreMeal}
+          onCompleteMeal={diaryState.completeMeal}
+          onChangeRedistributionMode={diaryState.changeRedistributionMode}
+          onAddSnackMeal={diaryState.addSnackMeal}
+          onApplyRecommendationToPlan={diaryState.applyRecommendationToPlan}
+          onRemovePlannedItem={diaryState.removePlannedItem}
+          onConfirmPlannedItem={diaryState.confirmPlannedItem}
+          onPreviewSkipMeal={diaryState.previewSkipMeal}
           onToggleFavorite={diaryState.toggleFavoriteFood}
           onSaveCustomFood={diaryState.addCustomFood}
           onSaveRecipe={diaryState.saveRecipe}

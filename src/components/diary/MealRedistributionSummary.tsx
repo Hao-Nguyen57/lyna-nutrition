@@ -1,0 +1,497 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  BookmarkPlus,
+  Check,
+  Info,
+  Plus,
+  Sliders,
+  Sparkles,
+} from 'lucide-react';
+import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
+import {
+  normalizeCustomPercentages,
+  rebalanceCustomRedistributionPercentages,
+  SNACK_MEAL_TYPES,
+} from '../../lib/diary/redistributionEngine';
+import {
+  DailyDiary,
+  MealRedistribution,
+  MealTypeId,
+  RedistributionMode,
+} from '../../types/diary';
+
+interface MealRedistributionSummaryProps {
+  diary: DailyDiary;
+  redistribution: MealRedistribution;
+  isLocked: boolean;
+  onChangeMode: (
+    mode: RedistributionMode,
+    customPercentages?: Record<string, number> | null
+  ) => void;
+  onAddSnackMeal: (snackType: MealTypeId) => void;
+  onApplyToPlan: (params: { mealType: MealTypeId; foodId: string; weightG: number }) => void;
+  onConfirmEaten: (params: { mealType: MealTypeId; foodId: string; weightG: number }) => void;
+}
+
+const MODE_LABELS: Record<RedistributionMode, string> = {
+  SMART_BALANCE: 'Tự động cân bằng',
+  MAIN_MEAL_PRIORITY: 'Ưu tiên bữa chính',
+  CUSTOM_DISTRIBUTION: 'Phân bổ thủ công',
+};
+
+export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps> = ({
+  diary,
+  redistribution,
+  isLocked,
+  onChangeMode,
+  onAddSnackMeal,
+  onApplyToPlan,
+  onConfirmEaten,
+}) => {
+  const [altIdxMap, setAltIdxMap] = useState<Record<string, number>>({});
+  const [feedbackKey, setFeedbackKey] = useState<string | null>(null);
+  const [activeRecMeal, setActiveRecMeal] = useState<string>(
+    redistribution.eligibleMealIds[0] ?? ''
+  );
+
+  const eligibleTypes = redistribution.eligibleMealIds as MealTypeId[];
+  const selectedRecMeal = eligibleTypes.includes(activeRecMeal as MealTypeId)
+    ? (activeRecMeal as MealTypeId)
+    : eligibleTypes[0];
+
+  const currentCustomPcts = normalizeCustomPercentages(
+    eligibleTypes,
+    redistribution.customPercentages
+  );
+
+  const availableSnacksToAdd = SNACK_MEAL_TYPES.filter(
+    (st) => !diary.meals.some((m) => m.mealType === st)
+  );
+
+  const hasExcess =
+    redistribution.excessNutrients.energyKcal > 0 ||
+    redistribution.excessNutrients.proteinG > 0 ||
+    redistribution.excessNutrients.carbohydrateG > 0 ||
+    redistribution.excessNutrients.fatG > 0;
+
+  const hasUnallocated =
+    redistribution.unallocatedNutrients.energyKcal > 0 ||
+    redistribution.unallocatedNutrients.proteinG > 0;
+
+  const activeMealRecs = selectedRecMeal
+    ? redistribution.recommendedFoods[selectedRecMeal] ?? []
+    : [];
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-5">
+      {/* Header + 3 Mode Switcher */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-[#176B57]/10 text-[#176B57] flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">
+              Phân bổ lại dinh dưỡng thông minh (Smart Redistribution)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Đã bỏ: <strong>{redistribution.skippedMealIds.length}</strong> bữa · Còn lại:{' '}
+              <strong>{redistribution.eligibleMealIds.length}</strong> bữa chưa hoàn thành
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(Object.keys(MODE_LABELS) as RedistributionMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              disabled={isLocked}
+              onClick={() =>
+                onChangeMode(
+                  mode,
+                  mode === 'CUSTOM_DISTRIBUTION' ? currentCustomPcts : null
+                )
+              }
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-40 ${
+                redistribution.redistributionMode === mode
+                  ? 'bg-[#176B57] text-white border-[#176B57]'
+                  : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
+              }`}
+            >
+              {MODE_LABELS[mode]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Remaining & Excess Summary Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        <div className="rounded-xl bg-[#F3F6F5] p-3">
+          <span className="text-slate-500 block">Năng lượng còn lại</span>
+          <strong className="text-sm text-[#176B57] mt-0.5 block">
+            {redistribution.remainingNutrients.energyKcal} kcal
+          </strong>
+        </div>
+        <div className="rounded-xl bg-[#F3F6F5] p-3">
+          <span className="text-slate-500 block">Protein còn lại</span>
+          <strong className="text-sm text-[#4D86C5] mt-0.5 block">
+            {redistribution.remainingNutrients.proteinG} g
+          </strong>
+        </div>
+        <div className="rounded-xl bg-[#F3F6F5] p-3">
+          <span className="text-slate-500 block">Carb còn lại</span>
+          <strong className="text-sm text-[#54A987] mt-0.5 block">
+            {redistribution.remainingNutrients.carbohydrateG} g
+          </strong>
+        </div>
+        <div className="rounded-xl bg-[#F3F6F5] p-3">
+          <span className="text-slate-500 block">Lipid còn lại</span>
+          <strong className="text-sm text-[#DDA649] mt-0.5 block">
+            {redistribution.remainingNutrients.fatG} g
+          </strong>
+        </div>
+      </div>
+
+      {/* Separate Excess Display (Never negative demand) */}
+      {hasExcess && (
+        <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="font-semibold text-slate-800">Phần đã vượt mục tiêu ngày:</span>
+          {redistribution.excessNutrients.energyKcal > 0 && (
+            <span>Năng lượng +{redistribution.excessNutrients.energyKcal} kcal</span>
+          )}
+          {redistribution.excessNutrients.proteinG > 0 && (
+            <span>Protein +{redistribution.excessNutrients.proteinG} g</span>
+          )}
+          {redistribution.excessNutrients.carbohydrateG > 0 && (
+            <span>Carb +{redistribution.excessNutrients.carbohydrateG} g</span>
+          )}
+          {redistribution.excessNutrients.fatG > 0 && (
+            <span>Lipid +{redistribution.excessNutrients.fatG} g</span>
+          )}
+        </div>
+      )}
+
+      {/* Custom Distribution Sliders */}
+      {redistribution.redistributionMode === 'CUSTOM_DISTRIBUTION' &&
+        eligibleTypes.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-[#F3F6F5]/60 p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-[#176B57]" />
+                Tỷ lệ phân bổ phần còn lại giữa {eligibleTypes.length} bữa (Tổng: 100%)
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {eligibleTypes.map((mt) => (
+                <div key={mt} className="bg-white rounded-xl p-3 border border-slate-200/80">
+                  <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                    <span className="text-slate-800">{MEAL_TYPE_LABELS[mt]}</span>
+                    <span className="text-[#176B57]">{currentCustomPcts[mt] ?? 0}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    disabled={isLocked || eligibleTypes.length === 1}
+                    value={currentCustomPcts[mt] ?? 0}
+                    onChange={(e) => {
+                      const next = rebalanceCustomRedistributionPercentages(
+                        eligibleTypes,
+                        currentCustomPcts,
+                        mt,
+                        Number(e.target.value)
+                      );
+                      onChangeMode('CUSTOM_DISTRIBUTION', next);
+                    }}
+                    className="w-full h-1.5 rounded-lg cursor-pointer"
+                    aria-label={`Tỷ lệ phân bổ thủ công ${MEAL_TYPE_LABELS[mt]}`}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+      {/* Before vs After Comparison Table */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            So sánh phân bổ trước & sau điều chỉnh
+          </h4>
+          {!isLocked && availableSnacksToAdd.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onAddSnackMeal(availableSnacksToAdd[0])}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[11px] font-semibold text-[#176B57]"
+            >
+              <Plus className="w-3 h-3" />
+              Thêm {MEAL_TYPE_LABELS[availableSnacksToAdd[0]]}
+            </button>
+          )}
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-[#F3F6F5] text-slate-500 font-semibold">
+                <th className="py-2.5 px-3">Bữa ăn</th>
+                <th className="py-2.5 px-3">Trạng thái</th>
+                <th className="py-2.5 px-3 text-right">Ban đầu</th>
+                <th className="py-2.5 px-3 text-right">Sau điều chỉnh</th>
+                <th className="py-2.5 px-3 text-right">Macro điều chỉnh (P/C/L)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {diary.meals.map((meal) => {
+                const orig = redistribution.originalDistribution[meal.mealType];
+                const adj = redistribution.adjustedDistribution[meal.mealType];
+                const statusBadge =
+                  meal.status === 'SKIPPED'
+                    ? 'bg-slate-100 text-slate-500'
+                    : meal.status === 'COMPLETED'
+                    ? 'bg-[#54A987]/15 text-[#176B57]'
+                    : meal.status === 'IN_PROGRESS'
+                    ? 'bg-[#4D86C5]/15 text-[#376ba6]'
+                    : 'bg-slate-100 text-slate-600';
+                const statusText =
+                  meal.status === 'SKIPPED'
+                    ? 'Đã bỏ bữa'
+                    : meal.status === 'COMPLETED'
+                    ? 'Đã hoàn thành'
+                    : meal.status === 'IN_PROGRESS'
+                    ? 'Đang ghi nhận'
+                    : 'Chưa ăn';
+
+                return (
+                  <tr
+                    key={meal.mealType}
+                    className={meal.status === 'SKIPPED' ? 'bg-slate-50/70 text-slate-400' : ''}
+                  >
+                    <td className="py-2.5 px-3 font-medium text-slate-800">{meal.label}</td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusBadge}`}
+                      >
+                        {statusText}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      {orig?.targetEnergyKcal ?? 0} kcal
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-semibold whitespace-nowrap">
+                      {meal.status === 'SKIPPED' ? (
+                        <span className="text-slate-400">0 kcal</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[#176B57]">
+                          {orig && adj && orig.targetEnergyKcal !== adj.targetEnergyKcal && (
+                            <ArrowRight className="w-3 h-3 text-slate-400" />
+                          )}
+                          {adj?.targetEnergyKcal ?? 0} kcal
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600">
+                      {meal.status === 'SKIPPED'
+                        ? '—'
+                        : `${adj?.proteinTargetG ?? 0}g / ${adj?.carbohydrateTargetG ?? 0}g / ${adj?.fatTargetG ?? 0}g`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Unallocated & Warnings */}
+      {(hasUnallocated || redistribution.warnings.length > 0) && (
+        <div className="space-y-2">
+          {hasUnallocated && (
+            <div className="rounded-xl bg-[#F3F6F5] border border-slate-200 p-3.5 text-xs text-slate-700">
+              <p className="font-semibold text-slate-900">
+                Lượng dinh dưỡng chưa thể phân bổ hết trong giới hạn khẩu phần hợp lý:
+              </p>
+              <p className="mt-1">
+                <strong>{redistribution.unallocatedNutrients.energyKcal} kcal</strong> · Protein{' '}
+                <strong>{redistribution.unallocatedNutrients.proteinG} g</strong> · Carb{' '}
+                <strong>{redistribution.unallocatedNutrients.carbohydrateG} g</strong> · Lipid{' '}
+                <strong>{redistribution.unallocatedNutrients.fatG} g</strong>
+              </p>
+            </div>
+          )}
+
+          {redistribution.warnings.map((w, idx) => (
+            <div
+              key={idx}
+              className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-start gap-2 text-xs text-slate-600"
+            >
+              <Info className="w-4 h-4 text-[#176B57] shrink-0 mt-0.5" />
+              <span>{w}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Per-meal Smart Recommendations */}
+      {!redistribution.isDayEndedNoMealsLeft && eligibleTypes.length > 0 && (
+        <div className="space-y-3 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Đề xuất món ăn thay thế cho từng bữa còn lại
+            </h4>
+            <div className="flex flex-wrap gap-1.5">
+              {eligibleTypes.map((mt) => (
+                <button
+                  key={mt}
+                  type="button"
+                  onClick={() => setActiveRecMeal(mt)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                    selectedRecMeal === mt
+                      ? 'bg-[#176B57] text-white'
+                      : 'bg-[#F3F6F5] text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {MEAL_TYPE_LABELS[mt]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeMealRecs.length === 0 ? (
+            <div className="rounded-xl bg-[#F3F6F5] p-4 text-xs text-slate-600">
+              Không có đề xuất thêm món cho {selectedRecMeal ? MEAL_TYPE_LABELS[selectedRecMeal] : 'bữa này'} (năng lượng còn lại quá nhỏ hoặc không có thực phẩm phù hợp với ràng buộc hiện tại).
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {activeMealRecs.map((rec) => {
+                const key = `${rec.mealType}_${rec.foodId}`;
+                const altIdx = altIdxMap[key] ?? -1;
+                const active =
+                  altIdx >= 0 && rec.alternatives[altIdx]
+                    ? {
+                        foodId: rec.alternatives[altIdx].foodId,
+                        foodName: rec.alternatives[altIdx].foodName,
+                        weightG: rec.alternatives[altIdx].suggestedWeightG,
+                        nutrients: rec.alternatives[altIdx].nutrients,
+                      }
+                    : {
+                        foodId: rec.foodId,
+                        foodName: rec.foodName,
+                        weightG: rec.suggestedWeightG,
+                        nutrients: rec.nutrients,
+                      };
+
+                return (
+                  <div
+                    key={key}
+                    className="rounded-xl border border-slate-200/80 bg-[#F3F6F5]/60 p-3.5 flex flex-col justify-between gap-2.5"
+                  >
+                    <div>
+                      <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#176B57]/10 text-[#176B57]">
+                        {rec.actionHint}
+                      </span>
+                      <div className="flex items-start justify-between gap-2 mt-1.5">
+                        <h5 className="text-xs sm:text-sm font-semibold text-slate-900">
+                          {active.foodName}
+                        </h5>
+                        <span className="text-xs font-bold text-[#176B57] whitespace-nowrap">
+                          {active.weightG} g
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                        {rec.reason}
+                      </p>
+                      <p className="text-[11px] text-slate-700 mt-1.5 font-medium">
+                        {active.nutrients.energyKcal} kcal · P {active.nutrients.proteinG ?? '—'}g · C{' '}
+                        {active.nutrients.carbohydrateG ?? '—'}g · L {active.nutrients.fatG ?? '—'}g
+                        {active.nutrients.fiberG !== null ? ` · Xơ ${active.nutrients.fiberG}g` : ''}
+                      </p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        Đáp ứng ~{rec.coveragePercent}% nhu cầu còn lại của bữa
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-slate-200/70">
+                      <div className="flex items-center gap-1.5">
+                        {rec.alternatives.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next =
+                                altIdx + 1 >= rec.alternatives.length ? -1 : altIdx + 1;
+                              setAltIdxMap((prev) => ({ ...prev, [key]: next }));
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            <ArrowLeftRight className="w-3 h-3" />
+                            Đổi món
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() => {
+                            onApplyToPlan({
+                              mealType: rec.mealType,
+                              foodId: active.foodId,
+                              weightG: active.weightG,
+                            });
+                            setFeedbackKey(`plan_${key}`);
+                            setTimeout(() => setFeedbackKey(null), 1400);
+                          }}
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-white border border-[#176B57]/40 text-[11px] font-semibold text-[#176B57] hover:bg-[#176B57]/5 disabled:opacity-40"
+                        >
+                          {feedbackKey === `plan_${key}` ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              Đã lên kế hoạch
+                            </>
+                          ) : (
+                            <>
+                              <BookmarkPlus className="w-3 h-3" />
+                              Vào kế hoạch
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => {
+                          onConfirmEaten({
+                            mealType: rec.mealType,
+                            foodId: active.foodId,
+                            weightG: active.weightG,
+                          });
+                          setFeedbackKey(`eat_${key}`);
+                          setTimeout(() => setFeedbackKey(null), 1400);
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#176B57] text-white text-[11px] font-semibold hover:bg-[#135948] disabled:opacity-40"
+                      >
+                        {feedbackKey === `eat_${key}` ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            Đã ghi nhận
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3 h-3" />
+                            Xác nhận đã ăn
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -3,6 +3,8 @@ import {
   EntryMethod,
   Meal,
   MealItem,
+  MealStatus,
+  MealTargetSnapshot,
   MealTypeId,
   NutritionStatusId,
   NutritionTargetSnapshot,
@@ -23,12 +25,28 @@ export const MEAL_TYPE_LABELS: Record<MealTypeId, string> = {
   evening_snack: 'Bữa phụ tối',
 };
 
+export const MEAL_STATUS_LABELS: Record<MealStatus, string> = {
+  PENDING: 'Chưa ăn',
+  IN_PROGRESS: 'Đang ghi nhận',
+  COMPLETED: 'Đã hoàn thành',
+  SKIPPED: 'Đã bỏ bữa',
+};
+
 const MEAL_ORDER_BY_COUNT: Record<number, MealTypeId[]> = {
   3: ['breakfast', 'lunch', 'dinner'],
   4: ['breakfast', 'lunch', 'afternoon_snack', 'dinner'],
   5: ['breakfast', 'morning_snack', 'lunch', 'afternoon_snack', 'dinner'],
   6: ['breakfast', 'morning_snack', 'lunch', 'afternoon_snack', 'dinner', 'evening_snack'],
 };
+
+const ALL_MEAL_ORDER: MealTypeId[] = [
+  'breakfast',
+  'morning_snack',
+  'lunch',
+  'afternoon_snack',
+  'dinner',
+  'evening_snack',
+];
 
 export function buildTargetSnapshot(plan: NutritionPlanSummary): NutritionTargetSnapshot {
   return {
@@ -41,6 +59,20 @@ export function buildTargetSnapshot(plan: NutritionPlanSummary): NutritionTarget
     fatTarget: plan.macros.lipidGrams,
     goalType: plan.energy.effectiveGoal,
     formulaVersion: 'lyna-engine-v0.1',
+  };
+}
+
+function buildMealTarget(
+  targetSnapshot: NutritionTargetSnapshot,
+  pct: number
+): MealTargetSnapshot {
+  const ratio = pct / 100;
+  return {
+    targetEnergyKcal: Math.round(targetSnapshot.targetEnergy * ratio),
+    proteinTargetG: Math.round(targetSnapshot.proteinTarget * ratio * 10) / 10,
+    carbohydrateTargetG: Math.round(targetSnapshot.carbohydrateTarget * ratio * 10) / 10,
+    fatTargetG: Math.round(targetSnapshot.fatTarget * ratio * 10) / 10,
+    percentageOfDay: pct,
   };
 }
 
@@ -57,19 +89,20 @@ export function createEmptyMealsForProfile(
 
   return mealTypes.map((mealType, idx) => {
     const pct = pcts[idx] ?? 25;
-    const ratio = pct / 100;
+    const baseTarget = buildMealTarget(targetSnapshot, pct);
     return {
       id: `meal_${mealType}`,
       mealType,
       label: MEAL_TYPE_LABELS[mealType],
-      targetSnapshot: {
-        targetEnergyKcal: Math.round(targetSnapshot.targetEnergy * ratio),
-        proteinTargetG: Math.round(targetSnapshot.proteinTarget * ratio * 10) / 10,
-        carbohydrateTargetG: Math.round(targetSnapshot.carbohydrateTarget * ratio * 10) / 10,
-        fatTargetG: Math.round(targetSnapshot.fatTarget * ratio * 10) / 10,
-        percentageOfDay: pct,
-      },
+      status: 'PENDING',
+      targetSnapshot: baseTarget,
+      originalTarget: { ...baseTarget },
+      adjustedTarget: null,
+      skippedAt: null,
       items: [],
+      actualItems: [],
+      plannedItems: [],
+      lastRedistributedAt: null,
     };
   });
 }
@@ -89,6 +122,9 @@ export function createDailyDiary(
     profileId: profile.id,
     nutritionTargetSnapshot: targetSnapshot,
     meals: createEmptyMealsForProfile(profile, targetSnapshot),
+    redistributionMode: 'SMART_BALANCE',
+    customRedistributionPercentages: null,
+    redistribution: null,
     isComplete: false,
     createdAt: now,
     updatedAt: now,
@@ -96,7 +132,7 @@ export function createDailyDiary(
 }
 
 /**
- * Khi người dùng thay đổi số bữa ăn trong hồ sơ, giữ nguyên các bữa đã có dữ liệu
+ * Khi người dùng thay đổi số bữa ăn trong hồ sơ, giữ nguyên các bữa đã có dữ liệu/trạng thái
  * và chỉ bổ sung hoặc sắp xếp lại mà không xóa món đã nhập.
  */
 export function syncMealsWithProfilePreserveItems(
@@ -116,19 +152,18 @@ export function syncMealsWithProfilePreserveItems(
   const nextMeals: Meal[] = [];
   desiredTypes.forEach((mealType, idx) => {
     const pct = pcts[idx] ?? 25;
-    const ratio = pct / 100;
+    const baseTarget = buildMealTarget(diary.nutritionTargetSnapshot, pct);
     const existing = existingByType.get(mealType);
     if (existing) {
+      const actualItems = existing.items ?? existing.actualItems ?? [];
       nextMeals.push({
         ...existing,
-        targetSnapshot: {
-          targetEnergyKcal: Math.round(diary.nutritionTargetSnapshot.targetEnergy * ratio),
-          proteinTargetG: Math.round(diary.nutritionTargetSnapshot.proteinTarget * ratio * 10) / 10,
-          carbohydrateTargetG:
-            Math.round(diary.nutritionTargetSnapshot.carbohydrateTarget * ratio * 10) / 10,
-          fatTargetG: Math.round(diary.nutritionTargetSnapshot.fatTarget * ratio * 10) / 10,
-          percentageOfDay: pct,
-        },
+        status: existing.status ?? (actualItems.length > 0 ? 'IN_PROGRESS' : 'PENDING'),
+        targetSnapshot: existing.status === 'COMPLETED' ? existing.targetSnapshot : baseTarget,
+        originalTarget: existing.status === 'COMPLETED' ? existing.originalTarget : { ...baseTarget },
+        items: actualItems,
+        actualItems,
+        plannedItems: existing.plannedItems ?? [],
       });
       existingByType.delete(mealType);
     } else {
@@ -136,29 +171,67 @@ export function syncMealsWithProfilePreserveItems(
         id: `meal_${mealType}`,
         mealType,
         label: MEAL_TYPE_LABELS[mealType],
-        targetSnapshot: {
-          targetEnergyKcal: Math.round(diary.nutritionTargetSnapshot.targetEnergy * ratio),
-          proteinTargetG: Math.round(diary.nutritionTargetSnapshot.proteinTarget * ratio * 10) / 10,
-          carbohydrateTargetG:
-            Math.round(diary.nutritionTargetSnapshot.carbohydrateTarget * ratio * 10) / 10,
-          fatTargetG: Math.round(diary.nutritionTargetSnapshot.fatTarget * ratio * 10) / 10,
-          percentageOfDay: pct,
-        },
+        status: 'PENDING',
+        targetSnapshot: baseTarget,
+        originalTarget: { ...baseTarget },
+        adjustedTarget: null,
+        skippedAt: null,
         items: [],
+        actualItems: [],
+        plannedItems: [],
+        lastRedistributedAt: null,
       });
     }
   });
 
-  // Giữ lại các bữa cũ có món ăn nếu số bữa giảm xuống
+  // Giữ lại các bữa cũ có món ăn, có kế hoạch hoặc đã có trạng thái đặc biệt nếu số bữa giảm xuống
   existingByType.forEach((leftoverMeal) => {
-    if (leftoverMeal.items.length > 0) {
+    if (
+      leftoverMeal.items.length > 0 ||
+      (leftoverMeal.plannedItems && leftoverMeal.plannedItems.length > 0) ||
+      leftoverMeal.status === 'SKIPPED' ||
+      leftoverMeal.status === 'COMPLETED'
+    ) {
       nextMeals.push(leftoverMeal);
     }
   });
 
+  nextMeals.sort(
+    (a, b) => ALL_MEAL_ORDER.indexOf(a.mealType) - ALL_MEAL_ORDER.indexOf(b.mealType)
+  );
+
   return {
     ...diary,
     meals: nextMeals,
+  };
+}
+
+export function addSnackMealToDiary(diary: DailyDiary, snackType: MealTypeId): DailyDiary {
+  if (diary.meals.some((m) => m.mealType === snackType)) return diary;
+  const baseTarget = buildMealTarget(diary.nutritionTargetSnapshot, 10);
+  const newMeal: Meal = {
+    id: `meal_${snackType}`,
+    mealType: snackType,
+    label: MEAL_TYPE_LABELS[snackType],
+    status: 'PENDING',
+    targetSnapshot: baseTarget,
+    originalTarget: { ...baseTarget },
+    adjustedTarget: null,
+    skippedAt: null,
+    items: [],
+    actualItems: [],
+    plannedItems: [],
+    lastRedistributedAt: null,
+  };
+
+  const nextMeals = [...diary.meals, newMeal].sort(
+    (a, b) => ALL_MEAL_ORDER.indexOf(a.mealType) - ALL_MEAL_ORDER.indexOf(b.mealType)
+  );
+
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: new Date().toISOString(),
   };
 }
 
@@ -191,7 +264,7 @@ export function createMealItemFromFood(params: {
 }
 
 /**
- * Thêm món vào bữa, có chống trùng lặp do bấm đúp trong vòng 2 giây.
+ * Thêm món vào bữa (thực tế đã tiêu thụ), có chống trùng lặp do bấm đúp trong vòng 2 giây.
  */
 export function addMealItemToDiary(
   diary: DailyDiary,
@@ -213,9 +286,15 @@ export function addMealItemToDiary(
     });
     if (isRapidDuplicate) return meal;
 
+    const nextItems = [...meal.items, newItem];
+    const nextStatus: MealStatus =
+      meal.status === 'PENDING' ? 'IN_PROGRESS' : meal.status;
+
     return {
       ...meal,
-      items: [...meal.items, newItem],
+      status: nextStatus,
+      items: nextItems,
+      actualItems: nextItems,
     };
   });
 
@@ -238,51 +317,54 @@ export function updateMealItemWeight(
 
   const nextMeals = diary.meals.map((meal) => {
     if (meal.mealType !== mealType) return meal;
+    const nextItems = meal.items.map((it) => {
+      if (it.id !== itemId) return it;
+      const scale = it.weightG > 0 ? safeWeight / it.weightG : 1;
+      const nextNutrients = nutrientsPer100g
+        ? calculateNutrientsForWeight(nutrientsPer100g, safeWeight)
+        : {
+            energyKcal: Math.round(it.nutrientsSnapshot.energyKcal * scale),
+            proteinG:
+              it.nutrientsSnapshot.proteinG !== null
+                ? Math.round(it.nutrientsSnapshot.proteinG * scale * 10) / 10
+                : null,
+            carbohydrateG:
+              it.nutrientsSnapshot.carbohydrateG !== null
+                ? Math.round(it.nutrientsSnapshot.carbohydrateG * scale * 10) / 10
+                : null,
+            fatG:
+              it.nutrientsSnapshot.fatG !== null
+                ? Math.round(it.nutrientsSnapshot.fatG * scale * 10) / 10
+                : null,
+            fiberG:
+              it.nutrientsSnapshot.fiberG !== null
+                ? Math.round(it.nutrientsSnapshot.fiberG * scale * 10) / 10
+                : null,
+            totalSugarG:
+              it.nutrientsSnapshot.totalSugarG !== null
+                ? Math.round(it.nutrientsSnapshot.totalSugarG * scale * 10) / 10
+                : null,
+            sodiumMg:
+              it.nutrientsSnapshot.sodiumMg !== null
+                ? Math.round(it.nutrientsSnapshot.sodiumMg * scale)
+                : null,
+          };
+
+      return {
+        ...it,
+        weightG: safeWeight,
+        quantity: safeWeight,
+        portionId: null,
+        portionLabelSnapshot: undefined,
+        nutrientsSnapshot: nextNutrients,
+        updatedAt: now,
+      };
+    });
+
     return {
       ...meal,
-      items: meal.items.map((it) => {
-        if (it.id !== itemId) return it;
-        const scale = it.weightG > 0 ? safeWeight / it.weightG : 1;
-        const nextNutrients = nutrientsPer100g
-          ? calculateNutrientsForWeight(nutrientsPer100g, safeWeight)
-          : {
-              energyKcal: Math.round(it.nutrientsSnapshot.energyKcal * scale),
-              proteinG:
-                it.nutrientsSnapshot.proteinG !== null
-                  ? Math.round(it.nutrientsSnapshot.proteinG * scale * 10) / 10
-                  : null,
-              carbohydrateG:
-                it.nutrientsSnapshot.carbohydrateG !== null
-                  ? Math.round(it.nutrientsSnapshot.carbohydrateG * scale * 10) / 10
-                  : null,
-              fatG:
-                it.nutrientsSnapshot.fatG !== null
-                  ? Math.round(it.nutrientsSnapshot.fatG * scale * 10) / 10
-                  : null,
-              fiberG:
-                it.nutrientsSnapshot.fiberG !== null
-                  ? Math.round(it.nutrientsSnapshot.fiberG * scale * 10) / 10
-                  : null,
-              totalSugarG:
-                it.nutrientsSnapshot.totalSugarG !== null
-                  ? Math.round(it.nutrientsSnapshot.totalSugarG * scale * 10) / 10
-                  : null,
-              sodiumMg:
-                it.nutrientsSnapshot.sodiumMg !== null
-                  ? Math.round(it.nutrientsSnapshot.sodiumMg * scale)
-                  : null,
-            };
-
-        return {
-          ...it,
-          weightG: safeWeight,
-          quantity: safeWeight,
-          portionId: null,
-          portionLabelSnapshot: undefined,
-          nutrientsSnapshot: nextNutrients,
-          updatedAt: now,
-        };
-      }),
+      items: nextItems,
+      actualItems: nextItems,
     };
   });
 
@@ -300,9 +382,14 @@ export function removeMealItemFromDiary(
 ): DailyDiary {
   const nextMeals = diary.meals.map((meal) => {
     if (meal.mealType !== mealType) return meal;
+    const nextItems = meal.items.filter((it) => it.id !== itemId);
+    const nextStatus: MealStatus =
+      meal.status === 'IN_PROGRESS' && nextItems.length === 0 ? 'PENDING' : meal.status;
     return {
       ...meal,
-      items: meal.items.filter((it) => it.id !== itemId),
+      status: nextStatus,
+      items: nextItems,
+      actualItems: nextItems,
     };
   });
 
@@ -311,6 +398,136 @@ export function removeMealItemFromDiary(
     meals: nextMeals,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function skipMealInDiary(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  skipReason?: string
+): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    // Never delete already-logged food items!
+    return {
+      ...meal,
+      status: 'SKIPPED' as MealStatus,
+      skippedAt: now,
+      skipReason: skipReason?.trim() || undefined,
+      adjustedTarget: null,
+    };
+  });
+
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
+export function restoreMealInDiary(diary: DailyDiary, mealType: MealTypeId): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    const nextStatus: MealStatus = meal.items.length > 0 ? 'IN_PROGRESS' : 'PENDING';
+    return {
+      ...meal,
+      status: nextStatus,
+      skippedAt: null,
+      skipReason: undefined,
+    };
+  });
+
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
+export function completeMealInDiary(diary: DailyDiary, mealType: MealTypeId): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    return {
+      ...meal,
+      status: 'COMPLETED' as MealStatus,
+      skippedAt: null,
+    };
+  });
+
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
+export function addPlannedItemToMeal(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  plannedItem: MealItem
+): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    const isDuplicate = meal.plannedItems.some(
+      (p) => p.foodId === plannedItem.foodId && p.weightG === plannedItem.weightG
+    );
+    if (isDuplicate) return meal;
+    return {
+      ...meal,
+      plannedItems: [...meal.plannedItems, plannedItem],
+    };
+  });
+
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
+export function removePlannedItemFromMeal(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  itemId: string
+): DailyDiary {
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    return {
+      ...meal,
+      plannedItems: meal.plannedItems.filter((p) => p.id !== itemId),
+    };
+  });
+
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function confirmPlannedItemAsEaten(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  plannedItemId: string
+): DailyDiary {
+  const meal = diary.meals.find((m) => m.mealType === mealType);
+  const targetPlanned = meal?.plannedItems.find((p) => p.id === plannedItemId);
+  if (!targetPlanned) return diary;
+
+  const now = new Date().toISOString();
+  const actualItem: MealItem = {
+    ...targetPlanned,
+    id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    entryMethod: 'planned_confirmed',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const withoutPlanned = removePlannedItemFromMeal(diary, mealType, plannedItemId);
+  return addMealItemToDiary(withoutPlanned, mealType, actualItem);
 }
 
 export function copyMealFromSourceDiary(
@@ -330,11 +547,16 @@ export function copyMealFromSourceDiary(
     updatedAt: now,
   }));
 
-  const nextMeals = targetDiary.meals.map((meal) =>
-    meal.mealType === mealType
-      ? { ...meal, items: [...meal.items, ...clonedItems] }
-      : meal
-  );
+  const nextMeals = targetDiary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    const nextItems = [...meal.items, ...clonedItems];
+    return {
+      ...meal,
+      status: meal.status === 'PENDING' ? ('IN_PROGRESS' as MealStatus) : meal.status,
+      items: nextItems,
+      actualItems: nextItems,
+    };
+  });
 
   return {
     ...targetDiary,
@@ -355,12 +577,15 @@ export interface DailyDiarySummary {
   fatCompletionPct: number;
   totalItemsCount: number;
   mealsLoggedCount: number;
+  skippedMealsCount: number;
+  completedMealsCount: number;
   hasIncompleteMacros: boolean;
   status: NutritionStatusId;
   statusLabel: string;
 }
 
 export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
+  // ONLY sum actual consumed items (never plannedItems!)
   const allItems = diary.meals.flatMap((m) => m.items);
   const aggregated = sumNutrients(allItems.map((it) => it.nutrientsSnapshot));
   const consumed = aggregated.totals;
@@ -384,6 +609,9 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
   const fatCompletionPct = pct(consumedFat, target.fatTarget);
 
   const mealsLoggedCount = diary.meals.filter((m) => m.items.length > 0).length;
+  const skippedMealsCount = diary.meals.filter((m) => m.status === 'SKIPPED').length;
+  const completedMealsCount = diary.meals.filter((m) => m.status === 'COMPLETED').length;
+
   const hasIncompleteMacros =
     allItems.some((it) => it.incompleteMacros) ||
     (allItems.length > 0 &&
@@ -433,6 +661,8 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
     fatCompletionPct,
     totalItemsCount: allItems.length,
     mealsLoggedCount,
+    skippedMealsCount,
+    completedMealsCount,
     hasIncompleteMacros,
     status,
     statusLabel,
