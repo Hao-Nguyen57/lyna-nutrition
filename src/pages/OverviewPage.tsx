@@ -1,6 +1,9 @@
 import React from 'react';
-import { Activity, Flame, Scale, Target } from 'lucide-react';
+import { Activity, ArrowRight, Flame, Scale, Target } from 'lucide-react';
 import { NUTRITION_GOALS } from '../data/goals';
+import { DailyDiarySummary } from '../lib/diary/diaryEngine';
+import { sumNutrients } from '../lib/diary/portionMath';
+import { DailyDiary } from '../types/diary';
 import { DailyPortionPlan } from '../types/food';
 import { MealDistributionResult } from '../types/meal';
 import { NutritionPlanSummary } from '../types/nutrition';
@@ -11,6 +14,8 @@ import { SafetyBanner } from '../components/common/SafetyBanner';
 import { BmiScaleBar } from '../components/dashboard/BmiScaleBar';
 import { EnergyComparisonChart } from '../components/dashboard/EnergyComparisonChart';
 import { MacroDonutChart } from '../components/dashboard/MacroDonutChart';
+import { CalorieProgressRing } from '../components/diary/CalorieProgressRing';
+import { MacroProgressCard } from '../components/diary/MacroProgressCard';
 import { FoodPortionTable } from '../components/food/FoodPortionTable';
 import { MealDistributionPanel } from '../components/meals/MealDistributionPanel';
 
@@ -19,6 +24,8 @@ interface OverviewPageProps {
   plan: NutritionPlanSummary;
   portions: DailyPortionPlan;
   mealDistribution: MealDistributionResult;
+  todayDiary?: DailyDiary;
+  todaySummary?: DailyDiarySummary;
   onChangeGoal: (goal: NutritionGoalId) => void;
   onNavigate: (tab: string) => void;
 }
@@ -28,6 +35,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   plan,
   portions,
   mealDistribution,
+  todayDiary,
+  todaySummary,
   onChangeGoal,
   onNavigate,
 }) => {
@@ -118,6 +127,96 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       {/* BMI Scale */}
       <BmiScaleBar bmi={plan.bmi} />
+
+      {/* v0.2: Dinh dưỡng hôm nay */}
+      {todayDiary && todaySummary && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">
+                Dinh dưỡng hôm nay (Theo nhật ký thực tế)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Cập nhật trực tiếp từ các món ăn bạn đã ghi nhận trong ngày.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('diary')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B57] hover:underline no-print"
+            >
+              Mở nhật ký hôm nay
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-5">
+              <CalorieProgressRing
+                targetKcal={todayDiary.nutritionTargetSnapshot.targetEnergy}
+                consumedKcal={todaySummary.consumed.energyKcal}
+                tdeeKcal={todayDiary.nutritionTargetSnapshot.tdee}
+                remainingKcal={todaySummary.remainingKcal}
+                completionPct={todaySummary.energyCompletionPct}
+                status={todaySummary.status}
+                statusLabel={todaySummary.statusLabel}
+              />
+            </div>
+
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <MacroProgressCard
+                title="Protein"
+                color="#4D86C5"
+                targetG={todayDiary.nutritionTargetSnapshot.proteinTarget}
+                consumedG={todaySummary.consumed.proteinG}
+                kcalPerGram={4}
+                displayMode="grams"
+                totalTargetKcal={todayDiary.nutritionTargetSnapshot.targetEnergy}
+              />
+              <MacroProgressCard
+                title="Carbohydrate"
+                color="#54A987"
+                targetG={todayDiary.nutritionTargetSnapshot.carbohydrateTarget}
+                consumedG={todaySummary.consumed.carbohydrateG}
+                kcalPerGram={4}
+                displayMode="grams"
+                totalTargetKcal={todayDiary.nutritionTargetSnapshot.targetEnergy}
+              />
+              <MacroProgressCard
+                title="Lipid"
+                color="#DDA649"
+                targetG={todayDiary.nutritionTargetSnapshot.fatTarget}
+                consumedG={todaySummary.consumed.fatG}
+                kcalPerGram={9}
+                displayMode="grams"
+                totalTargetKcal={todayDiary.nutritionTargetSnapshot.targetEnergy}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {todayDiary.meals.map((meal) => {
+              const mealAgg = sumNutrients(meal.items.map((i) => i.nutrientsSnapshot));
+              return (
+                <button
+                  key={meal.mealType}
+                  type="button"
+                  onClick={() => onNavigate('diary')}
+                  className="text-left bg-white rounded-xl border border-slate-200/80 p-3 hover:border-[#176B57] transition-colors"
+                >
+                  <p className="text-xs font-semibold text-slate-900">{meal.label}</p>
+                  <p className="text-sm font-bold text-[#176B57] mt-1">
+                    {mealAgg.totals.energyKcal} / {meal.targetSnapshot.targetEnergyKcal} kcal
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {meal.items.length} món đã ghi nhận
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

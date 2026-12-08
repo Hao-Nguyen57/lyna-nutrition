@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { useFoodDiary } from './hooks/useFoodDiary';
 import { useNutritionPlan } from './hooks/useNutritionPlan';
 import { useUserProfile } from './hooks/useUserProfile';
 import { DashboardLayout, NavTabId } from './layouts/DashboardLayout';
+import { FoodDiaryPage } from './pages/FoodDiaryPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { MealDistributionPage } from './pages/MealDistributionPage';
 import { NutritionNeedsPage } from './pages/NutritionNeedsPage';
@@ -9,7 +12,6 @@ import { OverviewPage } from './pages/OverviewPage';
 import { PortionsPage } from './pages/PortionsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SourcesPage } from './pages/SourcesPage';
-import { SafetyBanner } from './components/common/SafetyBanner';
 import {
   buildNutritionSummaryText,
   copySummaryToClipboard,
@@ -20,10 +22,9 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
   const { profile, updateProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
-  const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
+  const diaryState = useFoodDiary(profile, plan);
 
   const handleCopySummary = async () => {
-    if (blocked) return false;
     const text = buildNutritionSummaryText(profile, plan, portions, mealDistribution);
     return copySummaryToClipboard(text);
   };
@@ -33,25 +34,62 @@ export function App() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       onCopySummary={handleCopySummary}
-      onPrint={() => { if (!blocked) triggerPrintPdf(); }}
-      exportDisabled={blocked}
+      onPrint={triggerPrintPdf}
+      exportDisabled={!plan.safety.isValidInput}
       onReset={resetProfile}
     >
-      {blocked && !['profile', 'knowledge', 'sources'].includes(activeTab) && (
-        <div>
-          <SafetyBanner safety={plan.safety} />
-          <p className="text-sm text-slate-700">Vui lòng kiểm tra hồ sơ hoặc tham vấn chuyên gia trước khi sử dụng kế hoạch dinh dưỡng.</p>
-          <button type="button" className="mt-4 text-[#176B57] font-semibold" onClick={() => setActiveTab('profile')}>Cập nhật hồ sơ →</button>
-        </div>
-      )}
-      {!blocked && activeTab === 'overview' && (
+      {activeTab === 'overview' && (
         <OverviewPage
           profile={profile}
           plan={plan}
           portions={portions}
           mealDistribution={mealDistribution}
+          todayDiary={diaryState.todayDiary}
+          todaySummary={diaryState.todaySummary}
           onChangeGoal={(goal) => updateProfile({ goal, macroOverride: null })}
           onNavigate={(tab) => setActiveTab(tab as NavTabId)}
+        />
+      )}
+
+      {activeTab === 'diary' && (
+        <FoodDiaryPage
+          todayStr={diaryState.todayStr}
+          selectedDate={diaryState.selectedDate}
+          isSelectedDateFuture={diaryState.isSelectedDateFuture}
+          diaries={diaryState.diaries}
+          activeDiary={diaryState.activeDiary}
+          activeSummary={diaryState.activeSummary}
+          activeInsights={diaryState.activeInsights}
+          activeRecommendations={diaryState.activeRecommendations}
+          allFoods={diaryState.allFoods}
+          customRecipes={diaryState.customRecipes}
+          preferences={diaryState.preferences}
+          macroDisplayMode={diaryState.appSettings.macroDisplayMode}
+          storageWarning={diaryState.storageWarning}
+          onSelectDate={diaryState.setSelectedDate}
+          onToggleComplete={diaryState.toggleDayComplete}
+          onChangeMacroDisplayMode={(macroDisplayMode) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, macroDisplayMode }))
+          }
+          onAddFood={(params) => diaryState.addFoodToMeal(params)}
+          onUpdateItemWeight={diaryState.updateItemWeight}
+          onRemoveItem={diaryState.removeItem}
+          onCopyMealPrevDay={diaryState.copyMealFromPreviousDay}
+          onToggleFavorite={diaryState.toggleFavoriteFood}
+          onSaveCustomFood={diaryState.addCustomFood}
+          onSaveRecipe={diaryState.saveRecipe}
+          onDeleteRecipe={diaryState.deleteRecipe}
+        />
+      )}
+
+      {activeTab === 'history' && (
+        <HistoryPage
+          todayStr={diaryState.todayStr}
+          diaries={diaryState.diaries}
+          onExportJson={diaryState.exportJsonBackup}
+          onExportCsv={diaryState.exportCsvBackup}
+          onImportJson={diaryState.importJsonBackup}
+          onClearAllDiaries={diaryState.clearAllDiaries}
         />
       )}
 
@@ -64,7 +102,7 @@ export function App() {
         />
       )}
 
-      {!blocked && activeTab === 'needs' && (
+      {activeTab === 'needs' && (
         <NutritionNeedsPage
           profile={profile}
           plan={plan}
@@ -72,7 +110,7 @@ export function App() {
         />
       )}
 
-      {!blocked && activeTab === 'portions' && (
+      {activeTab === 'portions' && (
         <PortionsPage
           profile={profile}
           portions={portions}
@@ -80,7 +118,7 @@ export function App() {
         />
       )}
 
-      {!blocked && activeTab === 'meals' && (
+      {activeTab === 'meals' && (
         <MealDistributionPage
           profile={profile}
           mealDistribution={mealDistribution}

@@ -3,9 +3,11 @@ import {
   Apple,
   BookOpen,
   Calculator,
+  CalendarDays,
   Check,
   Copy,
   FileText,
+  History,
   LayoutDashboard,
   Printer,
   RotateCcw,
@@ -15,6 +17,8 @@ import {
 
 export type NavTabId =
   | 'overview'
+  | 'diary'
+  | 'history'
   | 'profile'
   | 'needs'
   | 'portions'
@@ -31,6 +35,8 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard },
+  { id: 'diary', label: 'Nhật ký ăn uống', shortLabel: 'Nhật ký', icon: CalendarDays },
+  { id: 'history', label: 'Lịch sử dinh dưỡng', shortLabel: 'Lịch sử', icon: History },
   { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Hồ sơ', icon: User },
   { id: 'needs', label: 'Nhu cầu dinh dưỡng', shortLabel: 'Nhu cầu', icon: Calculator },
   { id: 'portions', label: 'Khẩu phần ăn', shortLabel: 'Khẩu phần', icon: Apple },
@@ -59,6 +65,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   children,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const handleCopy = async () => {
     const ok = await onCopySummary();
@@ -83,7 +90,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <h1 className="text-sm font-bold tracking-tight text-slate-900">
                 LYNA NUTRITION
               </h1>
-              <p className="text-[11px] text-slate-500">Lite v0.1 · Lyna Pharmtech</p>
+              <p className="text-[11px] text-slate-500">v0.2 · Lyna Pharmtech</p>
             </div>
           </div>
         </div>
@@ -184,16 +191,56 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </main>
       </div>
 
+      {/* Mobile More Menu Drawer */}
+      {mobileMoreOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-slate-900/40 flex items-end no-print"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div
+            className="w-full bg-white rounded-t-3xl p-4 pb-20 space-y-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 px-3 py-1">
+              Danh mục chức năng
+            </p>
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectTab(item.id);
+                    setMobileMoreOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium ${
+                    active ? 'bg-[#176B57] text-white' : 'text-slate-700 hover:bg-[#F3F6F5]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Mobile Bottom Navigation */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1 py-1.5 flex items-center justify-around no-print">
-        {NAV_ITEMS.slice(0, 5).map((item) => {
+        {NAV_ITEMS.slice(0, 4).map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => onSelectTab(item.id)}
+              onClick={() => {
+                onSelectTab(item.id);
+                setMobileMoreOpen(false);
+              }}
               className={`flex flex-col items-center justify-center px-2 py-1 rounded-xl text-[10px] font-medium min-w-0 ${
                 active ? 'text-[#176B57] font-semibold' : 'text-slate-500'
               }`}
@@ -205,9 +252,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         })}
         <button
           type="button"
-          onClick={() => onSelectTab(activeTab === 'knowledge' ? 'sources' : 'knowledge')}
+          onClick={() => setMobileMoreOpen(!mobileMoreOpen)}
           className={`flex flex-col items-center justify-center px-2 py-1 rounded-xl text-[10px] font-medium min-w-0 ${
-            activeTab === 'knowledge' || activeTab === 'sources'
+            mobileMoreOpen ||
+            !NAV_ITEMS.slice(0, 4).some((n) => n.id === activeTab)
               ? 'text-[#176B57] font-semibold'
               : 'text-slate-500'
           }`}
