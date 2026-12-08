@@ -16,7 +16,11 @@ import {
   applyRedistributionToDiary,
   computeMealRedistribution,
 } from '../lib/diary/redistributionEngine';
-import { computeNutritionPlan } from '../lib/nutrition';
+import {
+  calculateDailyPortions,
+  calculateMealDistribution,
+  computeNutritionPlan,
+} from '../lib/nutrition';
 import { DEFAULT_USER_PROFILE } from '../services/storage';
 import { Food } from '../types/food';
 import { UserProfile } from '../types/user';
@@ -355,5 +359,36 @@ describe('v0.2 Consistency Regression Suite (Issues #1 - #7)', () => {
     expect(redist.hasIncompleteData).toBe(true);
     expect(redist.incompleteMacroKcal).toBe(400);
     expect(redist.warnings.some((w) => w.includes('400 kcal'))).toBe(true);
+  });
+
+  it('Cross-tab sync: MealDistributionPage (v0.1) and FoodDiaryPage (v0.2) produce identical per-meal kcal & macro targets across 3-6 meals', () => {
+    for (const mealsPerDay of [3, 4, 5, 6] as const) {
+      const profile = makeProfile({ mealsPerDay });
+      const plan = computeNutritionPlan(profile);
+      const portions = calculateDailyPortions({
+        macros: plan.macros,
+        targetKcal: plan.energy.targetKcal,
+        waterRecommendedMl: plan.limits.waterRecommendedMl,
+      });
+      const v1MealDist = calculateMealDistribution({
+        mealsPerDay,
+        customPercentages: profile.mealEnergyPercentages,
+        macros: plan.macros,
+        dailyTargetKcal: plan.energy.targetKcal,
+        dailyPortions: portions,
+      });
+      const v2Diary = createDailyDiary('2026-12-08', profile, plan);
+
+      expect(v1MealDist.kcalToleranceDiff).toBe(0);
+      expect(v1MealDist.meals.length).toBe(v2Diary.meals.length);
+      v1MealDist.meals.forEach((m1, idx) => {
+        const m2 = v2Diary.meals[idx];
+        expect(m1.id).toBe(m2.mealType);
+        expect(m1.targetKcal).toBe(m2.originalTarget.targetEnergyKcal);
+        expect(m1.targetProteinGrams).toBe(m2.originalTarget.proteinTargetG);
+        expect(m1.targetCarbGrams).toBe(m2.originalTarget.carbohydrateTargetG);
+        expect(m1.targetLipidGrams).toBe(m2.originalTarget.fatTargetG);
+      });
+    }
   });
 });

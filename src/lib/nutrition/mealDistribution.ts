@@ -177,6 +177,41 @@ export function calculateMealDistribution(params: {
     };
   });
 
+  const totalKcalBeforeReconcile = meals.reduce((s, m) => s + m.targetKcal, 0);
+  if (meals.length > 0) {
+    let maxIdx = 0;
+    for (let i = 1; i < meals.length; i++) {
+      if (meals[i].targetKcal > meals[maxIdx].targetKcal) maxIdx = i;
+    }
+
+    const diffKcal = dailyTargetKcal - totalKcalBeforeReconcile;
+    if (Math.abs(diffKcal) <= meals.length) {
+      meals[maxIdx].targetKcal = Math.max(0, meals[maxIdx].targetKcal + diffKcal);
+    }
+
+    const diffP =
+      Math.round((macros.proteinGrams - meals.reduce((s, m) => s + m.targetProteinGrams, 0)) * 10) /
+      10;
+    if (Math.abs(diffP) <= 1) {
+      meals[maxIdx].targetProteinGrams =
+        Math.round(Math.max(0, meals[maxIdx].targetProteinGrams + diffP) * 10) / 10;
+    }
+
+    const diffC =
+      Math.round((macros.carbGrams - meals.reduce((s, m) => s + m.targetCarbGrams, 0)) * 10) / 10;
+    if (Math.abs(diffC) <= 1) {
+      meals[maxIdx].targetCarbGrams =
+        Math.round(Math.max(0, meals[maxIdx].targetCarbGrams + diffC) * 10) / 10;
+    }
+
+    const diffF =
+      Math.round((macros.lipidGrams - meals.reduce((s, m) => s + m.targetLipidGrams, 0)) * 10) / 10;
+    if (Math.abs(diffF) <= 1) {
+      meals[maxIdx].targetLipidGrams =
+        Math.round(Math.max(0, meals[maxIdx].targetLipidGrams + diffF) * 10) / 10;
+    }
+  }
+
   const totalKcal = meals.reduce((s, m) => s + m.targetKcal, 0);
   const totalProteinGrams = Math.round(meals.reduce((s, m) => s + m.targetProteinGrams, 0) * 10) / 10;
   const totalCarbGrams = Math.round(meals.reduce((s, m) => s + m.targetCarbGrams, 0) * 10) / 10;

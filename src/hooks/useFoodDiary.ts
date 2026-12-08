@@ -91,7 +91,8 @@ function hasTodayPlanSnapshotChanged(a: DailyDiary, b: DailyDiary): boolean {
 export function useFoodDiary(
   profile: UserProfile,
   plan: NutritionPlanSummary,
-  isProfileBlocked = false
+  isProfileBlocked = false,
+  onProfileImported?: (importedProfile: UserProfile) => void
 ) {
   useEffect(() => {
     ensureV2StorageMigration();
@@ -584,17 +585,23 @@ export function useFoodDiary(
   const exportJsonBackup = useCallback(() => exportAllDataJson(), []);
   const exportCsvBackup = useCallback(() => exportDiariesToCsv(diaries), [diaries]);
 
-  const importJsonBackup = useCallback((rawJson: string) => {
-    const res = validateAndImportDataJson(rawJson);
-    if (res.ok && res.imported) {
-      setDiaries(res.imported.diaries);
-      setCustomFoods(res.imported.customFoods);
-      setCustomRecipes(res.imported.customRecipes);
-      setPreferences(res.imported.preferences);
-      setAppSettings(res.imported.appSettings);
-    }
-    return res;
-  }, []);
+  const importJsonBackup = useCallback(
+    (rawJson: string) => {
+      const res = validateAndImportDataJson(rawJson);
+      if (res.ok && res.imported) {
+        if (onProfileImported) {
+          onProfileImported(res.imported.profile);
+        }
+        setDiaries(res.imported.diaries);
+        setCustomFoods(res.imported.customFoods);
+        setCustomRecipes(res.imported.customRecipes);
+        setPreferences(res.imported.preferences);
+        setAppSettings(res.imported.appSettings);
+      }
+      return res;
+    },
+    [onProfileImported]
+  );
 
   return {
     todayStr,

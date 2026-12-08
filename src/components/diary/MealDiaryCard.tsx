@@ -55,6 +55,10 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
 
   const agg = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot));
   const consumedKcal = agg.totals.energyKcal;
+  const hasMealItems = meal.items.length > 0;
+  const mealHasMissingP = hasMealItems && agg.knownCounts.protein < meal.items.length;
+  const mealHasMissingC = hasMealItems && agg.knownCounts.carbohydrate < meal.items.length;
+  const mealHasMissingF = hasMealItems && agg.knownCounts.fat < meal.items.length;
   const originalTarget = meal.originalTarget ?? meal.targetSnapshot;
   const activeTarget = meal.adjustedTarget ?? originalTarget;
   const hasAdjustedTarget = Boolean(meal.adjustedTarget);
@@ -220,7 +224,11 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         <div className="rounded-lg bg-[#4D86C5]/10 py-1.5 px-2">
           <span className="text-[10px] text-slate-500 block">Protein</span>
-          <span className="font-bold text-[#4D86C5]">{agg.totals.proteinG ?? 0} g</span>
+          <span className="font-bold text-[#4D86C5]">
+            {hasMealItems && agg.totals.proteinG === null
+              ? 'Chưa có DL'
+              : `${mealHasMissingP ? '~' : ''}${agg.totals.proteinG ?? 0} g`}
+          </span>
           {!isSkipped && (
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.proteinTargetG}g
@@ -230,7 +238,11 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
         </div>
         <div className="rounded-lg bg-[#54A987]/10 py-1.5 px-2">
           <span className="text-[10px] text-slate-500 block">Carb</span>
-          <span className="font-bold text-[#54A987]">{agg.totals.carbohydrateG ?? 0} g</span>
+          <span className="font-bold text-[#54A987]">
+            {hasMealItems && agg.totals.carbohydrateG === null
+              ? 'Chưa có DL'
+              : `${mealHasMissingC ? '~' : ''}${agg.totals.carbohydrateG ?? 0} g`}
+          </span>
           {!isSkipped && (
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.carbohydrateTargetG}g
@@ -240,7 +252,11 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
         </div>
         <div className="rounded-lg bg-[#DDA649]/10 py-1.5 px-2">
           <span className="text-[10px] text-slate-500 block">Lipid</span>
-          <span className="font-bold text-[#DDA649]">{agg.totals.fatG ?? 0} g</span>
+          <span className="font-bold text-[#DDA649]">
+            {hasMealItems && agg.totals.fatG === null
+              ? 'Chưa có DL'
+              : `${mealHasMissingF ? '~' : ''}${agg.totals.fatG ?? 0} g`}
+          </span>
           {!isSkipped && (
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.fatTargetG}g
@@ -270,7 +286,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                     {pItem.nutrientsSnapshot.proteinG ?? '—'}g)
                   </span>
                 </div>
-                {!isLocked && (
+                {!isLocked && !isCompleted && (
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"

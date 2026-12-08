@@ -23,10 +23,10 @@ const ALWAYS_ALLOWED_TABS: NavTabId[] = ['profile', 'knowledge', 'sources'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
-  const { profile, updateProfile, resetProfile } = useUserProfile();
+  const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
-  const diaryState = useFoodDiary(profile, plan, blocked);
+  const diaryState = useFoodDiary(profile, plan, blocked, replaceProfile);
 
   const handleCopySummary = async () => {
     if (blocked) return false;

@@ -26,9 +26,14 @@ export function useUserProfile() {
     setProfile(fresh);
   }, []);
 
+  const replaceProfile = useCallback((nextProfile: UserProfile) => {
+    setProfile(nextProfile);
+  }, []);
+
   return {
     profile,
     updateProfile,
+    replaceProfile,
     resetProfile,
   };
 }

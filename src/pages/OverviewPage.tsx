@@ -227,7 +227,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     )}
                   </div>
                   <p className="text-sm font-bold text-[#176B57] mt-1">
-                    {mealAgg.totals.energyKcal} / {isSkipped ? 0 : activeMealTarget.targetEnergyKcal} kcal
+                    {isSkipped
+                      ? mealAgg.totals.energyKcal > 0
+                        ? `${mealAgg.totals.energyKcal} kcal (Đã ăn)`
+                        : 'Đã bỏ bữa'
+                      : `${mealAgg.totals.energyKcal} / ${activeMealTarget.targetEnergyKcal} kcal`}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {meal.items.length} món đã ghi nhận
