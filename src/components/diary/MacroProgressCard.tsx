@@ -8,6 +8,7 @@ interface MacroProgressCardProps {
   kcalPerGram: number;
   displayMode: 'grams' | 'kcal' | 'percent';
   totalTargetKcal: number;
+  isApproximate?: boolean;
 }
 
 export const MacroProgressCard: React.FC<MacroProgressCardProps> = ({
@@ -18,6 +19,7 @@ export const MacroProgressCard: React.FC<MacroProgressCardProps> = ({
   kcalPerGram,
   displayMode,
   totalTargetKcal,
+  isApproximate = false,
 }) => {
   const actualG = consumedG ?? 0;
   const pctOfTarget = targetG > 0 ? Math.round((actualG / targetG) * 1000) / 10 : 0;
@@ -65,10 +67,12 @@ export const MacroProgressCard: React.FC<MacroProgressCardProps> = ({
       <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
         <span>
           {remainingG >= 0
-            ? `Còn lại: ${formatVal(remainingG)}`
+            ? `${isApproximate ? 'Còn lại (theo DL đã biết): ~' : 'Còn lại: '}${formatVal(remainingG)}`
             : `Vượt: ${formatVal(Math.abs(remainingG))}`}
         </span>
-        <span>{Math.round(actualG * kcalPerGram)} kcal</span>
+        <span>
+          {consumedG !== null ? `${Math.round(actualG * kcalPerGram)} kcal` : 'Thiếu Macro'}
+        </span>
       </div>
     </div>
   );

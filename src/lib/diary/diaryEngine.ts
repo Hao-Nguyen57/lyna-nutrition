@@ -107,6 +107,52 @@ function buildMealTarget(
   };
 }
 
+function reconcileMealTargetsToDailyTotal(
+  targets: MealTargetSnapshot[],
+  daily: NutritionTargetSnapshot
+): MealTargetSnapshot[] {
+  if (targets.length === 0) return targets;
+  const copy = targets.map((t) => ({ ...t }));
+  const sumPct = copy.reduce((s, t) => s + t.percentageOfDay, 0);
+  if (Math.abs(sumPct - 100) > 0.5) return copy;
+
+  let maxIdx = 0;
+  for (let i = 1; i < copy.length; i++) {
+    if (copy[i].targetEnergyKcal > copy[maxIdx].targetEnergyKcal) maxIdx = i;
+  }
+
+  const diffKcal =
+    daily.targetEnergy - copy.reduce((s, t) => s + t.targetEnergyKcal, 0);
+  if (Math.abs(diffKcal) <= copy.length) {
+    copy[maxIdx].targetEnergyKcal = Math.max(0, copy[maxIdx].targetEnergyKcal + diffKcal);
+  }
+
+  const diffP =
+    Math.round((daily.proteinTarget - copy.reduce((s, t) => s + t.proteinTargetG, 0)) * 10) / 10;
+  if (Math.abs(diffP) <= 1) {
+    copy[maxIdx].proteinTargetG =
+      Math.round(Math.max(0, copy[maxIdx].proteinTargetG + diffP) * 10) / 10;
+  }
+
+  const diffC =
+    Math.round(
+      (daily.carbohydrateTarget - copy.reduce((s, t) => s + t.carbohydrateTargetG, 0)) * 10
+    ) / 10;
+  if (Math.abs(diffC) <= 1) {
+    copy[maxIdx].carbohydrateTargetG =
+      Math.round(Math.max(0, copy[maxIdx].carbohydrateTargetG + diffC) * 10) / 10;
+  }
+
+  const diffF =
+    Math.round((daily.fatTarget - copy.reduce((s, t) => s + t.fatTargetG, 0)) * 10) / 10;
+  if (Math.abs(diffF) <= 1) {
+    copy[maxIdx].fatTargetG =
+      Math.round(Math.max(0, copy[maxIdx].fatTargetG + diffF) * 10) / 10;
+  }
+
+  return copy;
+}
+
 export function createEmptyMealsForProfile(
   profile: UserProfile,
   targetSnapshot: NutritionTargetSnapshot
@@ -118,9 +164,13 @@ export function createEmptyMealsForProfile(
       ? profile.mealEnergyPercentages
       : getDefaultMealPercentages(profile.mealsPerDay);
 
+  const reconciledTargets = reconcileMealTargetsToDailyTotal(
+    mealTypes.map((_, idx) => buildMealTarget(targetSnapshot, pcts[idx] ?? 25)),
+    targetSnapshot
+  );
+
   return mealTypes.map((mealType, idx) => {
-    const pct = pcts[idx] ?? 25;
-    const baseTarget = buildMealTarget(targetSnapshot, pct);
+    const baseTarget = reconciledTargets[idx];
     return {
       id: `meal_${mealType}`,
       mealType,
@@ -163,13 +213,21 @@ export function createDailyDiary(
 }
 
 /**
- * Khi người dùng thay đổi số bữa ăn trong hồ sơ, giữ nguyên các bữa đã có dữ liệu/trạng thái
- * và chỉ bổ sung hoặc sắp xếp lại mà không xóa món đã nhập.
+ * Khi người dùng thay đổi số bữa ăn hoặc tỷ lệ bữa trong hồ sơ:
+ * - Nếu là ngày quá khứ (date !== todayStr) hoặc ngày đã hoàn thành (isComplete === true):
+ *   GIỮ NGUYÊN hoàn toàn snapshot mục tiêu và cấu trúc bữa ăn lịch sử.
+ * - Nếu là ngày hôm nay chưa hoàn thành: giữ nguyên các bữa đã có dữ liệu/trạng thái
+ *   và chỉ cập nhật lại tỷ lệ bữa chưa hoàn thành.
  */
 export function syncMealsWithProfilePreserveItems(
   diary: DailyDiary,
-  profile: UserProfile
+  profile: UserProfile,
+  todayStr?: string
 ): DailyDiary {
+  if (diary.isComplete || (todayStr && diary.date !== todayStr)) {
+    return diary;
+  }
+
   const desiredTypes = MEAL_ORDER_BY_COUNT[profile.mealsPerDay] ?? MEAL_ORDER_BY_COUNT[4];
   const pcts =
     profile.mealEnergyPercentages &&
@@ -177,13 +235,19 @@ export function syncMealsWithProfilePreserveItems(
       ? profile.mealEnergyPercentages
       : getDefaultMealPercentages(profile.mealsPerDay);
 
+  const reconciledTargets = reconcileMealTargetsToDailyTotal(
+    desiredTypes.map((_, idx) =>
+      buildMealTarget(diary.nutritionTargetSnapshot, pcts[idx] ?? 25)
+    ),
+    diary.nutritionTargetSnapshot
+  );
+
   const existingByType = new Map<MealTypeId, Meal>();
   diary.meals.forEach((m) => existingByType.set(m.mealType, m));
 
   const nextMeals: Meal[] = [];
   desiredTypes.forEach((mealType, idx) => {
-    const pct = pcts[idx] ?? 25;
-    const baseTarget = buildMealTarget(diary.nutritionTargetSnapshot, pct);
+    const baseTarget = reconciledTargets[idx];
     const existing = existingByType.get(mealType);
     if (existing) {
       const actualItems = existing.items ?? existing.actualItems ?? [];
@@ -611,6 +675,7 @@ export interface DailyDiarySummary {
   skippedMealsCount: number;
   completedMealsCount: number;
   hasIncompleteMacros: boolean;
+  incompleteMacroKcal: number;
   status: NutritionStatusId;
   statusLabel: string;
 }
@@ -643,12 +708,18 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
   const skippedMealsCount = diary.meals.filter((m) => m.status === 'SKIPPED').length;
   const completedMealsCount = diary.meals.filter((m) => m.status === 'COMPLETED').length;
 
-  const hasIncompleteMacros =
-    allItems.some((it) => it.incompleteMacros) ||
-    (allItems.length > 0 &&
-      (aggregated.knownCounts.protein < allItems.length ||
-        aggregated.knownCounts.carbohydrate < allItems.length ||
-        aggregated.knownCounts.fat < allItems.length));
+  const incompleteMacroItems = allItems.filter(
+    (it) =>
+      it.incompleteMacros ||
+      it.nutrientsSnapshot.proteinG === null ||
+      it.nutrientsSnapshot.carbohydrateG === null ||
+      it.nutrientsSnapshot.fatG === null
+  );
+  const hasIncompleteMacros = incompleteMacroItems.length > 0;
+  const incompleteMacroKcal = incompleteMacroItems.reduce(
+    (s, it) => s + (it.nutrientsSnapshot.energyKcal || 0),
+    0
+  );
 
   let status: NutritionStatusId = 'tracking';
   let statusLabel = 'Đang theo dõi';
@@ -695,6 +766,7 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
     skippedMealsCount,
     completedMealsCount,
     hasIncompleteMacros,
+    incompleteMacroKcal,
     status,
     statusLabel,
   };

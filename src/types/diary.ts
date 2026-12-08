@@ -143,6 +143,7 @@ export interface MealRedistribution {
   warnings: string[];
   isDayEndedNoMealsLeft: boolean;
   hasIncompleteData: boolean;
+  incompleteMacroKcal: number;
   createdAt: string;
   updatedAt: string;
 }

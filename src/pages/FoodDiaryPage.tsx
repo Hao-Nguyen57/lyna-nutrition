@@ -230,6 +230,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               kcalPerGram={4}
               displayMode={macroDisplayMode}
               totalTargetKcal={target.targetEnergy}
+              isApproximate={activeSummary.hasIncompleteMacros}
             />
             <MacroProgressCard
               title="Carbohydrate (Tinh bột)"
@@ -239,6 +240,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               kcalPerGram={4}
               displayMode={macroDisplayMode}
               totalTargetKcal={target.targetEnergy}
+              isApproximate={activeSummary.hasIncompleteMacros}
             />
             <MacroProgressCard
               title="Lipid (Chất béo)"
@@ -248,6 +250,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               kcalPerGram={9}
               displayMode={macroDisplayMode}
               totalTargetKcal={target.targetEnergy}
+              isApproximate={activeSummary.hasIncompleteMacros}
             />
           </div>
 

@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
+import { sumNutrients } from '../../lib/diary/portionMath';
 import {
   normalizeCustomPercentages,
   rebalanceCustomRedistributionPercentages,
@@ -136,20 +137,29 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
           </strong>
         </div>
         <div className="rounded-xl bg-[#F3F6F5] p-3">
-          <span className="text-slate-500 block">Protein còn lại</span>
+          <span className="text-slate-500 block">
+            Protein còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
+          </span>
           <strong className="text-sm text-[#4D86C5] mt-0.5 block">
+            {redistribution.hasIncompleteData ? '~' : ''}
             {redistribution.remainingNutrients.proteinG} g
           </strong>
         </div>
         <div className="rounded-xl bg-[#F3F6F5] p-3">
-          <span className="text-slate-500 block">Carb còn lại</span>
+          <span className="text-slate-500 block">
+            Carb còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
+          </span>
           <strong className="text-sm text-[#54A987] mt-0.5 block">
+            {redistribution.hasIncompleteData ? '~' : ''}
             {redistribution.remainingNutrients.carbohydrateG} g
           </strong>
         </div>
         <div className="rounded-xl bg-[#F3F6F5] p-3">
-          <span className="text-slate-500 block">Lipid còn lại</span>
+          <span className="text-slate-500 block">
+            Lipid còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
+          </span>
           <strong className="text-sm text-[#DDA649] mt-0.5 block">
+            {redistribution.hasIncompleteData ? '~' : ''}
             {redistribution.remainingNutrients.fatG} g
           </strong>
         </div>
@@ -239,15 +249,17 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
               <tr className="bg-[#F3F6F5] text-slate-500 font-semibold">
                 <th className="py-2.5 px-3">Bữa ăn</th>
                 <th className="py-2.5 px-3">Trạng thái</th>
-                <th className="py-2.5 px-3 text-right">Ban đầu</th>
-                <th className="py-2.5 px-3 text-right">Sau điều chỉnh</th>
-                <th className="py-2.5 px-3 text-right">Macro điều chỉnh (P/C/L)</th>
+                <th className="py-2.5 px-3 text-right">Mục tiêu gốc</th>
+                <th className="py-2.5 px-3 text-right">Thực tế đã ăn</th>
+                <th className="py-2.5 px-3 text-right">Áp dụng sau điều chỉnh</th>
+                <th className="py-2.5 px-3 text-right">Macro áp dụng (P/C/L)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {diary.meals.map((meal) => {
                 const orig = redistribution.originalDistribution[meal.mealType];
                 const adj = redistribution.adjustedDistribution[meal.mealType];
+                const actualAgg = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot)).totals;
                 const statusBadge =
                   meal.status === 'SKIPPED'
                     ? 'bg-slate-100 text-slate-500'
@@ -278,12 +290,24 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                         {statusText}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-500">
                       {orig?.targetEnergyKcal ?? 0} kcal
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-700 font-medium">
+                      {actualAgg.energyKcal} kcal
                     </td>
                     <td className="py-2.5 px-3 text-right font-semibold whitespace-nowrap">
                       {meal.status === 'SKIPPED' ? (
-                        <span className="text-slate-400">0 kcal</span>
+                        <span className="text-slate-400">
+                          {actualAgg.energyKcal > 0
+                            ? `${actualAgg.energyKcal} kcal (Đã ăn)`
+                            : '0 kcal'}
+                        </span>
+                      ) : meal.status === 'COMPLETED' ? (
+                        <span className="text-slate-800">
+                          {actualAgg.energyKcal} kcal{' '}
+                          <span className="text-[10px] font-normal text-slate-500">(Đã chốt)</span>
+                        </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[#176B57]">
                           {orig && adj && orig.targetEnergyKcal !== adj.targetEnergyKcal && (
@@ -294,7 +318,7 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600">
-                      {meal.status === 'SKIPPED'
+                      {meal.status === 'SKIPPED' && actualAgg.energyKcal === 0
                         ? '—'
                         : `${adj?.proteinTargetG ?? 0}g / ${adj?.carbohydrateTargetG ?? 0}g / ${adj?.fatTargetG ?? 0}g`}
                     </td>
@@ -305,10 +329,13 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
             <tfoot>
               <tr className="bg-[#F3F6F5] font-semibold text-slate-800 border-t border-slate-200">
                 <td className="py-2.5 px-3" colSpan={2}>
-                  Tổng mục tiêu ngày
+                  Tổng ngày (Đã chốt + Còn phân bổ)
                 </td>
-                <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600">
                   {redistribution.dailyNutritionTargetSnapshot.targetEnergy} kcal
+                </td>
+                <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-800">
+                  {redistribution.actualConsumedSnapshot.energyKcal} kcal
                 </td>
                 <td className="py-2.5 px-3 text-right whitespace-nowrap text-[#176B57]">
                   {diary.meals.reduce(
@@ -317,11 +344,39 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                     0
                   )}{' '}
                   kcal
+                  {redistribution.unallocatedNutrients.energyKcal > 0 && (
+                    <span className="block text-[10px] font-normal text-slate-500">
+                      (+ {redistribution.unallocatedNutrients.energyKcal} kcal chưa phân bổ)
+                    </span>
+                  )}
                 </td>
                 <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600">
-                  {redistribution.dailyNutritionTargetSnapshot.proteinTarget}g /{' '}
-                  {redistribution.dailyNutritionTargetSnapshot.carbohydrateTarget}g /{' '}
-                  {redistribution.dailyNutritionTargetSnapshot.fatTarget}g
+                  {Math.round(
+                    diary.meals.reduce(
+                      (s, m) =>
+                        s + (redistribution.adjustedDistribution[m.mealType]?.proteinTargetG ?? 0),
+                      0
+                    ) * 10
+                  ) / 10}
+                  g /{' '}
+                  {Math.round(
+                    diary.meals.reduce(
+                      (s, m) =>
+                        s +
+                        (redistribution.adjustedDistribution[m.mealType]?.carbohydrateTargetG ??
+                          0),
+                      0
+                    ) * 10
+                  ) / 10}
+                  g /{' '}
+                  {Math.round(
+                    diary.meals.reduce(
+                      (s, m) =>
+                        s + (redistribution.adjustedDistribution[m.mealType]?.fatTargetG ?? 0),
+                      0
+                    ) * 10
+                  ) / 10}
+                  g
                 </td>
               </tr>
             </tfoot>

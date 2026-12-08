@@ -158,39 +158,30 @@ export function rebalanceCustomRedistributionPercentages(
   return next;
 }
 
-function getMealRealisticCaps(
+function getMealMaxKcalCap(
   meal: Meal,
   dailyTarget: DailyDiary['nutritionTargetSnapshot']
-) {
+): number {
   const isGain =
     dailyTarget.goalType === 'gain_weight' || dailyTarget.goalType === 'gain_muscle';
   const main = isMainMealType(meal.mealType);
 
   if (main) {
-    const maxKcal = Math.min(
+    return Math.min(
       Math.max(Math.ceil(dailyTarget.targetEnergy * 0.5), 950),
       isGain ? 1400 : 1250
     );
-    const maxProteinG = Math.max(55, Math.ceil(dailyTarget.proteinTarget * 0.55));
-    const maxCarbG = Math.max(130, Math.ceil(dailyTarget.carbohydrateTarget * 0.55));
-    const maxFatG = Math.max(36, Math.ceil(dailyTarget.fatTarget * 0.55));
-    return { maxKcal, maxProteinG, maxCarbG, maxFatG };
   }
 
-  const maxKcal = Math.min(
+  return Math.min(
     Math.max(Math.ceil(dailyTarget.targetEnergy * 0.24), 380),
     isGain ? 600 : 520
   );
-  const maxProteinG = Math.max(28, Math.ceil(dailyTarget.proteinTarget * 0.28));
-  const maxCarbG = Math.max(60, Math.ceil(dailyTarget.carbohydrateTarget * 0.28));
-  const maxFatG = Math.max(18, Math.ceil(dailyTarget.fatTarget * 0.28));
-  return { maxKcal, maxProteinG, maxCarbG, maxFatG };
 }
 
 /**
- * Water-filling capped allocator: distributes a non-negative `totalAmount` across
+ * Water-filling capped allocator: distributes non-negative `totalAmount` across
  * `slots` weighted by `weights`, respecting each slot's realistic `headroom`.
- * Returns exact per-slot allocations and any leftover `unallocated` amount.
  */
 function allocateWithCaps(
   totalAmount: number,
@@ -231,6 +222,44 @@ function allocateWithCaps(
   return { allocated, unallocated: Math.max(0, remaining) };
 }
 
+/**
+ * Derive 4-4-9-consistent (P, C, F) grams for a meal's allocated energy budget `kcalBudget`,
+ * proportional to the available remaining macro mix (`remP`, `remC`, `remF`),
+ * never exceeding remaining macro bounds and staying within ±4 kcal of `kcalBudget`.
+ */
+function deriveMacrosForKcalBudget(
+  kcalBudget: number,
+  remP: number,
+  remC: number,
+  remF: number
+): { p: number; c: number; f: number } {
+  if (kcalBudget <= 0) return { p: 0, c: 0, f: 0 };
+
+  const remMacroKcal = remP * 4 + remC * 4 + remF * 9;
+  if (remMacroKcal <= 0.1) {
+    return { p: 0, c: 0, f: 0 };
+  }
+
+  // Scale macros proportionally so 4*P + 4*C + 9*F === kcalBudget (clamped to <= remaining macros)
+  const scale = Math.min(1, kcalBudget / remMacroKcal);
+  let p = r1(remP * scale);
+  let f = r1(remF * scale);
+  let c = r1(remC * scale);
+
+  // Reconcile minor 4-4-9 rounding diff into carb (or protein if carb is 0) within remaining bounds
+  const macroKcal = p * 4 + c * 4 + f * 9;
+  const diffKcal = kcalBudget - macroKcal;
+  if (Math.abs(diffKcal) >= 2 && scale < 0.999) {
+    if (remC > 0) {
+      c = r1(Math.min(remC, Math.max(0, c + diffKcal / 4)));
+    } else if (remP > 0) {
+      p = r1(Math.min(remP, Math.max(0, p + diffKcal / 4)));
+    }
+  }
+
+  return { p, c, f };
+}
+
 function matchesDietaryPreferences(food: Food, dietaryPreferences: string[]): boolean {
   if (dietaryPreferences.length === 0) return true;
   const prefs = new Set(dietaryPreferences.map((p) => p.toLowerCase()));
@@ -257,6 +286,7 @@ function recommendFoodsForMeal(params: {
   neededC: number;
   neededF: number;
   dailyLipidExceeded: boolean;
+  hasIncompleteData: boolean;
   goal: NutritionGoalId;
   foods: Food[];
   favoriteFoodIds: string[];
@@ -270,6 +300,7 @@ function recommendFoodsForMeal(params: {
     neededC,
     neededF,
     dailyLipidExceeded,
+    hasIncompleteData,
     goal,
     foods,
     favoriteFoodIds,
@@ -277,13 +308,11 @@ function recommendFoodsForMeal(params: {
     dietaryPreferences,
   } = params;
 
-  // Case 5: Energy nearly met (< 80 kcal needed) -> do not force extra eating
   if (neededKcal < 80) {
     return [];
   }
 
   const isSnack = !isMainMealType(meal.mealType);
-
   const pGap = neededP;
   const cGap = neededC;
   const fGap = neededF;
@@ -313,7 +342,6 @@ function recommendFoodsForMeal(params: {
     if (food.category === 'seasonings' || food.category === 'fats_oils') continue;
     if (food.nutrientsPer100g.energyKcal <= 10) continue;
 
-    // Only cooked/ready (or raw fruits/veg/oats) for practical meal suggestions
     if (
       food.preparationState === 'raw' &&
       food.category !== 'fruits' &&
@@ -334,12 +362,10 @@ function recommendFoodsForMeal(params: {
     const f100 = food.nutrientsPer100g.fatG ?? 0;
     const kcal100 = food.nutrientsPer100g.energyKcal;
 
-    // Case 4: Lipid already exceeded -> strictly prefer genuinely low-fat foods
     if (dailyLipidExceeded && f100 > (isSnack ? 5 : 6)) {
       continue;
     }
 
-    // Determine realistic portion size for this meal
     const targetPortionKcal = Math.min(neededKcal, isSnack ? 240 : 420);
     let desiredG = (targetPortionKcal / kcal100) * 100;
 
@@ -383,25 +409,29 @@ function recommendFoodsForMeal(params: {
       score += 10;
     }
 
+    const approxSuffix = hasIncompleteData
+      ? ' (ước tính theo phần Macro đã biết, chưa gồm món thiếu Macro)'
+      : '';
+
     let actionHint = isSnack
       ? 'Bữa phụ gọn nhẹ, dễ chuẩn bị'
       : 'Điều chỉnh khẩu phần bữa chính cân đối';
-    let reason = `Bổ sung ${nutrients.energyKcal} kcal phù hợp cho ${meal.label.toLowerCase()}`;
+    let reason = `Bổ sung ${nutrients.energyKcal} kcal phù hợp cho ${meal.label.toLowerCase()}${approxSuffix}`;
 
     if (dailyLipidExceeded) {
       actionHint = 'Ưu tiên ít chất béo (Lipid ngày đã vượt)';
-      reason = `Cung cấp ${pGain}g đạm / ${cGain}g tinh bột với hàm lượng béo thấp (${fGain}g Lipid)`;
+      reason = `Cung cấp ${pGain}g đạm / ${cGain}g tinh bột với hàm lượng béo thấp (${fGain}g Lipid)${approxSuffix}`;
     } else if (dominantNeed === 'protein' && pGain >= 10) {
       actionHint = isSnack ? 'Bổ sung đạm nhanh cho bữa phụ' : 'Tăng nguồn đạm (thịt, cá, trứng, đậu)';
-      reason = `Bổ sung ${pGain}g Protein giúp tiệm cận mục tiêu đạm còn lại`;
+      reason = `Bổ sung ${pGain}g Protein giúp tiệm cận mục tiêu đạm${approxSuffix}`;
     } else if (dominantNeed === 'carb' && cGain >= 15) {
       actionHint = isSnack
         ? 'Nạp tinh bột lành mạnh & chất xơ'
         : 'Điều chỉnh lượng cơm / tinh bột phức hợp';
-      reason = `Cung cấp ${cGain}g Carbohydrate${fiberGain >= 1.5 ? ` kèm ${fiberGain}g chất xơ` : ''}`;
+      reason = `Cung cấp ${cGain}g Carbohydrate${fiberGain >= 1.5 ? ` kèm ${fiberGain}g chất xơ` : ''}${approxSuffix}`;
     } else if (dominantNeed === 'fat' && fGain >= 6) {
       actionHint = 'Bổ sung chất béo chất lượng tốt';
-      reason = `Bổ sung ${fGain}g Lipid hỗ trợ cân bằng năng lượng`;
+      reason = `Bổ sung ${fGain}g Lipid hỗ trợ cân bằng năng lượng${approxSuffix}`;
     } else if (food.category === 'vegetables') {
       actionHint = 'Bổ sung rau xanh tăng chất xơ';
     } else if (food.category === 'fruits') {
@@ -461,7 +491,9 @@ function recommendFoodsForMeal(params: {
 
 /**
  * Pure, stateless Smart Meal Redistribution calculator.
- * Always recomputes from `dailyNutritionTargetSnapshot`, `meal.originalTarget`, and actual consumed items.
+ * - Keeps original meal targets untouched when no meal is skipped/completed/over-target in SMART_BALANCE.
+ * - Enforces 4-4-9 kcal/macro consistency per meal (even under per-meal caps & custom sliders).
+ * - Reports completed meals' actual intake cleanly so table totals match daily target accurately.
  */
 export function computeMealRedistribution(
   diary: DailyDiary,
@@ -471,17 +503,23 @@ export function computeMealRedistribution(
   const target = diary.nutritionTargetSnapshot;
   const now = new Date().toISOString();
 
-  // 1. Actual consumed nutrients across ALL meals (including any items inside skipped meals!)
+  // 1. Actual consumed nutrients across ALL meals (including items logged in skipped meals!)
   const allActualItems = diary.meals.flatMap((m) => m.items);
   const aggAll = sumNutrients(allActualItems.map((it) => it.nutrientsSnapshot));
   const actualConsumed = aggAll.totals;
 
-  const hasIncompleteData =
-    allActualItems.some((it) => it.incompleteMacros) ||
-    (allActualItems.length > 0 &&
-      (aggAll.knownCounts.protein < allActualItems.length ||
-        aggAll.knownCounts.carbohydrate < allActualItems.length ||
-        aggAll.knownCounts.fat < allActualItems.length));
+  const incompleteMacroItems = allActualItems.filter(
+    (it) =>
+      it.incompleteMacros ||
+      it.nutrientsSnapshot.proteinG === null ||
+      it.nutrientsSnapshot.carbohydrateG === null ||
+      it.nutrientsSnapshot.fatG === null
+  );
+  const hasIncompleteData = incompleteMacroItems.length > 0;
+  const incompleteMacroKcal = incompleteMacroItems.reduce(
+    (s, it) => s + (it.nutrientsSnapshot.energyKcal || 0),
+    0
+  );
 
   const consumedKcal = actualConsumed.energyKcal;
   const consumedP = actualConsumed.proteinG ?? 0;
@@ -505,38 +543,47 @@ export function computeMealRedistribution(
 
   // 2. Partition meals
   const skippedMeals = diary.meals.filter((m) => m.status === 'SKIPPED');
+  const completedMeals = diary.meals.filter((m) => m.status === 'COMPLETED');
   const eligibleMeals = diary.meals.filter(
     (m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS'
   );
 
   const originalDistribution: Record<string, MealTargetSnapshot> = {};
   const adjustedDistribution: Record<string, MealTargetSnapshot> = {};
+  const mealConsumedMap: Record<string, { kcal: number; p: number; c: number; f: number }> = {};
 
   for (const meal of diary.meals) {
     originalDistribution[meal.mealType] = { ...(meal.originalTarget ?? meal.targetSnapshot) };
+    const mAgg = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot)).totals;
+    mealConsumedMap[meal.mealType] = {
+      kcal: mAgg.energyKcal,
+      p: mAgg.proteinG ?? 0,
+      c: mAgg.carbohydrateG ?? 0,
+      f: mAgg.fatG ?? 0,
+    };
   }
 
   const warnings: string[] = [];
   if (hasIncompleteData) {
     warnings.push(
-      'Một số thực phẩm đã ghi nhận thiếu thông tin Macro (null), nên lượng Macro còn lại chỉ phản ánh phần dữ liệu đã biết.'
+      `Có món ăn thiếu thông tin Macro (${incompleteMacroKcal} kcal chưa rõ đạm/tinh bột/béo). Các con số Macro còn lại dưới đây chỉ tính trên phần dữ liệu đã biết, không phải lượng thiếu chính xác.`
     );
   }
 
   // Case 7: No eligible meals left
   if (eligibleMeals.length === 0) {
     for (const meal of diary.meals) {
-      if (meal.status === 'SKIPPED') {
-        adjustedDistribution[meal.mealType] = {
-          targetEnergyKcal: 0,
-          proteinTargetG: 0,
-          carbohydrateTargetG: 0,
-          fatTargetG: 0,
-          percentageOfDay: 0,
-        };
-      } else {
-        adjustedDistribution[meal.mealType] = { ...originalDistribution[meal.mealType] };
-      }
+      const mConsumed = mealConsumedMap[meal.mealType];
+      adjustedDistribution[meal.mealType] = {
+        targetEnergyKcal: mConsumed.kcal,
+        proteinTargetG: mConsumed.p,
+        carbohydrateTargetG: mConsumed.c,
+        fatTargetG: mConsumed.f,
+        percentageOfDay:
+          target.targetEnergy > 0
+            ? Math.round((mConsumed.kcal / target.targetEnergy) * 1000) / 10
+            : 0,
+      };
     }
 
     if (remainingNutrients.energyKcal > 0) {
@@ -568,12 +615,23 @@ export function computeMealRedistribution(
       warnings,
       isDayEndedNoMealsLeft: true,
       hasIncompleteData,
+      incompleteMacroKcal,
       createdAt: diary.redistribution?.createdAt ?? now,
       updatedAt: now,
     };
   }
 
-  // 3. Determine weights across eligible meals
+  // Check if we are in clean default SMART_BALANCE state with all meals still open
+  // and no in-progress meal exceeding its own original target
+  const anyMealOverOwnOriginal = eligibleMeals.some(
+    (m) => mealConsumedMap[m.mealType].kcal > originalDistribution[m.mealType].targetEnergyKcal
+  );
+  const shouldKeepOriginalPlan =
+    mode === 'SMART_BALANCE' &&
+    skippedMeals.length === 0 &&
+    completedMeals.length === 0 &&
+    !anyMealOverOwnOriginal;
+
   const eligibleTypes = eligibleMeals.map((m) => m.mealType);
   const customPcts =
     mode === 'CUSTOM_DISTRIBUTION'
@@ -583,174 +641,215 @@ export function computeMealRedistribution(
         )
       : null;
 
-  const weightByMeal: Record<string, number> = {};
-  for (const meal of eligibleMeals) {
-    const orig = originalDistribution[meal.mealType];
-    const baseWeight = Math.max(5, orig.percentageOfDay || 20);
-
-    if (mode === 'CUSTOM_DISTRIBUTION' && customPcts) {
-      weightByMeal[meal.mealType] = Math.max(0, customPcts[meal.mealType] ?? 0);
-    } else if (mode === 'MAIN_MEAL_PRIORITY') {
-      const mainBoost =
-        meal.mealType === 'lunch' || meal.mealType === 'dinner'
-          ? 2.15
-          : meal.mealType === 'breakfast'
-          ? 1.85
-          : 0.45;
-      weightByMeal[meal.mealType] = baseWeight * mainBoost;
-    } else {
-      // SMART_BALANCE: main meals prioritized gently, snacks balanced naturally
-      const mult = isMainMealType(meal.mealType) ? 1.25 : 0.85;
-      weightByMeal[meal.mealType] = baseWeight * mult;
-    }
-  }
-
-  // 4. Compute already-consumed inside each eligible meal & headroom up to realistic caps
-  const mealConsumedMap: Record<
-    string,
-    { kcal: number; p: number; c: number; f: number }
-  > = {};
-
-  const kcalSlots: Array<{ key: MealTypeId; weight: number; headroom: number }> = [];
-  const pSlots: Array<{ key: MealTypeId; weight: number; headroom: number }> = [];
-  const cSlots: Array<{ key: MealTypeId; weight: number; headroom: number }> = [];
-  const fSlots: Array<{ key: MealTypeId; weight: number; headroom: number }> = [];
-
-  for (const meal of eligibleMeals) {
-    const mAgg = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot)).totals;
-    const mKcal = mAgg.energyKcal;
-    const mP = mAgg.proteinG ?? 0;
-    const mC = mAgg.carbohydrateG ?? 0;
-    const mF = mAgg.fatG ?? 0;
-    mealConsumedMap[meal.mealType] = { kcal: mKcal, p: mP, c: mC, f: mF };
-
-    const caps = getMealRealisticCaps(meal, target);
-    const w = weightByMeal[meal.mealType];
-
-    kcalSlots.push({ key: meal.mealType, weight: w, headroom: Math.max(0, caps.maxKcal - mKcal) });
-    pSlots.push({ key: meal.mealType, weight: w, headroom: Math.max(0, caps.maxProteinG - mP) });
-    cSlots.push({ key: meal.mealType, weight: w, headroom: Math.max(0, caps.maxCarbG - mC) });
-    fSlots.push({ key: meal.mealType, weight: w, headroom: Math.max(0, caps.maxFatG - mF) });
-  }
-
-  const kcalAlloc = allocateWithCaps(remainingNutrients.energyKcal, kcalSlots);
-  const pAlloc = allocateWithCaps(remainingNutrients.proteinG, pSlots);
-  const cAlloc = allocateWithCaps(remainingNutrients.carbohydrateG, cSlots);
-  const fAlloc = allocateWithCaps(remainingNutrients.fatG, fSlots);
-
-  const unallocatedNutrients: UnallocatedNutrientSummary = {
-    energyKcal: r0(kcalAlloc.unallocated),
-    proteinG: r1(pAlloc.unallocated),
-    carbohydrateG: r1(cAlloc.unallocated),
-    fatG: r1(fAlloc.unallocated),
+  const allocKcalByMeal: Record<string, number> = {};
+  const allocMacroByMeal: Record<string, { p: number; c: number; f: number }> = {};
+  let unallocatedNutrients: UnallocatedNutrientSummary = {
+    energyKcal: 0,
+    proteinG: 0,
+    carbohydrateG: 0,
+    fatG: 0,
   };
 
-  // 5. Build adjustedDistribution for every meal
-  for (const meal of diary.meals) {
-    if (meal.status === 'SKIPPED') {
-      adjustedDistribution[meal.mealType] = {
-        targetEnergyKcal: 0,
-        proteinTargetG: 0,
-        carbohydrateTargetG: 0,
-        fatTargetG: 0,
-        percentageOfDay: 0,
-      };
-    } else if (meal.status === 'COMPLETED') {
-      // Never modify completed meal target!
-      adjustedDistribution[meal.mealType] = { ...originalDistribution[meal.mealType] };
-    } else {
+  if (shouldKeepOriginalPlan) {
+    // Keep exact user-configured originalDistribution so MealCard & Table match 100%!
+    for (const meal of eligibleMeals) {
+      const orig = originalDistribution[meal.mealType];
       const mConsumed = mealConsumedMap[meal.mealType];
-      const newKcal = r0(mConsumed.kcal + (kcalAlloc.allocated[meal.mealType] ?? 0));
-      const newP = r1(mConsumed.p + (pAlloc.allocated[meal.mealType] ?? 0));
-      const newC = r1(mConsumed.c + (cAlloc.allocated[meal.mealType] ?? 0));
-      const newF = r1(mConsumed.f + (fAlloc.allocated[meal.mealType] ?? 0));
-      const pct =
-        target.targetEnergy > 0
-          ? Math.round((newKcal / target.targetEnergy) * 1000) / 10
-          : 0;
-
-      adjustedDistribution[meal.mealType] = {
-        targetEnergyKcal: newKcal,
-        proteinTargetG: newP,
-        carbohydrateTargetG: newC,
-        fatTargetG: newF,
-        percentageOfDay: pct,
+      adjustedDistribution[meal.mealType] = { ...orig };
+      allocKcalByMeal[meal.mealType] = r0(Math.max(0, orig.targetEnergyKcal - mConsumed.kcal));
+      allocMacroByMeal[meal.mealType] = {
+        p: r1(Math.max(0, orig.proteinTargetG - mConsumed.p)),
+        c: r1(Math.max(0, orig.carbohydrateTargetG - mConsumed.c)),
+        f: r1(Math.max(0, orig.fatTargetG - mConsumed.f)),
       };
     }
-  }
+  } else {
+    // 3. Determine weights across eligible meals
+    const weightByMeal: Record<string, number> = {};
+    for (const meal of eligibleMeals) {
+      const orig = originalDistribution[meal.mealType];
+      const baseWeight = Math.max(5, orig.percentageOfDay || 20);
 
-  // Reconcile minor integer/decimal rounding diffs across eligible meals when fully allocated
-  if (eligibleMeals.length > 0) {
-    const largestEligible = eligibleMeals.reduce((best, cur) =>
-      (adjustedDistribution[cur.mealType]?.targetEnergyKcal ?? 0) >
-      (adjustedDistribution[best.mealType]?.targetEnergyKcal ?? 0)
-        ? cur
-        : best
+      if (mode === 'CUSTOM_DISTRIBUTION' && customPcts) {
+        weightByMeal[meal.mealType] = Math.max(0, customPcts[meal.mealType] ?? 0);
+      } else if (mode === 'MAIN_MEAL_PRIORITY') {
+        const mainBoost =
+          meal.mealType === 'lunch' || meal.mealType === 'dinner'
+            ? 2.15
+            : meal.mealType === 'breakfast'
+            ? 1.85
+            : 0.45;
+        weightByMeal[meal.mealType] = baseWeight * mainBoost;
+      } else {
+        // SMART_BALANCE: preserve natural main-vs-snack proportion from user's meal split
+        weightByMeal[meal.mealType] = baseWeight;
+      }
+    }
+
+    // 4. Allocate remaining ENERGY first with realistic per-meal caps
+    const kcalSlots = eligibleMeals.map((meal) => {
+      const capKcal = getMealMaxKcalCap(meal, target);
+      const mKcal = mealConsumedMap[meal.mealType].kcal;
+      return {
+        key: meal.mealType,
+        weight: weightByMeal[meal.mealType],
+        headroom: Math.max(0, capKcal - mKcal),
+      };
+    });
+
+    const kcalAlloc = allocateWithCaps(remainingNutrients.energyKcal, kcalSlots);
+    const unallocKcal = r0(kcalAlloc.unallocated);
+
+    // Round per-meal kcal allocations and reconcile ±1..N kcal when fully allocated
+    for (const meal of eligibleMeals) {
+      allocKcalByMeal[meal.mealType] = r0(kcalAlloc.allocated[meal.mealType] ?? 0);
+    }
+
+    if (unallocKcal === 0 && eligibleMeals.length > 0) {
+      const sumAllocKcal = eligibleMeals.reduce((s, m) => s + allocKcalByMeal[m.mealType], 0);
+      const diffKcal = remainingNutrients.energyKcal - sumAllocKcal;
+      if (diffKcal !== 0 && Math.abs(diffKcal) <= eligibleMeals.length) {
+        const largest = eligibleMeals.reduce((best, cur) =>
+          allocKcalByMeal[cur.mealType] > allocKcalByMeal[best.mealType] ? cur : best
+        );
+        allocKcalByMeal[largest.mealType] = Math.max(
+          0,
+          allocKcalByMeal[largest.mealType] + diffKcal
+        );
+      }
+    }
+
+    // 5. Derive 4-4-9-consistent macros for each meal directly from its `allocKcalByMeal`!
+    let remPoolP = remainingNutrients.proteinG;
+    let remPoolC = remainingNutrients.carbohydrateG;
+    let remPoolF = remainingNutrients.fatG;
+
+    let totalAllocP = 0;
+    let totalAllocC = 0;
+    let totalAllocF = 0;
+
+    // Sort descending by allocKcal so largest meal gets primary share before minor rounding
+    const sortedEligible = [...eligibleMeals].sort(
+      (a, b) => allocKcalByMeal[b.mealType] - allocKcalByMeal[a.mealType]
     );
 
-    if (unallocatedNutrients.energyKcal === 0) {
-      const allocatedSumKcal = eligibleMeals.reduce(
-        (s, m) =>
-          s +
-          (adjustedDistribution[m.mealType].targetEnergyKcal - mealConsumedMap[m.mealType].kcal),
-        0
+    let remainingAllocKcalPool = sortedEligible.reduce(
+      (s, m) => s + allocKcalByMeal[m.mealType],
+      0
+    );
+
+    for (const meal of sortedEligible) {
+      const mealKcalBudget = allocKcalByMeal[meal.mealType];
+      if (mealKcalBudget <= 0) {
+        allocMacroByMeal[meal.mealType] = { p: 0, c: 0, f: 0 };
+        continue;
+      }
+
+      // Compute 4-4-9 consistent macros proportional to remaining macro pool
+      const derived = deriveMacrosForKcalBudget(
+        mealKcalBudget,
+        remPoolP,
+        remPoolC,
+        remPoolF
       );
-      const diffKcal = remainingNutrients.energyKcal - allocatedSumKcal;
-      if (diffKcal !== 0 && Math.abs(diffKcal) <= eligibleMeals.length) {
-        const adj = adjustedDistribution[largestEligible.mealType];
-        adj.targetEnergyKcal = Math.max(0, adj.targetEnergyKcal + diffKcal);
-        adj.percentageOfDay =
+
+      // Clamp to available pool so total allocated never exceeds remainingNutrients
+      const p = r1(Math.min(remPoolP, derived.p));
+      const c = r1(Math.min(remPoolC, derived.c));
+      const f = r1(Math.min(remPoolF, derived.f));
+
+      allocMacroByMeal[meal.mealType] = { p, c, f };
+      remPoolP = r1(Math.max(0, remPoolP - p));
+      remPoolC = r1(Math.max(0, remPoolC - c));
+      remPoolF = r1(Math.max(0, remPoolF - f));
+
+      totalAllocP = r1(totalAllocP + p);
+      totalAllocC = r1(totalAllocC + c);
+      totalAllocF = r1(totalAllocF + f);
+      remainingAllocKcalPool = Math.max(0, remainingAllocKcalPool - mealKcalBudget);
+    }
+
+    // If 100% of remaining kcal was allocated and total remMacroKcal ≈ remainingKcal, absorb tiny ±0.5g rounding residuals into largest meal
+    if (unallocKcal === 0 && sortedEligible.length > 0) {
+      const topMeal = sortedEligible[0];
+      const remMacroCheck =
+        remainingNutrients.proteinG * 4 +
+        remainingNutrients.carbohydrateG * 4 +
+        remainingNutrients.fatG * 9;
+      if (Math.abs(remMacroCheck - remainingNutrients.energyKcal) <= 12) {
+        if (remPoolP > 0 && remPoolP <= 1) {
+          allocMacroByMeal[topMeal.mealType].p = r1(
+            allocMacroByMeal[topMeal.mealType].p + remPoolP
+          );
+          totalAllocP = r1(totalAllocP + remPoolP);
+          remPoolP = 0;
+        }
+        if (remPoolC > 0 && remPoolC <= 1) {
+          allocMacroByMeal[topMeal.mealType].c = r1(
+            allocMacroByMeal[topMeal.mealType].c + remPoolC
+          );
+          totalAllocC = r1(totalAllocC + remPoolC);
+          remPoolC = 0;
+        }
+        if (remPoolF > 0 && remPoolF <= 0.5) {
+          allocMacroByMeal[topMeal.mealType].f = r1(
+            allocMacroByMeal[topMeal.mealType].f + remPoolF
+          );
+          totalAllocF = r1(totalAllocF + remPoolF);
+          remPoolF = 0;
+        }
+      }
+    }
+
+    unallocatedNutrients = {
+      energyKcal: unallocKcal,
+      proteinG: r1(Math.max(0, remainingNutrients.proteinG - totalAllocP)),
+      carbohydrateG: r1(Math.max(0, remainingNutrients.carbohydrateG - totalAllocC)),
+      fatG: r1(Math.max(0, remainingNutrients.fatG - totalAllocF)),
+    };
+
+    // Build adjustedDistribution for every meal
+    for (const meal of diary.meals) {
+      const mConsumed = mealConsumedMap[meal.mealType];
+      if (meal.status === 'SKIPPED' || meal.status === 'COMPLETED') {
+        // Store actual consumed intake in adjustedDistribution so table sum = actual(completed/skipped) + planned(eligible) === daily target - unallocated!
+        adjustedDistribution[meal.mealType] = {
+          targetEnergyKcal: mConsumed.kcal,
+          proteinTargetG: mConsumed.p,
+          carbohydrateTargetG: mConsumed.c,
+          fatTargetG: mConsumed.f,
+          percentageOfDay:
+            target.targetEnergy > 0
+              ? Math.round((mConsumed.kcal / target.targetEnergy) * 1000) / 10
+              : 0,
+        };
+      } else {
+        const aKcal = allocKcalByMeal[meal.mealType] ?? 0;
+        const aMacro = allocMacroByMeal[meal.mealType] ?? { p: 0, c: 0, f: 0 };
+        const newKcal = r0(mConsumed.kcal + aKcal);
+        const newP = r1(mConsumed.p + aMacro.p);
+        const newC = r1(mConsumed.c + aMacro.c);
+        const newF = r1(mConsumed.f + aMacro.f);
+        const pct =
           target.targetEnergy > 0
-            ? Math.round((adj.targetEnergyKcal / target.targetEnergy) * 1000) / 10
+            ? Math.round((newKcal / target.targetEnergy) * 1000) / 10
             : 0;
-      }
-    }
 
-    if (unallocatedNutrients.proteinG === 0) {
-      const sumP = eligibleMeals.reduce(
-        (s, m) => s + (adjustedDistribution[m.mealType].proteinTargetG - mealConsumedMap[m.mealType].p),
-        0
-      );
-      const diffP = Math.round((remainingNutrients.proteinG - sumP) * 10) / 10;
-      if (diffP !== 0 && Math.abs(diffP) <= 1) {
-        adjustedDistribution[largestEligible.mealType].proteinTargetG = r1(
-          adjustedDistribution[largestEligible.mealType].proteinTargetG + diffP
-        );
-      }
-    }
-
-    if (unallocatedNutrients.carbohydrateG === 0) {
-      const sumC = eligibleMeals.reduce(
-        (s, m) =>
-          s + (adjustedDistribution[m.mealType].carbohydrateTargetG - mealConsumedMap[m.mealType].c),
-        0
-      );
-      const diffC = Math.round((remainingNutrients.carbohydrateG - sumC) * 10) / 10;
-      if (diffC !== 0 && Math.abs(diffC) <= 1) {
-        adjustedDistribution[largestEligible.mealType].carbohydrateTargetG = r1(
-          adjustedDistribution[largestEligible.mealType].carbohydrateTargetG + diffC
-        );
-      }
-    }
-
-    if (unallocatedNutrients.fatG === 0) {
-      const sumF = eligibleMeals.reduce(
-        (s, m) => s + (adjustedDistribution[m.mealType].fatTargetG - mealConsumedMap[m.mealType].f),
-        0
-      );
-      const diffF = Math.round((remainingNutrients.fatG - sumF) * 10) / 10;
-      if (diffF !== 0 && Math.abs(diffF) <= 1) {
-        adjustedDistribution[largestEligible.mealType].fatTargetG = r1(
-          adjustedDistribution[largestEligible.mealType].fatTargetG + diffF
-        );
+        adjustedDistribution[meal.mealType] = {
+          targetEnergyKcal: newKcal,
+          proteinTargetG: newP,
+          carbohydrateTargetG: newC,
+          fatTargetG: newF,
+          percentageOfDay: pct,
+        };
       }
     }
   }
 
-  // Warnings for unallocated / excess / tight calories
-  if (unallocatedNutrients.energyKcal >= 30) {
+  // Warnings
+  if (unallocatedNutrients.energyKcal >= 20) {
     warnings.push(
-      `Còn ${unallocatedNutrients.energyKcal} kcal chưa thể phân bổ vì vượt ngưỡng khẩu phần hợp lý cho ${eligibleMeals.length} bữa còn lại. Không nên cố ăn quá no để bù bữa hay chuyển calo sang ngày hôm sau.`
+      `Còn ${unallocatedNutrients.energyKcal} kcal (P ${unallocatedNutrients.proteinG}g · C ${unallocatedNutrients.carbohydrateG}g · L ${unallocatedNutrients.fatG}g) chưa thể phân bổ vì vượt ngưỡng khẩu phần hợp lý cho ${eligibleMeals.length} bữa còn lại. Không nên cố ăn quá no để bù bữa hay chuyển calo sang ngày hôm sau.`
     );
   }
   if (excessNutrients.energyKcal > 0) {
@@ -773,23 +872,22 @@ export function computeMealRedistribution(
     );
   }
 
-  // 6. Generate smart food recommendations per eligible meal
+  // 6. Smart food recommendations per eligible meal
   const recommendedFoods: Record<string, MealRedistributionRecommendation[]> = {};
   const dailyLipidExceeded = excessNutrients.fatG > 2 || remainingNutrients.fatG <= 2;
 
   for (const meal of eligibleMeals) {
-    const neededKcal = r0(kcalAlloc.allocated[meal.mealType] ?? 0);
-    const neededP = r1(pAlloc.allocated[meal.mealType] ?? 0);
-    const neededC = r1(cAlloc.allocated[meal.mealType] ?? 0);
-    const neededF = r1(fAlloc.allocated[meal.mealType] ?? 0);
+    const neededKcal = allocKcalByMeal[meal.mealType] ?? 0;
+    const neededM = allocMacroByMeal[meal.mealType] ?? { p: 0, c: 0, f: 0 };
 
     recommendedFoods[meal.mealType] = recommendFoodsForMeal({
       meal,
       neededKcal,
-      neededP,
-      neededC,
-      neededF,
+      neededP: neededM.p,
+      neededC: neededM.c,
+      neededF: neededM.f,
       dailyLipidExceeded,
+      hasIncompleteData,
       goal: target.goalType,
       foods: options.foods,
       favoriteFoodIds: options.favoriteFoodIds ?? [],
@@ -816,53 +914,47 @@ export function computeMealRedistribution(
     warnings,
     isDayEndedNoMealsLeft: false,
     hasIncompleteData,
+    incompleteMacroKcal,
     createdAt: diary.redistribution?.createdAt ?? now,
     updatedAt: now,
   };
 }
 
 /**
- * Applies recomputed redistribution onto a DailyDiary without mutating historical snapshots,
- * completed meals, or actual consumed items.
+ * Applies recomputed redistribution onto a DailyDiary so MealDiaryCard and
+ * MealRedistributionSummary ALWAYS share the exact same active targets.
  */
 export function applyRedistributionToDiary(
   diary: DailyDiary,
   options: RedistributionOptions
 ): DailyDiary {
   const result = computeMealRedistribution(diary, options);
-  const hasSkippedOrCustomized =
-    result.skippedMealIds.length > 0 ||
-    result.redistributionMode !== 'SMART_BALANCE' ||
-    diary.meals.some((m) => m.status === 'COMPLETED' || m.items.length > 0);
 
   const nextMeals: Meal[] = diary.meals.map((meal) => {
     const orig = meal.originalTarget ?? meal.targetSnapshot;
-    if (meal.status === 'SKIPPED') {
+    if (meal.status === 'SKIPPED' || meal.status === 'COMPLETED') {
       return {
         ...meal,
         originalTarget: orig,
         adjustedTarget: null,
-        lastRedistributedAt: result.updatedAt,
+        lastRedistributedAt:
+          meal.status === 'SKIPPED' ? result.updatedAt : meal.lastRedistributedAt,
       };
     }
-    if (meal.status === 'COMPLETED') {
-      return {
-        ...meal,
-        originalTarget: orig,
-        adjustedTarget: null,
-      };
-    }
+
     const adj = result.adjustedDistribution[meal.mealType];
     const isDifferentFromOriginal =
       adj &&
-      (Math.abs(adj.targetEnergyKcal - orig.targetEnergyKcal) >= 5 ||
-        Math.abs(adj.proteinTargetG - orig.proteinTargetG) >= 1);
+      (adj.targetEnergyKcal !== orig.targetEnergyKcal ||
+        Math.abs(adj.proteinTargetG - orig.proteinTargetG) >= 0.5 ||
+        Math.abs(adj.carbohydrateTargetG - orig.carbohydrateTargetG) >= 0.5 ||
+        Math.abs(adj.fatTargetG - orig.fatTargetG) >= 0.5);
 
     return {
       ...meal,
       originalTarget: orig,
-      adjustedTarget: hasSkippedOrCustomized && isDifferentFromOriginal ? adj : null,
-      lastRedistributedAt: hasSkippedOrCustomized ? result.updatedAt : meal.lastRedistributedAt,
+      adjustedTarget: isDifferentFromOriginal ? adj : null,
+      lastRedistributedAt: isDifferentFromOriginal ? result.updatedAt : meal.lastRedistributedAt,
     };
   });
 

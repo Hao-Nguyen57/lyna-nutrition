@@ -40,9 +40,25 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
             </h3>
             <p className="text-xs text-slate-500">
               Còn lại: <strong>{output.remaining.kcal} kcal</strong> · P{' '}
-              <strong>{output.remaining.proteinG}g</strong> · C{' '}
-              <strong>{output.remaining.carbG}g</strong> · L{' '}
-              <strong>{output.remaining.fatG}g</strong>
+              <strong>
+                {output.hasIncompleteMacros ? '~' : ''}
+                {output.remaining.proteinG}g
+              </strong>{' '}
+              · C{' '}
+              <strong>
+                {output.hasIncompleteMacros ? '~' : ''}
+                {output.remaining.carbG}g
+              </strong>{' '}
+              · L{' '}
+              <strong>
+                {output.hasIncompleteMacros ? '~' : ''}
+                {output.remaining.fatG}g
+              </strong>
+              {output.hasIncompleteMacros && (
+                <span className="ml-1 text-[#8c5d12]">
+                  (Macro chỉ tính trên phần dữ liệu đã biết)
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -62,6 +78,12 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
           </select>
         </div>
       </div>
+
+      {output.hasIncompleteMacros && (
+        <div className="rounded-xl bg-[#E5AD52]/10 border border-[#E5AD52]/40 p-3 text-xs text-[#8c5d12]">
+          Lưu ý: Trong nhật ký có món ăn thiếu thông tin Macro ({output.incompleteMacroKcal} kcal chưa khai báo đạm/tinh bột/béo). Các gợi ý và lượng Macro còn lại dưới đây chỉ dựa trên phần đã biết, không phản ánh chính xác toàn bộ Macro đã tiêu thụ.
+        </div>
+      )}
 
       {output.limitNotice && (
         <div className="rounded-xl bg-[#F3F6F5] border border-slate-200 p-3.5 text-xs text-slate-700 leading-relaxed">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FOOD_DATABASE_V2 } from '../data/foodsV2';
 import {
   getTodayDateString,
@@ -58,7 +58,41 @@ import { Food } from '../types/food';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { UserProfile } from '../types/user';
 
-export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
+function hasTodayPlanSnapshotChanged(a: DailyDiary, b: DailyDiary): boolean {
+  const sA = a.nutritionTargetSnapshot;
+  const sB = b.nutritionTargetSnapshot;
+  if (
+    sA.targetEnergy !== sB.targetEnergy ||
+    sA.proteinTarget !== sB.proteinTarget ||
+    sA.carbohydrateTarget !== sB.carbohydrateTarget ||
+    sA.fatTarget !== sB.fatTarget ||
+    sA.tdee !== sB.tdee ||
+    sA.goalType !== sB.goalType
+  ) {
+    return true;
+  }
+  if (a.meals.length !== b.meals.length) return true;
+  for (let i = 0; i < a.meals.length; i++) {
+    const mA = a.meals[i];
+    const mB = b.meals[i];
+    if (
+      mA.mealType !== mB.mealType ||
+      mA.originalTarget.targetEnergyKcal !== mB.originalTarget.targetEnergyKcal ||
+      mA.originalTarget.proteinTargetG !== mB.originalTarget.proteinTargetG ||
+      mA.originalTarget.carbohydrateTargetG !== mB.originalTarget.carbohydrateTargetG ||
+      mA.originalTarget.fatTargetG !== mB.originalTarget.fatTargetG
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function useFoodDiary(
+  profile: UserProfile,
+  plan: NutritionPlanSummary,
+  isProfileBlocked = false
+) {
   useEffect(() => {
     ensureV2StorageMigration();
   }, []);
@@ -99,7 +133,11 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
   const allFoods = useMemo(() => [...customFoods, ...FOOD_DATABASE_V2], [customFoods]);
 
   const redistributionOpts = useCallback(
-    (diary: DailyDiary, modeOverride?: RedistributionMode, customOverride?: Record<string, number> | null) => ({
+    (
+      diary: DailyDiary,
+      modeOverride?: RedistributionMode,
+      customOverride?: Record<string, number> | null
+    ) => ({
       foods: allFoods,
       mode: modeOverride ?? diary.redistributionMode ?? 'SMART_BALANCE',
       customPercentages:
@@ -111,18 +149,82 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
     [allFoods, preferences]
   );
 
-  // Active diary for selectedDate (dynamically synced with profile, live macro target for incomplete today, & redistribution)
-  const activeDiary = useMemo(() => {
-    const existing = diaries[selectedDate];
-    const base = existing
-      ? syncMealsWithProfilePreserveItems(
-          syncActiveTodayTargetSnapshot(existing, plan, todayStr),
-          profile
-        )
-      : createDailyDiary(selectedDate, profile, plan, appSettings.timezone);
+  const prevMacroOverrideKeyRef = useRef<string>(
+    JSON.stringify(profile.macroOverride ?? null)
+  );
 
-    return applyRedistributionToDiary(base, redistributionOpts(base));
-  }, [diaries, selectedDate, todayStr, profile, plan, appSettings.timezone, redistributionOpts]);
+  // Persist today's updated macro/energy/meal-split snapshot to LocalStorage immediately
+  // when user edits Macro sliders or Profile, even without logging another food.
+  // NEVER touches past days, completed days, or when profile is invalid/blocked.
+  useEffect(() => {
+    if (isProfileBlocked) return;
+    const currentMacroKey = JSON.stringify(profile.macroOverride ?? null);
+    const macroJustChanged = currentMacroKey !== prevMacroOverrideKeyRef.current;
+    prevMacroOverrideKeyRef.current = currentMacroKey;
+
+    setDiaries((prev) => {
+      const existingToday = prev[todayStr];
+      if (!existingToday) {
+        // If user explicitly changed macro ratio today even before logging any food,
+        // save today's snapshot so closing/reloading or moving to next day preserves it.
+        if (macroJustChanged && profile.macroOverride !== null) {
+          const created = createDailyDiary(todayStr, profile, plan, appSettings.timezone);
+          const redistributed = applyRedistributionToDiary(
+            created,
+            redistributionOpts(created)
+          );
+          return {
+            ...prev,
+            [todayStr]: redistributed,
+          };
+        }
+        return prev;
+      }
+      if (existingToday.isComplete) {
+        return prev;
+      }
+      const synced = syncMealsWithProfilePreserveItems(
+        syncActiveTodayTargetSnapshot(existingToday, plan, todayStr),
+        profile,
+        todayStr
+      );
+      if (!hasTodayPlanSnapshotChanged(existingToday, synced)) {
+        return prev;
+      }
+      const redistributed = applyRedistributionToDiary(synced, redistributionOpts(synced));
+      return {
+        ...prev,
+        [todayStr]: redistributed,
+      };
+    });
+  }, [isProfileBlocked, todayStr, plan, profile, appSettings.timezone, redistributionOpts]);
+
+  const resolveDiaryForDate = useCallback(
+    (dateStr: string): DailyDiary => {
+      const existing = diaries[dateStr];
+      if (existing) {
+        // Past days and completed days stay strictly frozen to their own historical snapshot & meal structure
+        if (dateStr !== todayStr || existing.isComplete || isProfileBlocked) {
+          return applyRedistributionToDiary(existing, redistributionOpts(existing));
+        }
+        const synced = syncMealsWithProfilePreserveItems(
+          syncActiveTodayTargetSnapshot(existing, plan, todayStr),
+          profile,
+          todayStr
+        );
+        return applyRedistributionToDiary(synced, redistributionOpts(synced));
+      }
+
+      const created = createDailyDiary(dateStr, profile, plan, appSettings.timezone);
+      return applyRedistributionToDiary(created, redistributionOpts(created));
+    },
+    [diaries, todayStr, isProfileBlocked, plan, profile, appSettings.timezone, redistributionOpts]
+  );
+
+  const activeDiary = useMemo(
+    () => resolveDiaryForDate(selectedDate),
+    [resolveDiaryForDate, selectedDate]
+  );
 
   const activeRedistribution = useMemo(
     () =>
@@ -133,16 +235,10 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
 
   const activeSummary = useMemo(() => summarizeDailyDiary(activeDiary), [activeDiary]);
 
-  const todayDiary = useMemo(() => {
-    const existing = diaries[todayStr];
-    const base = existing
-      ? syncMealsWithProfilePreserveItems(
-          syncActiveTodayTargetSnapshot(existing, plan, todayStr),
-          profile
-        )
-      : createDailyDiary(todayStr, profile, plan, appSettings.timezone);
-    return applyRedistributionToDiary(base, redistributionOpts(base));
-  }, [diaries, todayStr, profile, plan, appSettings.timezone, redistributionOpts]);
+  const todayDiary = useMemo(
+    () => resolveDiaryForDate(todayStr),
+    [resolveDiaryForDate, todayStr]
+  );
 
   const todaySummary = useMemo(() => summarizeDailyDiary(todayDiary), [todayDiary]);
 
@@ -172,6 +268,8 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
       goal: todayDiary.nutritionTargetSnapshot.goalType,
       favoriteFoodIds: preferences.favoriteFoodIds,
       excludedFoodIds: preferences.excludedFoodIds,
+      hasIncompleteMacros: todaySummary.hasIncompleteMacros,
+      incompleteMacroKcal: todaySummary.incompleteMacroKcal,
     });
   }, [allFoods, todayDiary, todaySummary, preferences]);
 
@@ -196,6 +294,8 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
       goal: activeDiary.nutritionTargetSnapshot.goalType,
       favoriteFoodIds: preferences.favoriteFoodIds,
       excludedFoodIds: preferences.excludedFoodIds,
+      hasIncompleteMacros: activeSummary.hasIncompleteMacros,
+      incompleteMacroKcal: activeSummary.incompleteMacroKcal,
     });
   }, [allFoods, activeDiary, activeSummary, preferences]);
 
@@ -204,14 +304,19 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
   const ensureDiaryForMutation = useCallback(
     (prev: Record<string, DailyDiary>, dateStr: string): DailyDiary => {
       if (prev[dateStr]) {
+        // Keep historical / completed day snapshots & meal structure frozen!
+        if (dateStr !== todayStr || prev[dateStr].isComplete || isProfileBlocked) {
+          return prev[dateStr];
+        }
         return syncMealsWithProfilePreserveItems(
           syncActiveTodayTargetSnapshot(prev[dateStr], plan, todayStr),
-          profile
+          profile,
+          todayStr
         );
       }
       return createDailyDiary(dateStr, profile, plan, appSettings.timezone);
     },
-    [profile, plan, todayStr, appSettings.timezone]
+    [profile, plan, todayStr, isProfileBlocked, appSettings.timezone]
   );
 
   const mutateSelectedDiary = useCallback(
@@ -295,7 +400,6 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
     [selectedDate, mutateSelectedDiary]
   );
 
-  // Smart Meal Redistribution actions
   const skipMeal = useCallback(
     (
       mealType: MealTypeId,

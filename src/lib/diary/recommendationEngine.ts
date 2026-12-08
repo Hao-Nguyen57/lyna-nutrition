@@ -19,6 +19,8 @@ export interface RecommendationInput {
   goal: NutritionGoalId;
   favoriteFoodIds?: string[];
   excludedFoodIds?: string[];
+  hasIncompleteMacros?: boolean;
+  incompleteMacroKcal?: number;
 }
 
 export interface RecommendationOutput {
@@ -29,6 +31,8 @@ export interface RecommendationOutput {
     carbG: number;
     fatG: number;
   };
+  hasIncompleteMacros: boolean;
+  incompleteMacroKcal: number;
   limitNotice: string | null;
 }
 
@@ -62,6 +66,8 @@ export function generateFoodRecommendations(
     goal,
     favoriteFoodIds = [],
     excludedFoodIds = [],
+    hasIncompleteMacros = false,
+    incompleteMacroKcal = 0,
   } = input;
 
   const remKcal = targetKcal - consumedKcal;
@@ -81,6 +87,8 @@ export function generateFoodRecommendations(
     return {
       recommendations: [],
       remaining,
+      hasIncompleteMacros,
+      incompleteMacroKcal,
       limitNotice:
         remKcal <= 0
           ? 'Năng lượng ghi nhận hôm nay đã đạt hoặc vượt mục tiêu. Không cần bổ sung thêm khẩu phần năng lượng lớn; bạn có thể điều chỉnh cân đối ở thực đơn ngày tiếp theo.'
@@ -183,13 +191,19 @@ export function generateFoodRecommendations(
     const coveragePct =
       remKcal > 0 ? Math.min(100, Math.round((nutrients.energyKcal / remKcal) * 100)) : 0;
 
+    const approxNote = hasIncompleteMacros
+      ? ' (chỉ tính trên phần Macro đã biết, chưa gồm món thiếu Macro)'
+      : '';
+
     let reason = `Bổ sung ${nutrients.energyKcal} kcal cân đối cho phần năng lượng còn lại`;
     if (priorityMacro === 'protein' && pGain >= 12) {
       reason = isLipidOver
-        ? `Giàu đạm (${pGain} g Protein), ít béo (${fGain} g Lipid) giúp bù đạm mà không tăng mỡ thừa`
+        ? `Giàu đạm (${pGain} g Protein), ít béo (${fGain} g Lipid) giúp bù đạm mà không tăng mỡ thừa${approxNote}`
+        : hasIncompleteMacros
+        ? `Bổ sung ${pGain} g Protein (đối chiếu theo phần dữ liệu Macro đã biết, còn tối đa ~${remaining.proteinG} g)`
         : `Bổ sung ${pGain} g Protein cho lượng đạm còn thiếu (${remaining.proteinG} g)`;
     } else if (priorityMacro === 'carb' && cGain >= 15) {
-      reason = `Cung cấp ${cGain} g Carbohydrate giúp nạp đủ năng lượng còn thiếu`;
+      reason = `Cung cấp ${cGain} g Carbohydrate giúp nạp đủ năng lượng còn thiếu${approxNote}`;
     }
 
     candidates.push({
@@ -209,6 +223,8 @@ export function generateFoodRecommendations(
     return {
       recommendations: [],
       remaining,
+      hasIncompleteMacros,
+      incompleteMacroKcal,
       limitNotice:
         'Chưa tìm thấy món ăn phù hợp với ràng buộc năng lượng và Macro còn lại hôm nay. Bạn có thể linh hoạt điều chỉnh thực đơn vào ngày tiếp theo.',
     };
@@ -248,6 +264,8 @@ export function generateFoodRecommendations(
   return {
     recommendations,
     remaining,
+    hasIncompleteMacros,
+    incompleteMacroKcal,
     limitNotice: null,
   };
 }

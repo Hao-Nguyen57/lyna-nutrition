@@ -172,6 +172,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 kcalPerGram={4}
                 displayMode="grams"
                 totalTargetKcal={todayDiary.nutritionTargetSnapshot.targetEnergy}
+                isApproximate={todaySummary.hasIncompleteMacros}
               />
               <MacroProgressCard
                 title="Carbohydrate"
@@ -181,6 +182,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 kcalPerGram={4}
                 displayMode="grams"
                 totalTargetKcal={todayDiary.nutritionTargetSnapshot.targetEnergy}
+                isApproximate={todaySummary.hasIncompleteMacros}
               />
               <MacroProgressCard
                 title="Lipid"
@@ -190,6 +192,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 kcalPerGram={9}
                 displayMode="grams"
                 totalTargetKcal={todayDiary.nutritionTargetSnapshot.targetEnergy}
+                isApproximate={todaySummary.hasIncompleteMacros}
               />
             </div>
           </div>
