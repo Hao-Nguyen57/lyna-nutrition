@@ -19,6 +19,7 @@ import {
   restoreMealInDiary,
   skipMealInDiary,
   summarizeDailyDiary,
+  syncActiveTodayTargetSnapshot,
   syncMealsWithProfilePreserveItems,
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
@@ -110,15 +111,18 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
     [allFoods, preferences]
   );
 
-  // Active diary for selectedDate (dynamically synced with profile & live redistribution)
+  // Active diary for selectedDate (dynamically synced with profile, live macro target for incomplete today, & redistribution)
   const activeDiary = useMemo(() => {
     const existing = diaries[selectedDate];
     const base = existing
-      ? syncMealsWithProfilePreserveItems(existing, profile)
+      ? syncMealsWithProfilePreserveItems(
+          syncActiveTodayTargetSnapshot(existing, plan, todayStr),
+          profile
+        )
       : createDailyDiary(selectedDate, profile, plan, appSettings.timezone);
 
     return applyRedistributionToDiary(base, redistributionOpts(base));
-  }, [diaries, selectedDate, profile, plan, appSettings.timezone, redistributionOpts]);
+  }, [diaries, selectedDate, todayStr, profile, plan, appSettings.timezone, redistributionOpts]);
 
   const activeRedistribution = useMemo(
     () =>
@@ -132,7 +136,10 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
   const todayDiary = useMemo(() => {
     const existing = diaries[todayStr];
     const base = existing
-      ? syncMealsWithProfilePreserveItems(existing, profile)
+      ? syncMealsWithProfilePreserveItems(
+          syncActiveTodayTargetSnapshot(existing, plan, todayStr),
+          profile
+        )
       : createDailyDiary(todayStr, profile, plan, appSettings.timezone);
     return applyRedistributionToDiary(base, redistributionOpts(base));
   }, [diaries, todayStr, profile, plan, appSettings.timezone, redistributionOpts]);
@@ -197,11 +204,14 @@ export function useFoodDiary(profile: UserProfile, plan: NutritionPlanSummary) {
   const ensureDiaryForMutation = useCallback(
     (prev: Record<string, DailyDiary>, dateStr: string): DailyDiary => {
       if (prev[dateStr]) {
-        return syncMealsWithProfilePreserveItems(prev[dateStr], profile);
+        return syncMealsWithProfilePreserveItems(
+          syncActiveTodayTargetSnapshot(prev[dateStr], plan, todayStr),
+          profile
+        );
       }
       return createDailyDiary(dateStr, profile, plan, appSettings.timezone);
     },
-    [profile, plan, appSettings.timezone]
+    [profile, plan, todayStr, appSettings.timezone]
   );
 
   const mutateSelectedDiary = useCallback(

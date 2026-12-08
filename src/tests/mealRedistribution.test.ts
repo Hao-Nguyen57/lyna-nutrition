@@ -10,6 +10,8 @@ import {
   restoreMealInDiary,
   skipMealInDiary,
   summarizeDailyDiary,
+  syncActiveTodayTargetSnapshot,
+  syncMealsWithProfilePreserveItems,
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
 import {
@@ -66,12 +68,13 @@ describe('Smart Meal Redistribution Engine - 18 Mandatory Scenarios', () => {
       redist.originalDistribution.dinner.targetEnergyKcal
     );
 
-    // Conservation check: sum(allocated) + unallocated === remaining
+    // Conservation check: skipping 1 meal out of 4 leaves 3 meals -> 100% allocated with 0 shortfall
+    expect(redist.unallocatedNutrients.energyKcal).toBe(0);
     const sumEligible = redist.eligibleMealIds.reduce(
       (s, mt) => s + redist.adjustedDistribution[mt].targetEnergyKcal,
       0
     );
-    expect(Math.abs(sumEligible + redist.unallocatedNutrients.energyKcal - redist.remainingNutrients.energyKcal)).toBeLessThanOrEqual(3);
+    expect(sumEligible).toBe(diary.nutritionTargetSnapshot.targetEnergy);
   });
 
   it('2. Skipping lunch after completing breakfast does NOT alter completed breakfast target or actual items', () => {
@@ -120,7 +123,7 @@ describe('Smart Meal Redistribution Engine - 18 Mandatory Scenarios', () => {
     const redist = computeMealRedistribution(diary, { foods: FOOD_DATABASE_V2 });
     expect(redist.eligibleMealIds).toEqual(['dinner']);
     // Dinner must NOT be crammed with 2500 kcal
-    expect(redist.adjustedDistribution.dinner.targetEnergyKcal).toBeLessThanOrEqual(1150);
+    expect(redist.adjustedDistribution.dinner.targetEnergyKcal).toBeLessThanOrEqual(1250);
     expect(redist.unallocatedNutrients.energyKcal).toBeGreaterThan(500);
     expect(
       Math.abs(
@@ -387,5 +390,65 @@ describe('Smart Meal Redistribution Engine - 18 Mandatory Scenarios', () => {
     expect(
       diary.meals.find((m) => m.mealType === 'afternoon_snack')?.items.length
     ).toBe(1);
+  });
+
+  it('Syncs Macro ratio adjustments from Nutrition Needs to incomplete today diary without altering past or completed days', () => {
+    const todayStr = '2026-12-08';
+    const yesterdayStr = '2026-12-07';
+
+    const todayDiary = makeFreshDiary(todayStr);
+    const yesterdayDiary = makeFreshDiary(yesterdayStr);
+    const completedTodayDiary = { ...makeFreshDiary(todayStr), isComplete: true };
+
+    // User adjusts macro sliders in Nutrition Needs (e.g. Protein 30%, Carb 45%, Lipid 25%)
+    const adjustedProfile: UserProfile = {
+      ...PROFILE,
+      macroOverride: {
+        proteinPercent: 30,
+        carbPercent: 45,
+        lipidPercent: 25,
+      },
+    };
+    const updatedPlan = computeNutritionPlan(adjustedProfile);
+
+    // Incomplete today diary syncs to new Macro targets immediately
+    const syncedToday = syncMealsWithProfilePreserveItems(
+      syncActiveTodayTargetSnapshot(todayDiary, updatedPlan, todayStr),
+      adjustedProfile
+    );
+    expect(syncedToday.nutritionTargetSnapshot.proteinTarget).toBe(
+      updatedPlan.macros.proteinGrams
+    );
+    expect(syncedToday.nutritionTargetSnapshot.carbohydrateTarget).toBe(
+      updatedPlan.macros.carbGrams
+    );
+    expect(syncedToday.nutritionTargetSnapshot.fatTarget).toBe(
+      updatedPlan.macros.lipidGrams
+    );
+    // Meal targets also reflect the new Protein target
+    const sumMealProtein = syncedToday.meals.reduce(
+      (s, m) => s + m.originalTarget.proteinTargetG,
+      0
+    );
+    expect(Math.abs(sumMealProtein - updatedPlan.macros.proteinGrams)).toBeLessThanOrEqual(1);
+
+    // Past day & completed today diary MUST remain frozen at historical targets
+    const syncedYesterday = syncActiveTodayTargetSnapshot(
+      yesterdayDiary,
+      updatedPlan,
+      todayStr
+    );
+    expect(syncedYesterday.nutritionTargetSnapshot.proteinTarget).toBe(
+      yesterdayDiary.nutritionTargetSnapshot.proteinTarget
+    );
+
+    const syncedCompleted = syncActiveTodayTargetSnapshot(
+      completedTodayDiary,
+      updatedPlan,
+      todayStr
+    );
+    expect(syncedCompleted.nutritionTargetSnapshot.proteinTarget).toBe(
+      completedTodayDiary.nutritionTargetSnapshot.proteinTarget
+    );
   });
 });

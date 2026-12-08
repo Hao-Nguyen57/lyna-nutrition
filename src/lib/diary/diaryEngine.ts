@@ -62,6 +62,37 @@ export function buildTargetSnapshot(plan: NutritionPlanSummary): NutritionTarget
   };
 }
 
+/**
+ * Đồng bộ mục tiêu năng lượng và Macro mới nhất cho nhật ký ngày hôm nay (khi chưa hoàn thành).
+ * Không bao giờ ghi đè snapshot của ngày quá khứ hoặc ngày đã đánh dấu hoàn thành.
+ */
+export function syncActiveTodayTargetSnapshot(
+  diary: DailyDiary,
+  plan: NutritionPlanSummary,
+  todayStr: string
+): DailyDiary {
+  if (diary.date !== todayStr || diary.isComplete) {
+    return diary;
+  }
+
+  const latest = buildTargetSnapshot(plan);
+  const curr = diary.nutritionTargetSnapshot;
+  const unchanged =
+    curr.targetEnergy === latest.targetEnergy &&
+    curr.proteinTarget === latest.proteinTarget &&
+    curr.carbohydrateTarget === latest.carbohydrateTarget &&
+    curr.fatTarget === latest.fatTarget &&
+    curr.tdee === latest.tdee &&
+    curr.goalType === latest.goalType;
+
+  if (unchanged) return diary;
+
+  return {
+    ...diary,
+    nutritionTargetSnapshot: latest,
+  };
+}
+
 function buildMealTarget(
   targetSnapshot: NutritionTargetSnapshot,
   pct: number

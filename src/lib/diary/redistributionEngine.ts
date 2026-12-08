@@ -158,29 +158,32 @@ export function rebalanceCustomRedistributionPercentages(
   return next;
 }
 
-function getMealRealisticCaps(meal: Meal, goal: NutritionGoalId) {
-  const orig = meal.originalTarget ?? meal.targetSnapshot;
-  const isGain = goal === 'gain_weight' || goal === 'gain_muscle';
+function getMealRealisticCaps(
+  meal: Meal,
+  dailyTarget: DailyDiary['nutritionTargetSnapshot']
+) {
+  const isGain =
+    dailyTarget.goalType === 'gain_weight' || dailyTarget.goalType === 'gain_muscle';
   const main = isMainMealType(meal.mealType);
 
   if (main) {
     const maxKcal = Math.min(
-      Math.max(Math.round(orig.targetEnergyKcal * 1.45), 750),
-      isGain ? 1150 : 1000
+      Math.max(Math.ceil(dailyTarget.targetEnergy * 0.5), 950),
+      isGain ? 1400 : 1250
     );
-    const maxProteinG = Math.min(Math.max(Math.round(orig.proteinTargetG * 1.55), 55), 70);
-    const maxCarbG = Math.min(Math.max(Math.round(orig.carbohydrateTargetG * 1.5), 115), 150);
-    const maxFatG = Math.min(Math.max(Math.round(orig.fatTargetG * 1.45), 32), 45);
+    const maxProteinG = Math.max(55, Math.ceil(dailyTarget.proteinTarget * 0.55));
+    const maxCarbG = Math.max(130, Math.ceil(dailyTarget.carbohydrateTarget * 0.55));
+    const maxFatG = Math.max(36, Math.ceil(dailyTarget.fatTarget * 0.55));
     return { maxKcal, maxProteinG, maxCarbG, maxFatG };
   }
 
   const maxKcal = Math.min(
-    Math.max(Math.round(orig.targetEnergyKcal * 1.45), 300),
-    isGain ? 450 : 380
+    Math.max(Math.ceil(dailyTarget.targetEnergy * 0.24), 380),
+    isGain ? 600 : 520
   );
-  const maxProteinG = Math.min(Math.max(Math.round(orig.proteinTargetG * 1.55), 25), 35);
-  const maxCarbG = Math.min(Math.max(Math.round(orig.carbohydrateTargetG * 1.5), 50), 65);
-  const maxFatG = Math.min(Math.max(Math.round(orig.fatTargetG * 1.45), 15), 20);
+  const maxProteinG = Math.max(28, Math.ceil(dailyTarget.proteinTarget * 0.28));
+  const maxCarbG = Math.max(60, Math.ceil(dailyTarget.carbohydrateTarget * 0.28));
+  const maxFatG = Math.max(18, Math.ceil(dailyTarget.fatTarget * 0.28));
   return { maxKcal, maxProteinG, maxCarbG, maxFatG };
 }
 
@@ -621,7 +624,7 @@ export function computeMealRedistribution(
     const mF = mAgg.fatG ?? 0;
     mealConsumedMap[meal.mealType] = { kcal: mKcal, p: mP, c: mC, f: mF };
 
-    const caps = getMealRealisticCaps(meal, target.goalType);
+    const caps = getMealRealisticCaps(meal, target);
     const w = weightByMeal[meal.mealType];
 
     kcalSlots.push({ key: meal.mealType, weight: w, headroom: Math.max(0, caps.maxKcal - mKcal) });
@@ -673,6 +676,74 @@ export function computeMealRedistribution(
         fatTargetG: newF,
         percentageOfDay: pct,
       };
+    }
+  }
+
+  // Reconcile minor integer/decimal rounding diffs across eligible meals when fully allocated
+  if (eligibleMeals.length > 0) {
+    const largestEligible = eligibleMeals.reduce((best, cur) =>
+      (adjustedDistribution[cur.mealType]?.targetEnergyKcal ?? 0) >
+      (adjustedDistribution[best.mealType]?.targetEnergyKcal ?? 0)
+        ? cur
+        : best
+    );
+
+    if (unallocatedNutrients.energyKcal === 0) {
+      const allocatedSumKcal = eligibleMeals.reduce(
+        (s, m) =>
+          s +
+          (adjustedDistribution[m.mealType].targetEnergyKcal - mealConsumedMap[m.mealType].kcal),
+        0
+      );
+      const diffKcal = remainingNutrients.energyKcal - allocatedSumKcal;
+      if (diffKcal !== 0 && Math.abs(diffKcal) <= eligibleMeals.length) {
+        const adj = adjustedDistribution[largestEligible.mealType];
+        adj.targetEnergyKcal = Math.max(0, adj.targetEnergyKcal + diffKcal);
+        adj.percentageOfDay =
+          target.targetEnergy > 0
+            ? Math.round((adj.targetEnergyKcal / target.targetEnergy) * 1000) / 10
+            : 0;
+      }
+    }
+
+    if (unallocatedNutrients.proteinG === 0) {
+      const sumP = eligibleMeals.reduce(
+        (s, m) => s + (adjustedDistribution[m.mealType].proteinTargetG - mealConsumedMap[m.mealType].p),
+        0
+      );
+      const diffP = Math.round((remainingNutrients.proteinG - sumP) * 10) / 10;
+      if (diffP !== 0 && Math.abs(diffP) <= 1) {
+        adjustedDistribution[largestEligible.mealType].proteinTargetG = r1(
+          adjustedDistribution[largestEligible.mealType].proteinTargetG + diffP
+        );
+      }
+    }
+
+    if (unallocatedNutrients.carbohydrateG === 0) {
+      const sumC = eligibleMeals.reduce(
+        (s, m) =>
+          s + (adjustedDistribution[m.mealType].carbohydrateTargetG - mealConsumedMap[m.mealType].c),
+        0
+      );
+      const diffC = Math.round((remainingNutrients.carbohydrateG - sumC) * 10) / 10;
+      if (diffC !== 0 && Math.abs(diffC) <= 1) {
+        adjustedDistribution[largestEligible.mealType].carbohydrateTargetG = r1(
+          adjustedDistribution[largestEligible.mealType].carbohydrateTargetG + diffC
+        );
+      }
+    }
+
+    if (unallocatedNutrients.fatG === 0) {
+      const sumF = eligibleMeals.reduce(
+        (s, m) => s + (adjustedDistribution[m.mealType].fatTargetG - mealConsumedMap[m.mealType].f),
+        0
+      );
+      const diffF = Math.round((remainingNutrients.fatG - sumF) * 10) / 10;
+      if (diffF !== 0 && Math.abs(diffF) <= 1) {
+        adjustedDistribution[largestEligible.mealType].fatTargetG = r1(
+          adjustedDistribution[largestEligible.mealType].fatTargetG + diffF
+        );
+      }
     }
   }
 

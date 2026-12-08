@@ -302,6 +302,29 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr className="bg-[#F3F6F5] font-semibold text-slate-800 border-t border-slate-200">
+                <td className="py-2.5 px-3" colSpan={2}>
+                  Tổng mục tiêu ngày
+                </td>
+                <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                  {redistribution.dailyNutritionTargetSnapshot.targetEnergy} kcal
+                </td>
+                <td className="py-2.5 px-3 text-right whitespace-nowrap text-[#176B57]">
+                  {diary.meals.reduce(
+                    (sum, m) =>
+                      sum + (redistribution.adjustedDistribution[m.mealType]?.targetEnergyKcal ?? 0),
+                    0
+                  )}{' '}
+                  kcal
+                </td>
+                <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600">
+                  {redistribution.dailyNutritionTargetSnapshot.proteinTarget}g /{' '}
+                  {redistribution.dailyNutritionTargetSnapshot.carbohydrateTarget}g /{' '}
+                  {redistribution.dailyNutritionTargetSnapshot.fatTarget}g
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>
