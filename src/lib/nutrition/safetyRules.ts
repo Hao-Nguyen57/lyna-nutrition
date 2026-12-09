@@ -61,7 +61,7 @@ export function evaluateSafetyRules(profile: UserProfile, bmiValue: number): Saf
   }
 
   const isWeightLossGoal = profile.goal === 'lose_weight' || profile.goal === 'lose_fat';
-  const isWeightGainGoal = profile.goal === 'gain_weight';
+  const isWeightGainGoal = profile.goal === 'gain_weight' || profile.goal === 'gain_muscle';
 
   if (errors.length === 0 && isWeightLossGoal && bmiValue < 18.5) {
     warnings.push(
@@ -71,7 +71,7 @@ export function evaluateSafetyRules(profile: UserProfile, bmiValue: number): Saf
 
   if (errors.length === 0 && isWeightGainGoal && bmiValue >= 27.5) {
     warnings.push(
-      `BMI hiện tại (${bmiValue.toFixed(1)} kg/m²) đã ở ngưỡng nguy cơ cao theo tiêu chuẩn châu Á (>=27.5). Hệ thống không khuyến nghị thặng dư năng lượng tăng cân.`
+      `BMI hiện tại (${bmiValue.toFixed(1)} kg/m²) đã ở ngưỡng nguy cơ cao theo tiêu chuẩn châu Á (>=27.5). Hệ thống không khuyến nghị thặng dư năng lượng tăng cân/tăng cơ và tự động chuyển về mức duy trì an toàn.`
     );
   }
 

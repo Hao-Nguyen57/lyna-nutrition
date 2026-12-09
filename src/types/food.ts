@@ -8,8 +8,68 @@ export type FoodGroupId =
   | 'fats_oils'
   | 'beverages';
 
+export type FoodCategoryV2 =
+  | 'grains_starch'
+  | 'meat_poultry'
+  | 'fish_seafood'
+  | 'eggs'
+  | 'dairy'
+  | 'vegetables'
+  | 'fruits'
+  | 'legumes_nuts'
+  | 'fats_oils'
+  | 'seasonings'
+  | 'beverages'
+  | 'vietnamese_dishes'
+  | 'packaged_foods';
+
 export type FoodState = 'raw' | 'cooked' | 'ready';
 
+export type VerificationStatus =
+  | 'official'
+  | 'recipe_calculated'
+  | 'estimated'
+  | 'user_custom';
+
+export interface NutrientValues {
+  energyKcal: number;
+  proteinG: number | null;
+  carbohydrateG: number | null;
+  fatG: number | null;
+  fiberG: number | null;
+  totalSugarG: number | null;
+  sodiumMg: number | null;
+}
+
+export interface FoodPortion {
+  id: string;
+  label: string;
+  quantity: number;
+  weightG: number;
+  source: string;
+  isEstimated: boolean;
+}
+
+export interface Food {
+  id: string;
+  name: string;
+  englishName?: string;
+  aliases: string[];
+  category: FoodCategoryV2;
+  preparationState: FoodState;
+  cookingMethod?: string;
+  nutrientsPer100g: NutrientValues;
+  portions: FoodPortion[];
+  source: string;
+  dataVersion: string;
+  verificationStatus: VerificationStatus;
+  limitNote?: string;
+  isCustom: boolean;
+  incompleteMacros?: boolean;
+  densityGPerMl?: number | null;
+}
+
+// v0.1 compatibility interface (preserved for Portion Calculator & v0.1 tests)
 export interface FoodItem {
   id: string;
   name: string;
@@ -31,6 +91,12 @@ export interface FoodGroupMeta {
   label: string;
   shortLabel: string;
   description: string;
+}
+
+export interface FoodCategoryMetaV2 {
+  id: FoodCategoryV2;
+  label: string;
+  shortLabel: string;
 }
 
 export interface FoodPortionItem {

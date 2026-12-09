@@ -1,0 +1,1037 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ChefHat,
+  Clock,
+  Edit3,
+  Plus,
+  PlusCircle,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { FOOD_CATEGORIES_V2, getCategoryLabelV2 } from '../../data/foodCategoriesV2';
+import {
+  calculateNutrientsForWeight,
+  InputUnitMode,
+  resolveWeightGramsFromUnit,
+} from '../../lib/diary/portionMath';
+import { buildCustomRecipe } from '../../lib/diary/recipeBuilder';
+import { searchFoods } from '../../lib/diary/search';
+import { CustomRecipe, EntryMethod, MealTypeId, RecipeIngredient } from '../../types/diary';
+import { Food, FoodCategoryV2, FoodState } from '../../types/food';
+import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
+
+interface FoodSearchDialogProps {
+  isOpen: boolean;
+  targetMealType: MealTypeId;
+  allFoods: Food[];
+  customRecipes: CustomRecipe[];
+  favoriteFoodIds: string[];
+  recentFoodIds: string[];
+  onClose: () => void;
+  onToggleFavorite: (foodId: string) => void;
+  onAddFood: (params: {
+    mealType: MealTypeId;
+    food: Food;
+    weightG: number;
+    quantity: number;
+    portionId: string | null;
+    portionLabel?: string;
+    entryMethod: EntryMethod;
+  }) => void;
+  onSaveCustomFood: (food: Food) => void;
+  onSaveRecipe: (recipe: CustomRecipe) => void;
+  onDeleteRecipe: (recipeId: string) => void;
+}
+
+type DialogTab = 'search' | 'manual' | 'recipe';
+
+export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
+  isOpen,
+  targetMealType,
+  allFoods,
+  customRecipes,
+  favoriteFoodIds,
+  recentFoodIds,
+  onClose,
+  onToggleFavorite,
+  onAddFood,
+  onSaveCustomFood,
+  onSaveRecipe,
+  onDeleteRecipe,
+}) => {
+  const [tab, setTab] = useState<DialogTab>('search');
+
+  // Tab 1: Search state
+  const [query, setQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<FoodCategoryV2 | 'all'>('all');
+  const [stateFilter, setStateFilter] = useState<FoodState | 'all'>('all');
+  const [onlyFavs, setOnlyFavs] = useState(false);
+  const [selectedFood, setSelectedFood] = useState<Food | null>(null);
+  const [unitMode, setUnitMode] = useState<InputUnitMode>('g');
+  const [quantity, setQuantity] = useState<number>(100);
+
+  // Tab 2: Manual food state
+  const [manualName, setManualName] = useState('');
+  const [manualWeight, setManualWeight] = useState<number>(100);
+  const [manualKcal, setManualKcal] = useState<number>(200);
+  const [manualP, setManualP] = useState<string>('');
+  const [manualC, setManualC] = useState<string>('');
+  const [manualF, setManualF] = useState<string>('');
+  const [manualFiber, setManualFiber] = useState<string>('');
+  const [manualNote, setManualNote] = useState('');
+  const [saveManualToLibrary, setSaveManualToLibrary] = useState(true);
+
+  // Tab 3: Recipe builder state
+  const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
+  const [editingRecipeCreatedAt, setEditingRecipeCreatedAt] = useState<string | undefined>(
+    undefined
+  );
+  const [recipeName, setRecipeName] = useState('');
+  const [recipeSearch, setRecipeSearch] = useState('');
+  const [ingredients, setIngredients] = useState<RecipeIngredient[]>([]);
+  const [recipeServings, setRecipeServings] = useState<number>(1);
+  const [recipeCookedWeight, setRecipeCookedWeight] = useState<string>('');
+
+  const searchResults = useMemo(
+    () =>
+      searchFoods(allFoods, {
+        query,
+        category: categoryFilter,
+        preparationState: stateFilter,
+        favoriteIds: favoriteFoodIds,
+        recentIds: recentFoodIds,
+        onlyFavorites: onlyFavs,
+      }).slice(0, 40),
+    [allFoods, query, categoryFilter, stateFilter, favoriteFoodIds, recentFoodIds, onlyFavs]
+  );
+
+  const recentFoods = useMemo(
+    () =>
+      recentFoodIds
+        .map((id) => allFoods.find((f) => f.id === id))
+        .filter((f): f is Food => Boolean(f))
+        .slice(0, 5),
+    [recentFoodIds, allFoods]
+  );
+
+  const recipeSearchResults = useMemo(
+    () =>
+      recipeSearch.trim()
+        ? searchFoods(allFoods, { query: recipeSearch }).slice(0, 8)
+        : [],
+    [allFoods, recipeSearch]
+  );
+
+  const liveRecipePreview = useMemo(
+    () =>
+      buildCustomRecipe({
+        id: editingRecipeId ?? undefined,
+        createdAt: editingRecipeCreatedAt,
+        name: recipeName || 'Món ăn tự tạo',
+        ingredients,
+        totalCookedWeightG:
+          recipeCookedWeight.trim() !== '' && Number(recipeCookedWeight) > 0
+            ? Number(recipeCookedWeight)
+            : null,
+        servings: recipeServings,
+      }),
+    [
+      editingRecipeId,
+      editingRecipeCreatedAt,
+      recipeName,
+      ingredients,
+      recipeCookedWeight,
+      recipeServings,
+    ]
+  );
+
+  const resetRecipeForm = () => {
+    setEditingRecipeId(null);
+    setEditingRecipeCreatedAt(undefined);
+    setRecipeName('');
+    setIngredients([]);
+    setRecipeServings(1);
+    setRecipeCookedWeight('');
+  };
+
+  const handleStartEditRecipe = (rec: CustomRecipe) => {
+    setEditingRecipeId(rec.id);
+    setEditingRecipeCreatedAt(rec.createdAt);
+    setRecipeName(rec.name);
+    setIngredients(rec.ingredients.map((i) => ({ ...i })));
+    setRecipeServings(rec.servings);
+    setRecipeCookedWeight(rec.totalCookedWeightG ? String(rec.totalCookedWeightG) : '');
+  };
+
+  if (!isOpen) return null;
+
+  const handleSelectFood = (food: Food) => {
+    setSelectedFood(food);
+    if (food.portions.length > 0) {
+      setUnitMode(food.portions[0].id);
+      setQuantity(1);
+    } else {
+      setUnitMode('g');
+      setQuantity(100);
+    }
+  };
+
+  const resolvedWeight = selectedFood
+    ? resolveWeightGramsFromUnit(selectedFood, unitMode, quantity)
+    : null;
+
+  const liveNutrients =
+    selectedFood && resolvedWeight?.valid
+      ? calculateNutrientsForWeight(selectedFood.nutrientsPer100g, resolvedWeight.weightG)
+      : null;
+
+  const handleConfirmSelectedFood = () => {
+    if (!selectedFood || !resolvedWeight?.valid) return;
+    onAddFood({
+      mealType: targetMealType,
+      food: selectedFood,
+      weightG: resolvedWeight.weightG,
+      quantity,
+      portionId:
+        unitMode !== 'g' && unitMode !== 'kg' && unitMode !== 'ml' ? unitMode : null,
+      portionLabel: resolvedWeight.portionLabel,
+      entryMethod: 'search',
+    });
+    setSelectedFood(null);
+    onClose();
+  };
+
+  const handleConfirmManualFood = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualName.trim() || manualWeight <= 0 || manualKcal < 0) return;
+
+    const pVal = manualP.trim() !== '' ? Number(manualP) : null;
+    const cVal = manualC.trim() !== '' ? Number(manualC) : null;
+    const fVal = manualF.trim() !== '' ? Number(manualF) : null;
+    const fibVal = manualFiber.trim() !== '' ? Number(manualFiber) : null;
+    const incompleteMacros = pVal === null || cVal === null || fVal === null;
+
+    const factor = 100 / manualWeight;
+    const r1 = (v: number | null) =>
+      v === null || !Number.isFinite(v) ? null : Math.round(v * factor * 10) / 10;
+
+    const customFood: Food = {
+      id: `custom_${Date.now()}`,
+      name: manualName.trim(),
+      aliases: [],
+      category: 'vietnamese_dishes',
+      preparationState: 'ready',
+      nutrientsPer100g: {
+        energyKcal: Math.round(manualKcal * factor),
+        proteinG: r1(pVal),
+        carbohydrateG: r1(cVal),
+        fatG: r1(fVal),
+        fiberG: r1(fibVal),
+        totalSugarG: null,
+        sodiumMg: null,
+      },
+      portions: [
+        {
+          id: 'custom-serving',
+          label: `1 phần (${manualWeight}g)`,
+          quantity: 1,
+          weightG: manualWeight,
+          source: 'Người dùng tự nhập',
+          isEstimated: true,
+        },
+      ],
+      source: 'Người dùng tự nhập',
+      dataVersion: 'user-custom',
+      verificationStatus: 'user_custom',
+      limitNote: manualNote.trim() || undefined,
+      isCustom: true,
+      incompleteMacros,
+    };
+
+    if (saveManualToLibrary) {
+      onSaveCustomFood(customFood);
+    }
+
+    onAddFood({
+      mealType: targetMealType,
+      food: customFood,
+      weightG: manualWeight,
+      quantity: 1,
+      portionId: 'custom-serving',
+      portionLabel: `1 phần (${manualWeight}g)`,
+      entryMethod: 'manual',
+    });
+
+    setManualName('');
+    setManualP('');
+    setManualC('');
+    setManualF('');
+    setManualFiber('');
+    setManualNote('');
+    onClose();
+  };
+
+  const handleAddRecipeToMeal = (recipe: CustomRecipe) => {
+    const servingWeight =
+      recipe.totalCookedWeightG && recipe.servings > 0
+        ? Math.round((recipe.totalCookedWeightG / recipe.servings) * 10) / 10
+        : Math.round(
+            (recipe.ingredients.reduce((s, i) => s + i.weightG, 0) /
+              Math.max(1, recipe.servings)) *
+              10
+          ) / 10;
+
+    const safeWeight = Math.max(10, servingWeight);
+    const factor = 100 / safeWeight;
+    const scale100 = (v: number | null) =>
+      v === null ? null : Math.round(v * factor * 10) / 10;
+
+    const recipeAsFood: Food = {
+      id: recipe.id,
+      name: `${recipe.name} (Công thức tự tạo)`,
+      aliases: [],
+      category: 'vietnamese_dishes',
+      preparationState: 'cooked',
+      nutrientsPer100g: {
+        energyKcal: Math.round(recipe.perServingNutrients.energyKcal * factor),
+        proteinG: scale100(recipe.perServingNutrients.proteinG),
+        carbohydrateG: scale100(recipe.perServingNutrients.carbohydrateG),
+        fatG: scale100(recipe.perServingNutrients.fatG),
+        fiberG: scale100(recipe.perServingNutrients.fiberG),
+        totalSugarG: scale100(recipe.perServingNutrients.totalSugarG),
+        sodiumMg:
+          recipe.perServingNutrients.sodiumMg !== null
+            ? Math.round(recipe.perServingNutrients.sodiumMg * factor)
+            : null,
+      },
+      portions: [
+        {
+          id: 'recipe-serving',
+          label: `1 khẩu phần (~${safeWeight}g)`,
+          quantity: 1,
+          weightG: safeWeight,
+          source: 'Công thức cá nhân',
+          isEstimated: recipe.isEstimated,
+        },
+      ],
+      source: 'Công thức cá nhân',
+      dataVersion: 'recipe-v1',
+      verificationStatus: 'recipe_calculated',
+      isCustom: true,
+    };
+
+    onAddFood({
+      mealType: targetMealType,
+      food: recipeAsFood,
+      weightG: safeWeight,
+      quantity: 1,
+      portionId: 'recipe-serving',
+      portionLabel: `1 khẩu phần`,
+      entryMethod: 'recipe',
+    });
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Thêm món vào {MEAL_TYPE_LABELS[targetMealType]}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Tìm từ thư viện 100+ món Việt, tự nhập món ngoài hoặc tạo công thức
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
+            aria-label="Đóng"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Mode Tabs */}
+        <div className="px-5 pt-3 flex gap-2 border-b border-slate-100 pb-3">
+          <button
+            type="button"
+            onClick={() => setTab('search')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold ${
+              tab === 'search'
+                ? 'bg-[#176B57] text-white'
+                : 'bg-[#F3F6F5] text-slate-600'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5" />
+            Tìm thực phẩm
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('manual')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold ${
+              tab === 'manual'
+                ? 'bg-[#176B57] text-white'
+                : 'bg-[#F3F6F5] text-slate-600'
+            }`}
+          >
+            <PlusCircle className="w-3.5 h-3.5" />
+            Nhập thủ công
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('recipe')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold ${
+              tab === 'recipe'
+                ? 'bg-[#176B57] text-white'
+                : 'bg-[#F3F6F5] text-slate-600'
+            }`}
+          >
+            <ChefHat className="w-3.5 h-3.5" />
+            Tạo món từ nguyên liệu
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {tab === 'search' && (
+            <>
+              {/* Search & Filters */}
+              <div className="space-y-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Tìm có dấu hoặc không dấu (vd: com tam, pho bo, uc ga...)"
+                    className="w-full rounded-xl border border-slate-200 pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-[#176B57]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value as FoodCategoryV2 | 'all')}
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                  >
+                    <option value="all">Tất cả 13 nhóm</option>
+                    {FOOD_CATEGORIES_V2.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={stateFilter}
+                    onChange={(e) => setStateFilter(e.target.value as FoodState | 'all')}
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                  >
+                    <option value="all">Mọi trạng thái</option>
+                    <option value="cooked">Đã nấu chín</option>
+                    <option value="raw">Sống / Tươi</option>
+                    <option value="ready">Ăn liền / Pha sẵn</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setOnlyFavs(!onlyFavs)}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium border ${
+                      onlyFavs
+                        ? 'bg-[#E5AD52]/20 border-[#E5AD52] text-[#8c5d12]'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Star className="w-3.5 h-3.5" />
+                    Yêu thích
+                  </button>
+                </div>
+              </div>
+
+              {/* Recent foods chips */}
+              {recentFoods.length > 0 && !query && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    Dùng gần đây
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recentFoods.map((rf) => (
+                      <button
+                        key={rf.id}
+                        type="button"
+                        onClick={() => handleSelectFood(rf)}
+                        className="px-2.5 py-1 rounded-lg bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs text-slate-700 font-medium"
+                      >
+                        {rf.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Selected Food Portion Editor */}
+              {selectedFood && (
+                <div className="rounded-2xl border-2 border-[#176B57] bg-[#176B57]/5 p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase text-[#176B57]">
+                        {getCategoryLabelV2(selectedFood.category)} ·{' '}
+                        {selectedFood.verificationStatus === 'official'
+                          ? 'Dữ liệu chính thức'
+                          : selectedFood.verificationStatus === 'recipe_calculated'
+                          ? 'Tính từ công thức'
+                          : selectedFood.verificationStatus === 'user_custom'
+                          ? 'Người dùng tự nhập'
+                          : 'Ước tính tham khảo'}
+                      </span>
+                      <h4 className="text-sm font-bold text-slate-900">{selectedFood.name}</h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFood(null)}
+                      className="text-xs text-slate-500 hover:text-slate-800"
+                    >
+                      Chọn món khác
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Số lượng
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0.1}
+                        value={quantity || ''}
+                        onChange={(e) => setQuantity(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Đơn vị quy đổi
+                      </label>
+                      <select
+                        value={unitMode}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setUnitMode(next);
+                          if (next === 'g') setQuantity(100);
+                          else if (next === 'kg') setQuantity(0.2);
+                          else if (next === 'ml') setQuantity(200);
+                          else setQuantity(1);
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      >
+                        <option value="g">Gram (g)</option>
+                        <option value="kg">Kilogram (kg)</option>
+                        {selectedFood.densityGPerMl && (
+                          <option value="ml">Mililit (ml)</option>
+                        )}
+                        {selectedFood.portions.map((pt) => (
+                          <option key={pt.id} value={pt.id}>
+                            {pt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {resolvedWeight && !resolvedWeight.valid && (
+                    <p className="text-xs text-[#C76C58]">{resolvedWeight.error}</p>
+                  )}
+
+                  {liveNutrients && resolvedWeight?.valid && (
+                    <div className="rounded-xl bg-white p-3 grid grid-cols-5 gap-2 text-center text-xs border border-slate-200/80">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Khối lượng</span>
+                        <strong className="text-slate-800">{resolvedWeight.weightG} g</strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Năng lượng</span>
+                        <strong className="text-[#176B57]">{liveNutrients.energyKcal} kcal</strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Protein</span>
+                        <strong className="text-[#4D86C5]">
+                          {liveNutrients.proteinG !== null ? `${liveNutrients.proteinG}g` : '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Carb</span>
+                        <strong className="text-[#54A987]">
+                          {liveNutrients.carbohydrateG !== null
+                            ? `${liveNutrients.carbohydrateG}g`
+                            : '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Lipid</span>
+                        <strong className="text-[#DDA649]">
+                          {liveNutrients.fatG !== null ? `${liveNutrients.fatG}g` : '—'}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!resolvedWeight?.valid}
+                    onClick={handleConfirmSelectedFood}
+                    className="w-full py-2.5 rounded-xl bg-[#176B57] text-white text-sm font-semibold hover:bg-[#135948] disabled:opacity-40"
+                  >
+                    Xác nhận thêm vào {MEAL_TYPE_LABELS[targetMealType]}
+                  </button>
+                </div>
+              )}
+
+              {/* Search Results List */}
+              {!selectedFood && (
+                <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+                  {searchResults.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      Không tìm thấy thực phẩm phù hợp. Bạn có thể chuyển sang tab{' '}
+                      <button
+                        type="button"
+                        onClick={() => setTab('manual')}
+                        className="text-[#176B57] font-semibold underline"
+                      >
+                        Nhập thủ công
+                      </button>
+                      .
+                    </div>
+                  ) : (
+                    searchResults.map((food) => {
+                      const isFav = favoriteFoodIds.includes(food.id);
+                      return (
+                        <div
+                          key={food.id}
+                          className="p-3 hover:bg-[#F3F6F5] flex items-center justify-between gap-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleSelectFood(food)}
+                            className="flex-1 text-left min-w-0"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-medium text-slate-900">
+                                {food.name}
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
+                                {food.preparationState === 'raw'
+                                  ? 'Sống'
+                                  : food.preparationState === 'cooked'
+                                  ? 'Chín'
+                                  : 'Ăn liền'}
+                              </span>
+                              {food.isCustom && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
+                                  Tự nhập
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              100g: <strong>{food.nutrientsPer100g.energyKcal} kcal</strong> · P{' '}
+                              {food.nutrientsPer100g.proteinG ?? '—'}g / C{' '}
+                              {food.nutrientsPer100g.carbohydrateG ?? '—'}g / L{' '}
+                              {food.nutrientsPer100g.fatG ?? '—'}g
+                            </p>
+                          </button>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onToggleFavorite(food.id)}
+                              className={`p-1.5 rounded-lg ${
+                                isFav ? 'text-[#E5AD52]' : 'text-slate-300 hover:text-slate-500'
+                              }`}
+                              title="Đánh dấu yêu thích"
+                            >
+                              <Star className="w-4 h-4 fill-current" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectFood(food)}
+                              className="p-1.5 rounded-lg bg-[#176B57]/10 text-[#176B57] hover:bg-[#176B57]/20"
+                              title="Chọn món này"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'manual' && (
+            <form onSubmit={handleConfirmManualFood} className="space-y-4">
+              <div className="rounded-xl bg-[#F3F6F5] p-3 text-xs text-slate-600">
+                Nếu chỉ biết tổng calo mà chưa rõ Macro, bạn có thể để trống Protein/Carb/Lipid; hệ thống sẽ đánh dấu <strong>dữ liệu Macro chưa đầy đủ</strong> thay vì tự đoán.
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Tên món ăn *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={manualName}
+                    onChange={(e) => setManualName(e.target.value)}
+                    placeholder="Ví dụ: Cơm gà Hội An ngoài quán"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Khối lượng khẩu phần (g) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={manualWeight || ''}
+                    onChange={(e) => setManualWeight(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Tổng năng lượng (kcal) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={manualKcal}
+                    onChange={(e) => setManualKcal(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Protein (g) – không bắt buộc
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={manualP}
+                    onChange={(e) => setManualP(e.target.value)}
+                    placeholder="Để trống nếu chưa rõ"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Carbohydrate (g) – không bắt buộc
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={manualC}
+                    onChange={(e) => setManualC(e.target.value)}
+                    placeholder="Để trống nếu chưa rõ"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Lipid (g) – không bắt buộc
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={manualF}
+                    onChange={(e) => setManualF(e.target.value)}
+                    placeholder="Để trống nếu chưa rõ"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Chất xơ (g) – không bắt buộc
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={manualFiber}
+                    onChange={(e) => setManualFiber(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Ghi chú
+                </label>
+                <input
+                  type="text"
+                  value={manualNote}
+                  onChange={(e) => setManualNote(e.target.value)}
+                  placeholder="Ví dụ: Quán gần công ty, ít dầu"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={saveManualToLibrary}
+                  onChange={(e) => setSaveManualToLibrary(e.target.checked)}
+                />
+                Lưu món này vào thư viện cá nhân để dùng lại
+              </label>
+
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-[#176B57] text-white text-sm font-semibold hover:bg-[#135948]"
+              >
+                Thêm món thủ công vào {MEAL_TYPE_LABELS[targetMealType]}
+              </button>
+            </form>
+          )}
+
+          {tab === 'recipe' && (
+            <div className="space-y-5">
+              {/* Saved Recipes List */}
+              {customRecipes.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Công thức đã lưu ({customRecipes.length})
+                  </h4>
+                  <div className="space-y-2">
+                    {customRecipes.map((rec) => (
+                      <div
+                        key={rec.id}
+                        className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">{rec.name}</p>
+                          <p className="text-xs text-slate-500">
+                            1/{rec.servings} phần: <strong>{rec.perServingNutrients.energyKcal} kcal</strong> · P{' '}
+                            {rec.perServingNutrients.proteinG ?? '—'}g / C{' '}
+                            {rec.perServingNutrients.carbohydrateG ?? '—'}g / L{' '}
+                            {rec.perServingNutrients.fatG ?? '—'}g
+                            {rec.isEstimated ? ' (Ước tính)' : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAddRecipeToMeal(rec)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#176B57] text-white text-xs font-semibold"
+                          >
+                            + 1 phần
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditRecipe(rec)}
+                            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                            title="Chỉnh sửa công thức"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingRecipeId === rec.id) resetRecipeForm();
+                              onDeleteRecipe(rec.id);
+                            }}
+                            className="p-1.5 rounded-lg text-[#C76C58] hover:bg-[#C76C58]/10"
+                            title="Xóa công thức"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* New / Edit Recipe Builder */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3 bg-[#F3F6F5]/50">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-semibold text-slate-900">
+                    {editingRecipeId ? 'Chỉnh sửa công thức đã lưu' : 'Tạo công thức món ăn mới'}
+                  </h4>
+                  {editingRecipeId && (
+                    <button
+                      type="button"
+                      onClick={resetRecipeForm}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      Hủy sửa
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    value={recipeName}
+                    onChange={(e) => setRecipeName(e.target.value)}
+                    placeholder="Tên món (vd: Cơm gà tự nấu)"
+                    className="sm:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={recipeServings}
+                    onChange={(e) => setRecipeServings(Math.max(1, Number(e.target.value)))}
+                    placeholder="Số phần"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm"
+                    title="Số khẩu phần"
+                  />
+                </div>
+
+                <div>
+                  <input
+                    type="text"
+                    value={recipeSearch}
+                    onChange={(e) => setRecipeSearch(e.target.value)}
+                    placeholder="Tìm nguyên liệu để thêm (vd: com trang, uc ga, dau an...)"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                  />
+                  {recipeSearchResults.length > 0 && (
+                    <div className="mt-1 rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                      {recipeSearchResults.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => {
+                            setIngredients((prev) => [
+                              ...prev,
+                              {
+                                id: `ing_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                                foodId: f.id,
+                                foodName: f.name,
+                                weightG: 100,
+                                nutrientsPer100g: f.nutrientsPer100g,
+                              },
+                            ]);
+                            setRecipeSearch('');
+                          }}
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex items-center justify-between"
+                        >
+                          <span>{f.name}</span>
+                          <span className="text-[#176B57] font-semibold">+ Thêm</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {ingredients.length > 0 && (
+                  <div className="space-y-1.5">
+                    {ingredients.map((ing) => (
+                      <div
+                        key={ing.id}
+                        className="flex items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 border border-slate-200/70 text-xs"
+                      >
+                        <span className="truncate flex-1 font-medium">{ing.foodName}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={ing.weightG}
+                          onChange={(e) =>
+                            setIngredients((prev) =>
+                              prev.map((x) =>
+                                x.id === ing.id ? { ...x, weightG: Number(e.target.value) } : x
+                              )
+                            )
+                          }
+                          className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-right"
+                        />
+                        <span className="text-slate-400">g</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIngredients((prev) => prev.filter((x) => x.id !== ing.id))
+                          }
+                          className="text-[#C76C58] p-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="number"
+                        min={1}
+                        value={recipeCookedWeight}
+                        onChange={(e) => setRecipeCookedWeight(e.target.value)}
+                        placeholder="Khối lượng thành phẩm (g) – nếu có"
+                        className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+
+                    <div className="rounded-xl bg-white p-3 text-xs border border-slate-200">
+                      <p className="font-semibold text-slate-800">
+                        Mỗi khẩu phần (1/{recipeServings}):{' '}
+                        <span className="text-[#176B57]">
+                          {liveRecipePreview.perServingNutrients.energyKcal} kcal
+                        </span>{' '}
+                        · P {liveRecipePreview.perServingNutrients.proteinG ?? '—'}g · C{' '}
+                        {liveRecipePreview.perServingNutrients.carbohydrateG ?? '—'}g · L{' '}
+                        {liveRecipePreview.perServingNutrients.fatG ?? '—'}g
+                      </p>
+                      {liveRecipePreview.isEstimated && (
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Lưu ý: Chưa nhập khối lượng thành phẩm sau nấu nên kết quả là giá trị ước tính theo tổng nguyên liệu.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSaveRecipe(liveRecipePreview);
+                          resetRecipeForm();
+                        }}
+                        className="flex-1 py-2 rounded-xl border border-[#176B57] text-[#176B57] text-xs font-semibold hover:bg-[#176B57]/5"
+                      >
+                        {editingRecipeId ? 'Cập nhật công thức' : 'Lưu công thức'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSaveRecipe(liveRecipePreview);
+                          handleAddRecipeToMeal(liveRecipePreview);
+                          resetRecipeForm();
+                        }}
+                        className="flex-1 py-2 rounded-xl bg-[#176B57] text-white text-xs font-semibold hover:bg-[#135948]"
+                      >
+                        {editingRecipeId ? 'Cập nhật & Thêm 1 phần' : 'Lưu & Thêm 1 phần'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,6 +1,6 @@
 # SOURCES.md – Nguồn dữ liệu khoa học & Tiêu chuẩn dinh dưỡng
 
-Tài liệu này liệt kê đầy đủ các công thức, ngưỡng tham chiếu và nguồn dữ liệu thực phẩm được sử dụng trong **LYNA NUTRITION LITE v0.1**.
+Tài liệu này liệt kê đầy đủ các công thức, ngưỡng tham chiếu và nguồn dữ liệu thực phẩm được sử dụng trong **LYNA NUTRITION LITE v0.1 – v0.2**.
 
 ## 1. Công thức và Tiêu chuẩn dinh dưỡng
 
@@ -14,16 +14,17 @@ Tài liệu này liệt kê đầy đủ các công thức, ngưỡng tham chi�
 | **Đường tự do** | `< 10%` tổng năng lượng (khuyến nghị có điều kiện `< 5%`) | WHO Guideline: Sugars intake for adults and children | 2015 | https://www.who.int/publications/i/item/9789241549028 |
 | **Natri & Muối** | Natri `< 2.000 mg/ngày` (tương đương `< 5 g` muối/ngày) | WHO Guideline: Sodium intake for adults and children | 2012 | https://www.who.int/publications/i/item/9789241504836 |
 | **Chất xơ** | `>= 25 g/ngày` cho người từ 10 tuổi trở lên | WHO Carbohydrate intake guideline | 2023 | https://www.who.int/publications/i/item/9789240073593 |
-| **Nước uống tham khảo** | `2.0 L/ngày` (nữ), `2.5 L/ngày` (nam) tổng lượng nước; quy đổi thực hành `30–35 ml/kg/ngày` | European Food Safety Authority (EFSA) | 2010 · EFSA Journal 8(3):1459 | https://efsa.onlinelibrary.wiley.com/doi/10.2903/j.efsa.2010.1459 |
+| **Nước uống tham khảo** | `2.0 L/ngày` (nữ), `2.5 L/ngày` (nam); quy đổi thực hành `30–35 ml/kg/ngày` | European Food Safety Authority (EFSA) | 2010 · EFSA Journal 8(3):1459 | https://efsa.onlinelibrary.wiley.com/doi/10.2903/j.efsa.2010.1459 |
 
-## 2. Dữ liệu thành phần thực phẩm
+## 2. Dữ liệu thành phần thực phẩm (v0.2 – 104 thực phẩm Việt Nam)
 
-Thư viện 40 thực phẩm Việt Nam trong `src/data/foods.ts` sử dụng dữ liệu trên 100 g phần ăn được từ:
-- **Bảng thành phần thực phẩm Việt Nam** – Viện Dinh dưỡng Quốc gia Việt Nam (NXB Y học, 2007).
-- **USDA FoodData Central (FDC)** – Bộ Nông nghiệp Hoa Kỳ (https://fdc.nal.usda.gov/) cho các thực phẩm phổ biến có dữ liệu đối chiếu đầy đủ.
+Thư viện `src/data/foodsV2.ts` phân biệt 3 cấp độ nguồn dữ liệu:
+1. **`official` (Dữ liệu chính thức)**: Từ **Bảng thành phần thực phẩm Việt Nam** (Viện Dinh dưỡng Quốc gia, NXB Y học, 2007) và **USDA FoodData Central (FDC)** (https://fdc.nal.usda.gov/).
+2. **`recipe_calculated` (Tính từ công thức chuẩn)**: Áp dụng cho các món ăn Việt Nam chế biến như phở bò, bún bò Huế, cơm tấm sườn bì chả, bánh mì thịt, thịt kho trứng, cá kho tộ, cà phê sữa đá... được tính từ khối lượng nguyên liệu tham chiếu.
+3. **`estimated` (Ước tính tham khảo)**: Áp dụng cho một số thực phẩm đóng gói phổ biến hoặc khẩu phần trung bình có thể dao động theo nhà sản xuất/cách nấu.
 
 ## 3. Ghi chú minh bạch và giới hạn dữ liệu
 
-1. **Viện Dinh dưỡng Quốc gia (2016)**: Bản toàn văn chi tiết theo từng phân nhóm nhỏ chưa được truy cập trực tiếp qua API công khai; các tỷ lệ cân đối P:L:G (13–20% / 20–25% / 55–65%) và hệ số 4–4–9 đã được đối chiếu với tài liệu công bố của Bộ Y tế / Viện Dinh dưỡng (2016).
-2. **Dữ liệu chất xơ bị thiếu**: Đối với các thực phẩm động vật (thịt, cá, trứng, sữa) hoặc một số món trong Bảng thành phần thực phẩm Việt Nam 2007 không công bố giá trị chất xơ (như bún tươi, bánh phở tươi), hệ thống lưu `null` và hiển thị *"Chưa có DL"* thay vì tự điền bằng `0`.
-3. **Miễn trừ trách nhiệm y khoa**: Các chỉ số BMI, REE, TDEE và khẩu phần ăn chỉ mang tính tham khảo khoa học cho người trưởng thành khỏe mạnh 19–59 tuổi, không thay thế tư vấn hoặc chẩn đoán của bác sĩ / chuyên gia dinh dưỡng lâm sàng.
+1. **Dữ liệu vi chất/chất xơ/natri/đường bị thiếu**: Các trường chưa có dữ liệu đáng tin cậy được lưu `null` (hiển thị `—` hoặc `Chưa có DL`), tuyệt đối không tự điền `0`.
+2. **Tách riêng thực phẩm sống và chín**: Thực phẩm sống và chín là hai bản ghi độc lập với hàm lượng dinh dưỡng trên 100 g riêng biệt.
+3. **Miễn trừ trách nhiệm y khoa**: Các chỉ số và nhận xét nhật ký chỉ mang tính tham khảo khoa học, không thay thế chẩn đoán hoặc điều trị của bác sĩ / chuyên gia dinh dưỡng lâm sàng.

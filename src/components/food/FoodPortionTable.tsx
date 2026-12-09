@@ -45,25 +45,25 @@ export const FoodPortionTable: React.FC<FoodPortionTableProps> = ({
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-[#F3F6F5] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              <th className="py-3 px-4">Nhóm thực phẩm</th>
-              <th className="py-3 px-4">Thực phẩm {allowSubstitute && '(Thay thế)'}</th>
-              <th className="py-3 px-4">Trạng thái</th>
-              <th className="py-3 px-4 text-right">Khối lượng</th>
-              <th className="py-3 px-4">Đơn vị thông dụng</th>
-              <th className="py-3 px-4 text-right">Năng lượng</th>
-              <th className="py-3 px-4 text-right">P / C / L (g)</th>
-              <th className="py-3 px-4 text-right">Xơ (g)</th>
+              <th className="py-2.5 px-3">Nhóm</th>
+              <th className="py-2.5 px-3">Thực phẩm {allowSubstitute && '(Thay thế)'}</th>
+              <th className="py-2.5 px-3">Loại</th>
+              <th className="py-2.5 px-3 text-right">Khối lượng</th>
+              <th className="py-2.5 px-3">Đơn vị</th>
+              <th className="py-2.5 px-3 text-right">Năng lượng</th>
+              <th className="py-2.5 px-3 text-right">P / C / L (g)</th>
+              <th className="py-2.5 px-3 text-right">Xơ (g)</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+          <tbody className="divide-y divide-slate-100 text-xs">
             {portions.items.map((item, idx) => {
               const groupFoods = getFoodsByGroup(item.food.group);
               return (
                 <tr key={`${item.food.id}-${idx}`} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-4 text-xs font-medium text-[#176B57] whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-xs font-medium text-[#176B57] whitespace-nowrap">
                     {getGroupLabel(item.food.group)}
                   </td>
-                  <td className="py-3 px-4">
+                  <td className="py-2.5 px-3">
                     {allowSubstitute && onSubstituteFood && groupFoods.length > 1 ? (
                       <div className="flex items-center gap-1.5">
                         <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -72,7 +72,7 @@ export const FoodPortionTable: React.FC<FoodPortionTableProps> = ({
                           onChange={(e) =>
                             onSubstituteFood(item.food.group, item.food.id, e.target.value)
                           }
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-800 focus:outline-none focus:border-[#176B57]"
+                          className="max-w-[210px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-800 focus:outline-none focus:border-[#176B57]"
                           aria-label={`Thay thế ${item.food.name}`}
                         >
                           {groupFoods.map((opt) => (
@@ -89,24 +89,24 @@ export const FoodPortionTable: React.FC<FoodPortionTableProps> = ({
                       </div>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-xs text-slate-500 whitespace-nowrap">
                     {STATE_LABELS[item.food.state]}
                   </td>
-                  <td className="py-3 px-4 text-right font-semibold text-slate-900 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right font-semibold text-slate-900 whitespace-nowrap">
                     {item.grams} {item.food.group === 'beverages' ? 'ml' : 'g'}
                   </td>
-                  <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">
                     {item.householdUnitText ?? '—'}
                   </td>
-                  <td className="py-3 px-4 text-right font-medium text-slate-800 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right font-medium text-slate-800 whitespace-nowrap">
                     {item.kcal} kcal
                   </td>
-                  <td className="py-3 px-4 text-right text-xs text-slate-600 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right text-xs text-slate-600 whitespace-nowrap">
                     <span className="text-[#4D86C5] font-medium">{item.proteinGrams}</span> /{' '}
                     <span className="text-[#54A987] font-medium">{item.carbGrams}</span> /{' '}
                     <span className="text-[#DDA649] font-medium">{item.lipidGrams}</span>
                   </td>
-                  <td className="py-3 px-4 text-right text-xs text-slate-500 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right text-xs text-slate-500 whitespace-nowrap">
                     {item.fiberGrams !== null ? item.fiberGrams : 'Chưa có DL'}
                   </td>
                 </tr>
