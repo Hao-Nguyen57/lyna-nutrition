@@ -13,6 +13,7 @@ import {
 import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 import { sumNutrients } from '../../lib/diary/portionMath';
 import {
+  getMealMaxKcalCap,
   normalizeCustomPercentages,
   rebalanceCustomRedistributionPercentages,
   SNACK_MEAL_TYPES,
@@ -79,9 +80,7 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
     redistribution.excessNutrients.carbohydrateG > 0 ||
     redistribution.excessNutrients.fatG > 0;
 
-  const hasUnallocated =
-    redistribution.unallocatedNutrients.energyKcal > 0 ||
-    redistribution.unallocatedNutrients.proteinG > 0;
+  const hasUnallocated = redistribution.unallocatedNutrients.energyKcal > 0;
 
   const activeMealRecs = selectedRecMeal
     ? redistribution.recommendedFoods[selectedRecMeal] ?? []
@@ -131,39 +130,44 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
       </div>
 
       {/* Remaining & Excess Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-        <div className="rounded-xl bg-[#F3F6F5] p-3">
-          <span className="text-slate-500 block">Năng lượng còn lại</span>
-          <strong className="text-sm text-[#176B57] mt-0.5 block">
-            {redistribution.remainingNutrients.energyKcal} kcal
-          </strong>
-        </div>
-        <div className="rounded-xl bg-[#F3F6F5] p-3">
-          <span className="text-slate-500 block">
-            Protein còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
-          </span>
-          <strong className="text-sm text-[#4D86C5] mt-0.5 block">
-            {redistribution.hasIncompleteData ? '~' : ''}
-            {redistribution.remainingNutrients.proteinG} g
-          </strong>
-        </div>
-        <div className="rounded-xl bg-[#F3F6F5] p-3">
-          <span className="text-slate-500 block">
-            Carb còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
-          </span>
-          <strong className="text-sm text-[#54A987] mt-0.5 block">
-            {redistribution.hasIncompleteData ? '~' : ''}
-            {redistribution.remainingNutrients.carbohydrateG} g
-          </strong>
-        </div>
-        <div className="rounded-xl bg-[#F3F6F5] p-3">
-          <span className="text-slate-500 block">
-            Lipid còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
-          </span>
-          <strong className="text-sm text-[#DDA649] mt-0.5 block">
-            {redistribution.hasIncompleteData ? '~' : ''}
-            {redistribution.remainingNutrients.fatG} g
-          </strong>
+      <div className="space-y-1.5">
+        <p className="text-[11px] text-slate-500">
+          Tổng nhu cầu còn lại cả ngày (giữ nguyên khi đổi chế độ chia bữa; chỉ phân bổ lại giữa các bữa bên dưới):
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div className="rounded-xl bg-[#F3F6F5] p-3">
+            <span className="text-slate-500 block">Năng lượng còn lại</span>
+            <strong className="text-sm text-[#176B57] mt-0.5 block">
+              {redistribution.remainingNutrients.energyKcal} kcal
+            </strong>
+          </div>
+          <div className="rounded-xl bg-[#F3F6F5] p-3">
+            <span className="text-slate-500 block">
+              Protein còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
+            </span>
+            <strong className="text-sm text-[#4D86C5] mt-0.5 block">
+              {redistribution.hasIncompleteData ? '~' : ''}
+              {redistribution.remainingNutrients.proteinG} g
+            </strong>
+          </div>
+          <div className="rounded-xl bg-[#F3F6F5] p-3">
+            <span className="text-slate-500 block">
+              Carb còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
+            </span>
+            <strong className="text-sm text-[#54A987] mt-0.5 block">
+              {redistribution.hasIncompleteData ? '~' : ''}
+              {redistribution.remainingNutrients.carbohydrateG} g
+            </strong>
+          </div>
+          <div className="rounded-xl bg-[#F3F6F5] p-3">
+            <span className="text-slate-500 block">
+              Lipid còn lại{redistribution.hasIncompleteData ? ' (tối đa theo DL đã biết)' : ''}
+            </span>
+            <strong className="text-sm text-[#DDA649] mt-0.5 block">
+              {redistribution.hasIncompleteData ? '~' : ''}
+              {redistribution.remainingNutrients.fatG} g
+            </strong>
+          </div>
         </div>
       </div>
 
@@ -197,32 +201,64 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {eligibleTypes.map((mt) => (
-                <div key={mt} className="bg-white rounded-xl p-3 border border-slate-200/80">
-                  <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                    <span className="text-slate-800">{MEAL_TYPE_LABELS[mt]}</span>
-                    <span className="text-[#176B57]">{currentCustomPcts[mt] ?? 0}%</span>
+              {eligibleTypes.map((mt) => {
+                const mealObj = diary.meals.find((m) => m.mealType === mt);
+                const adj = redistribution.adjustedDistribution[mt];
+                const pct = currentCustomPcts[mt] ?? 0;
+                const capKcal = mealObj
+                  ? getMealMaxKcalCap(mealObj, redistribution.dailyNutritionTargetSnapshot)
+                  : null;
+                const actualKcal = mealObj
+                  ? sumNutrients(mealObj.items.map((it) => it.nutrientsSnapshot)).totals.energyKcal
+                  : 0;
+                const desiredTotalKcal =
+                  actualKcal + (redistribution.remainingNutrients.energyKcal * pct) / 100;
+                const isCapped = capKcal !== null && desiredTotalKcal > capKcal + 2;
+
+                return (
+                  <div key={mt} className="bg-white rounded-xl p-3 border border-slate-200/80 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span className="text-slate-800">{MEAL_TYPE_LABELS[mt]}</span>
+                      <span className="text-[#176B57]">{pct}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      disabled={isLocked || eligibleTypes.length === 1}
+                      value={pct}
+                      onChange={(e) => {
+                        const next = rebalanceCustomRedistributionPercentages(
+                          eligibleTypes,
+                          currentCustomPcts,
+                          mt,
+                          Number(e.target.value)
+                        );
+                        onChangeMode('CUSTOM_DISTRIBUTION', next);
+                      }}
+                      className="w-full h-1.5 rounded-lg cursor-pointer"
+                      aria-label={`Tỷ lệ phân bổ thủ công ${MEAL_TYPE_LABELS[mt]}`}
+                    />
+                    {adj && (
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] pt-0.5">
+                        <span className="font-semibold text-[#176B57]">
+                          {adj.targetEnergyKcal} kcal
+                        </span>
+                        <span className="text-slate-600">
+                          <strong className="text-[#4D86C5]">P {adj.proteinTargetG}g</strong> ·{' '}
+                          <strong className="text-[#54A987]">C {adj.carbohydrateTargetG}g</strong> ·{' '}
+                          <strong className="text-[#DDA649]">L {adj.fatTargetG}g</strong>
+                        </span>
+                      </div>
+                    )}
+                    {isCapped && capKcal !== null && (
+                      <p className="text-[10px] text-[#8c5d12] bg-[#E5AD52]/15 rounded-md px-2 py-0.5">
+                        Đã chạm trần an toàn ({capKcal} kcal/bữa) — phần vượt được tách sang chưa phân bổ.
+                      </p>
+                    )}
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    disabled={isLocked || eligibleTypes.length === 1}
-                    value={currentCustomPcts[mt] ?? 0}
-                    onChange={(e) => {
-                      const next = rebalanceCustomRedistributionPercentages(
-                        eligibleTypes,
-                        currentCustomPcts,
-                        mt,
-                        Number(e.target.value)
-                      );
-                      onChangeMode('CUSTOM_DISTRIBUTION', next);
-                    }}
-                    className="w-full h-1.5 rounded-lg cursor-pointer"
-                    aria-label={`Tỷ lệ phân bổ thủ công ${MEAL_TYPE_LABELS[mt]}`}
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -319,10 +355,18 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600">
-                      {meal.status === 'SKIPPED' && actualAgg.energyKcal === 0
-                        ? '—'
-                        : `${adj?.proteinTargetG ?? 0}g / ${adj?.carbohydrateTargetG ?? 0}g / ${adj?.fatTargetG ?? 0}g`}
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      {meal.status === 'SKIPPED' && actualAgg.energyKcal === 0 ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <span className="text-[#4D86C5]">P {adj?.proteinTargetG ?? 0}g</span>
+                          <span className="text-slate-300">/</span>
+                          <span className="text-[#54A987]">C {adj?.carbohydrateTargetG ?? 0}g</span>
+                          <span className="text-slate-300">/</span>
+                          <span className="text-[#DDA649]">L {adj?.fatTargetG ?? 0}g</span>
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );

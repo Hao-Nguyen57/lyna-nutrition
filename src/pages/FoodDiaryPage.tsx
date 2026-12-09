@@ -64,7 +64,8 @@ interface FoodDiaryPageProps {
   onSkipMeal: (
     mealType: MealTypeId,
     mode: RedistributionMode,
-    skipReason?: string
+    skipReason?: string,
+    customPercentages?: Record<string, number> | null
   ) => void;
   onRestoreMeal: (mealType: MealTypeId) => void;
   onCompleteMeal: (mealType: MealTypeId) => void;
@@ -82,7 +83,8 @@ interface FoodDiaryPageProps {
   onConfirmPlannedItem: (mealType: MealTypeId, itemId: string) => void;
   onPreviewSkipMeal: (
     mealType: MealTypeId,
-    mode: RedistributionMode
+    mode: RedistributionMode,
+    customPercentages?: Record<string, number> | null
   ) => MealRedistribution;
   onToggleFavorite: (foodId: string) => void;
   onSaveCustomFood: (food: Food) => void;

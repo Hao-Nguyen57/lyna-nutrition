@@ -1,17 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowRight, Scale, Sliders, Sparkles, X } from 'lucide-react';
 import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 import { sumNutrients } from '../../lib/diary/portionMath';
+import {
+  normalizeCustomPercentages,
+  rebalanceCustomRedistributionPercentages,
+} from '../../lib/diary/redistributionEngine';
 import { Meal, MealRedistribution, MealTypeId, RedistributionMode } from '../../types/diary';
 
 interface SkipMealModalProps {
   meal: Meal | null;
   onClose: () => void;
-  onPreview: (mealType: MealTypeId, mode: RedistributionMode) => MealRedistribution;
+  onPreview: (
+    mealType: MealTypeId,
+    mode: RedistributionMode,
+    customPercentages?: Record<string, number> | null
+  ) => MealRedistribution;
   onConfirmSkip: (
     mealType: MealTypeId,
     mode: RedistributionMode,
-    skipReason?: string
+    skipReason?: string,
+    customPercentages?: Record<string, number> | null
   ) => void;
 }
 
@@ -49,13 +58,32 @@ export const SkipMealModal: React.FC<SkipMealModalProps> = ({
 }) => {
   const [selectedMode, setSelectedMode] = useState<RedistributionMode>('SMART_BALANCE');
   const [skipReason, setSkipReason] = useState('');
+  const [customPcts, setCustomPcts] = useState<Record<string, number> | null>(null);
+
+  // Reset modal controls whenever opening for a different meal
+  useEffect(() => {
+    if (meal) {
+      setSelectedMode('SMART_BALANCE');
+      setCustomPcts(null);
+    }
+  }, [meal?.mealType]);
 
   const preview = useMemo(() => {
     if (!meal) return null;
-    return onPreview(meal.mealType, selectedMode);
-  }, [meal, selectedMode, onPreview]);
+    return onPreview(
+      meal.mealType,
+      selectedMode,
+      selectedMode === 'CUSTOM_DISTRIBUTION' ? customPcts : null
+    );
+  }, [meal, selectedMode, customPcts, onPreview]);
 
   if (!meal || !preview) return null;
+
+  const eligibleTypes = preview.eligibleMealIds as MealTypeId[];
+  const resolvedCustomPcts = normalizeCustomPercentages(
+    eligibleTypes,
+    customPcts ?? preview.customPercentages
+  );
 
   const existingConsumed = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot)).totals;
   const hasLoggedItems = meal.items.length > 0;
@@ -141,6 +169,46 @@ export const SkipMealModal: React.FC<SkipMealModalProps> = ({
             </div>
           </div>
 
+          {/* Custom Sliders directly inside SkipMealModal when CUSTOM_DISTRIBUTION is selected */}
+          {selectedMode === 'CUSTOM_DISTRIBUTION' && eligibleTypes.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-[#F3F6F5]/70 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-[#176B57]" />
+                  Điều chỉnh tỷ lệ giữa {eligibleTypes.length} bữa còn lại (Tổng: 100%)
+                </span>
+              </div>
+              <div className="space-y-2">
+                {eligibleTypes.map((mt) => (
+                  <div key={mt} className="bg-white rounded-lg p-2.5 border border-slate-200/80">
+                    <div className="flex items-center justify-between text-xs font-semibold mb-1">
+                      <span className="text-slate-800">{MEAL_TYPE_LABELS[mt]}</span>
+                      <span className="text-[#176B57]">{resolvedCustomPcts[mt] ?? 0}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      disabled={eligibleTypes.length === 1}
+                      value={resolvedCustomPcts[mt] ?? 0}
+                      onChange={(e) => {
+                        const next = rebalanceCustomRedistributionPercentages(
+                          eligibleTypes,
+                          resolvedCustomPcts,
+                          mt,
+                          Number(e.target.value)
+                        );
+                        setCustomPcts(next);
+                      }}
+                      className="w-full h-1.5 rounded-lg cursor-pointer"
+                      aria-label={`Tỷ lệ bỏ bữa thủ công ${MEAL_TYPE_LABELS[mt]}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Preview Before vs After */}
           <div className="rounded-xl border border-slate-200/80 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
@@ -157,7 +225,7 @@ export const SkipMealModal: React.FC<SkipMealModalProps> = ({
                 Không còn bữa ăn nào trong ngày. Hệ thống sẽ hiển thị tổng kết ngày thay vì dồn calo sang ngày tiếp theo.
               </p>
             ) : (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {preview.eligibleMealIds.map((mt) => {
                   const mealType = mt as MealTypeId;
                   const orig = preview.originalDistribution[mealType];
@@ -165,19 +233,29 @@ export const SkipMealModal: React.FC<SkipMealModalProps> = ({
                   return (
                     <div
                       key={mealType}
-                      className="flex items-center justify-between text-xs bg-[#F3F6F5] rounded-lg px-3 py-2"
+                      className="bg-[#F3F6F5] rounded-lg px-3 py-2 space-y-1 text-xs"
                     >
-                      <span className="font-medium text-slate-800">
-                        {MEAL_TYPE_LABELS[mealType]}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-slate-500">{orig?.targetEnergyKcal ?? 0} kcal</span>
-                        <ArrowRight className="w-3 h-3 text-slate-400" />
-                        <span className="font-bold text-[#176B57]">
-                          {adj?.targetEnergyKcal ?? 0} kcal
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-800">
+                          {MEAL_TYPE_LABELS[mealType]}
                         </span>
-                        <span className="text-[11px] text-slate-500">
-                          (P {adj?.proteinTargetG ?? 0}g)
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-500">{orig?.targetEnergyKcal ?? 0} kcal</span>
+                          <ArrowRight className="w-3 h-3 text-slate-400" />
+                          <span className="font-bold text-[#176B57]">
+                            {adj?.targetEnergyKcal ?? 0} kcal
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600">
+                        <span className="text-slate-400">
+                          Gốc: P {orig?.proteinTargetG ?? 0}g · C {orig?.carbohydrateTargetG ?? 0}g · L {orig?.fatTargetG ?? 0}g
+                        </span>
+                        <span className="font-medium">
+                          Mới:{' '}
+                          <strong className="text-[#4D86C5]">P {adj?.proteinTargetG ?? 0}g</strong> ·{' '}
+                          <strong className="text-[#54A987]">C {adj?.carbohydrateTargetG ?? 0}g</strong> ·{' '}
+                          <strong className="text-[#DDA649]">L {adj?.fatTargetG ?? 0}g</strong>
                         </span>
                       </div>
                     </div>
@@ -223,8 +301,14 @@ export const SkipMealModal: React.FC<SkipMealModalProps> = ({
           <button
             type="button"
             onClick={() => {
-              onConfirmSkip(meal.mealType, selectedMode, skipReason);
+              onConfirmSkip(
+                meal.mealType,
+                selectedMode,
+                skipReason,
+                selectedMode === 'CUSTOM_DISTRIBUTION' ? resolvedCustomPcts : null
+              );
               setSkipReason('');
+              setCustomPcts(null);
               onClose();
             }}
             className="px-4 py-2 rounded-xl bg-[#176B57] text-white text-xs font-semibold hover:bg-[#135948]"

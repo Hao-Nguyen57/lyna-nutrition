@@ -6,11 +6,15 @@ import {
   createDailyDiary,
   createMealItemFromFood,
   duplicateMealItemInDiary,
+  skipMealInDiary,
   summarizeDailyDiary,
 } from '../lib/diary/diaryEngine';
 import { buildHistoryReport } from '../lib/diary/historyEngine';
 import { generateFoodRecommendations } from '../lib/diary/recommendationEngine';
-import { computeMealRedistribution } from '../lib/diary/redistributionEngine';
+import {
+  applyRedistributionToDiary,
+  computeMealRedistribution,
+} from '../lib/diary/redistributionEngine';
 import { computeNutritionPlan } from '../lib/nutrition';
 import { DEFAULT_USER_PROFILE, loadUserProfile, saveUserProfile } from '../services/storage';
 import {
@@ -437,5 +441,51 @@ describe('P2: Per-item duplication, History meal distribution, High-BMI gain_mus
     expect(chickenRec).toBeDefined();
     expect(chickenRec!.actionHint).toContain('Tăng thêm +');
     expect(chickenRec!.reason).toContain('Điều chỉnh tăng khẩu phần');
+  });
+
+  it('strictly honors custom slider percentages without silently overflowing capped snack excess into dinner', () => {
+    let diary = createDailyDiary('2026-12-09', BASE_PROFILE, plan);
+    // Skip breakfast and lunch -> 2 meals left: afternoon_snack (capped ~520) and dinner
+    diary = skipMealInDiary(diary, 'breakfast');
+    diary = skipMealInDiary(diary, 'lunch');
+
+    const at40 = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: { afternoon_snack: 40, dinner: 60 },
+    });
+    const at70 = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: { afternoon_snack: 70, dinner: 30 },
+    });
+    const at90 = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: { afternoon_snack: 90, dinner: 10 },
+    });
+
+    const d40 = at40.redistribution!.adjustedDistribution.dinner;
+    const d70 = at70.redistribution!.adjustedDistribution.dinner;
+    const d90 = at90.redistribution!.adjustedDistribution.dinner;
+
+    // Dinner kcal and P/C/L MUST decrease monotonically as its slider drops 60% -> 30% -> 10%
+    expect(d70.targetEnergyKcal).toBeLessThan(d40.targetEnergyKcal);
+    expect(d90.targetEnergyKcal).toBeLessThan(d70.targetEnergyKcal);
+    expect(d70.proteinTargetG).toBeLessThan(d40.proteinTargetG);
+    expect(d90.proteinTargetG).toBeLessThan(d70.proteinTargetG);
+    expect(d70.carbohydrateTargetG).toBeLessThan(d40.carbohydrateTargetG);
+    expect(d90.carbohydrateTargetG).toBeLessThan(d70.carbohydrateTargetG);
+    expect(d70.fatTargetG).toBeLessThan(d40.fatTargetG);
+    expect(d90.fatTargetG).toBeLessThan(d70.fatTargetG);
+
+    // Meal card adjustedTarget must stay strictly synced with redistribution table
+    const dinnerCard70 = at70.meals.find((m) => m.mealType === 'dinner')!.adjustedTarget!;
+    expect(dinnerCard70.proteinTargetG).toBe(d70.proteinTargetG);
+    expect(dinnerCard70.carbohydrateTargetG).toBe(d70.carbohydrateTargetG);
+    expect(dinnerCard70.fatTargetG).toBe(d70.fatTargetG);
+
+    // Excess above snack cap is reported cleanly in unallocatedNutrients
+    expect(at70.redistribution!.unallocatedNutrients.energyKcal).toBeGreaterThan(0);
   });
 });

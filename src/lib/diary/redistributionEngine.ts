@@ -159,7 +159,7 @@ export function rebalanceCustomRedistributionPercentages(
   return next;
 }
 
-function getMealMaxKcalCap(
+export function getMealMaxKcalCap(
   meal: Meal,
   dailyTarget: DailyDiary['nutritionTargetSnapshot']
 ): number {
@@ -693,7 +693,26 @@ export function computeMealRedistribution(
       };
     });
 
-    const kcalAlloc = allocateWithCaps(remainingNutrients.energyKcal, kcalSlots);
+    let kcalAlloc: { allocated: Record<string, number>; unallocated: number };
+    if (mode === 'CUSTOM_DISTRIBUTION' && customPcts) {
+      // Strictly honor user's explicit custom percentages per meal without silently dumping
+      // a capped meal's excess into another meal whose slider the user explicitly set lower.
+      const allocated: Record<string, number> = {};
+      let distributed = 0;
+      for (const slot of kcalSlots) {
+        const pct = Math.max(0, customPcts[slot.key] ?? 0);
+        const desired = (remainingNutrients.energyKcal * pct) / 100;
+        const grant = Math.min(desired, slot.headroom);
+        allocated[slot.key] = grant;
+        distributed += grant;
+      }
+      kcalAlloc = {
+        allocated,
+        unallocated: Math.max(0, remainingNutrients.energyKcal - distributed),
+      };
+    } else {
+      kcalAlloc = allocateWithCaps(remainingNutrients.energyKcal, kcalSlots);
+    }
     const unallocKcal = r0(kcalAlloc.unallocated);
 
     // Round per-meal kcal allocations and reconcile ±1..N kcal when fully allocated
