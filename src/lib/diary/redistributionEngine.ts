@@ -161,17 +161,26 @@ export function rebalanceCustomRedistributionPercentages(
 
 export function getMealMaxKcalCap(
   meal: Meal,
-  dailyTarget: DailyDiary['nutritionTargetSnapshot']
+  dailyTarget: DailyDiary['nutritionTargetSnapshot'],
+  eligibleMealCount?: number
 ): number {
   const isGain =
     dailyTarget.goalType === 'gain_weight' || dailyTarget.goalType === 'gain_muscle';
   const main = isMainMealType(meal.mealType);
 
   if (main) {
-    return Math.min(
-      Math.max(Math.ceil(dailyTarget.targetEnergy * 0.5), 950),
-      isGain ? 1400 : 1250
-    );
+    // When only 1 meal remains in the day, enforce stricter 50% cap so user isn't pushed to overeat in 1 sitting.
+    // When 2+ meals remain (e.g., 3-meal plan skipping breakfast -> Lunch + Dinner), allow up to 58% so flexible splits like 55/45 work smoothly.
+    const isSingleRemainingMeal = eligibleMealCount === 1;
+    const pctCap = isSingleRemainingMeal ? 0.5 : 0.58;
+    const absCap = isSingleRemainingMeal
+      ? isGain
+        ? 1400
+        : 1250
+      : isGain
+      ? 1550
+      : 1400;
+    return Math.min(Math.max(Math.ceil(dailyTarget.targetEnergy * pctCap), 950), absCap);
   }
 
   return Math.min(
@@ -684,7 +693,7 @@ export function computeMealRedistribution(
 
     // 4. Allocate remaining ENERGY first with realistic per-meal caps
     const kcalSlots = eligibleMeals.map((meal) => {
-      const capKcal = getMealMaxKcalCap(meal, target);
+      const capKcal = getMealMaxKcalCap(meal, target, eligibleMeals.length);
       const mKcal = mealConsumedMap[meal.mealType].kcal;
       return {
         key: meal.mealType,

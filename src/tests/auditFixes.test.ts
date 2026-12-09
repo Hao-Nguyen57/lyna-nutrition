@@ -488,4 +488,57 @@ describe('P2: Per-item duplication, History meal distribution, High-BMI gain_mus
     // Excess above snack cap is reported cleanly in unallocatedNutrients
     expect(at70.redistribution!.unallocatedNutrients.energyKcal).toBeGreaterThan(0);
   });
+
+  it('3-meal plan skipping breakfast updates BOTH lunch and dinner kcal & P/C/L across SMART_BALANCE and CUSTOM_DISTRIBUTION sliders', () => {
+    const threeMealProfile: UserProfile = {
+      ...BASE_PROFILE,
+      mealsPerDay: 3,
+    };
+    const threePlan = computeNutritionPlan(threeMealProfile);
+    let diary = createDailyDiary('2026-12-09', threeMealProfile, threePlan);
+    diary = skipMealInDiary(diary, 'breakfast');
+
+    const smart = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'SMART_BALANCE',
+    });
+    // Default 3-meal lunch (40%) > dinner (35%) must NOT be flattened to 50/50
+    expect(smart.redistribution!.adjustedDistribution.lunch.targetEnergyKcal).toBeGreaterThan(
+      smart.redistribution!.adjustedDistribution.dinner.targetEnergyKcal
+    );
+
+    const custom58 = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: { lunch: 58, dinner: 42 },
+    });
+    const custom42 = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: { lunch: 42, dinner: 58 },
+    });
+    const custom75 = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: { lunch: 75, dinner: 25 },
+    });
+
+    // Both lunch and dinner kcal + P/C/L change between 58/42 and 42/58
+    const l58 = custom58.redistribution!.adjustedDistribution.lunch;
+    const d58 = custom58.redistribution!.adjustedDistribution.dinner;
+    const l42 = custom42.redistribution!.adjustedDistribution.lunch;
+    const d42 = custom42.redistribution!.adjustedDistribution.dinner;
+    const d75 = custom75.redistribution!.adjustedDistribution.dinner;
+
+    expect(l58.targetEnergyKcal).toBeGreaterThan(l42.targetEnergyKcal);
+    expect(l58.proteinTargetG).toBeGreaterThan(l42.proteinTargetG);
+    expect(l58.carbohydrateTargetG).toBeGreaterThan(l42.carbohydrateTargetG);
+    expect(l58.fatTargetG).toBeGreaterThan(l42.fatTargetG);
+
+    expect(d42.targetEnergyKcal).toBeGreaterThan(d58.targetEnergyKcal);
+    expect(d58.targetEnergyKcal).toBeGreaterThan(d75.targetEnergyKcal);
+    expect(d58.proteinTargetG).toBeGreaterThan(d75.proteinTargetG);
+    expect(d58.carbohydrateTargetG).toBeGreaterThan(d75.carbohydrateTargetG);
+    expect(d58.fatTargetG).toBeGreaterThan(d75.fatTargetG);
+  });
 });

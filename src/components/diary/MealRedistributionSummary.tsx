@@ -206,7 +206,11 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                 const adj = redistribution.adjustedDistribution[mt];
                 const pct = currentCustomPcts[mt] ?? 0;
                 const capKcal = mealObj
-                  ? getMealMaxKcalCap(mealObj, redistribution.dailyNutritionTargetSnapshot)
+                  ? getMealMaxKcalCap(
+                      mealObj,
+                      redistribution.dailyNutritionTargetSnapshot,
+                      eligibleTypes.length
+                    )
                   : null;
                 const actualKcal = mealObj
                   ? sumNutrients(mealObj.items.map((it) => it.nutrientsSnapshot)).totals.energyKcal
