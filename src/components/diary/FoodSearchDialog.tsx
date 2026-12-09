@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ChefHat,
   Clock,
+  Edit3,
   Plus,
   PlusCircle,
   Search,
@@ -83,6 +84,10 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   const [saveManualToLibrary, setSaveManualToLibrary] = useState(true);
 
   // Tab 3: Recipe builder state
+  const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
+  const [editingRecipeCreatedAt, setEditingRecipeCreatedAt] = useState<string | undefined>(
+    undefined
+  );
   const [recipeName, setRecipeName] = useState('');
   const [recipeSearch, setRecipeSearch] = useState('');
   const [ingredients, setIngredients] = useState<RecipeIngredient[]>([]);
@@ -122,6 +127,8 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   const liveRecipePreview = useMemo(
     () =>
       buildCustomRecipe({
+        id: editingRecipeId ?? undefined,
+        createdAt: editingRecipeCreatedAt,
         name: recipeName || 'Món ăn tự tạo',
         ingredients,
         totalCookedWeightG:
@@ -130,8 +137,33 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
             : null,
         servings: recipeServings,
       }),
-    [recipeName, ingredients, recipeCookedWeight, recipeServings]
+    [
+      editingRecipeId,
+      editingRecipeCreatedAt,
+      recipeName,
+      ingredients,
+      recipeCookedWeight,
+      recipeServings,
+    ]
   );
+
+  const resetRecipeForm = () => {
+    setEditingRecipeId(null);
+    setEditingRecipeCreatedAt(undefined);
+    setRecipeName('');
+    setIngredients([]);
+    setRecipeServings(1);
+    setRecipeCookedWeight('');
+  };
+
+  const handleStartEditRecipe = (rec: CustomRecipe) => {
+    setEditingRecipeId(rec.id);
+    setEditingRecipeCreatedAt(rec.createdAt);
+    setRecipeName(rec.name);
+    setIngredients(rec.ingredients.map((i) => ({ ...i })));
+    setRecipeServings(rec.servings);
+    setRecipeCookedWeight(rec.totalCookedWeightG ? String(rec.totalCookedWeightG) : '');
+  };
 
   if (!isOpen) return null;
 
@@ -812,7 +844,18 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteRecipe(rec.id)}
+                            onClick={() => handleStartEditRecipe(rec)}
+                            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                            title="Chỉnh sửa công thức"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingRecipeId === rec.id) resetRecipeForm();
+                              onDeleteRecipe(rec.id);
+                            }}
                             className="p-1.5 rounded-lg text-[#C76C58] hover:bg-[#C76C58]/10"
                             title="Xóa công thức"
                           >
@@ -825,9 +868,22 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                 </div>
               )}
 
-              {/* New Recipe Builder */}
+              {/* New / Edit Recipe Builder */}
               <div className="rounded-2xl border border-slate-200 p-4 space-y-3 bg-[#F3F6F5]/50">
-                <h4 className="text-sm font-semibold text-slate-900">Tạo công thức món ăn mới</h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-semibold text-slate-900">
+                    {editingRecipeId ? 'Chỉnh sửa công thức đã lưu' : 'Tạo công thức món ăn mới'}
+                  </h4>
+                  {editingRecipeId && (
+                    <button
+                      type="button"
+                      onClick={resetRecipeForm}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      Hủy sửa
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <input
                     type="text"
@@ -951,23 +1007,22 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                         type="button"
                         onClick={() => {
                           onSaveRecipe(liveRecipePreview);
-                          setRecipeName('');
-                          setIngredients([]);
-                          setRecipeCookedWeight('');
+                          resetRecipeForm();
                         }}
                         className="flex-1 py-2 rounded-xl border border-[#176B57] text-[#176B57] text-xs font-semibold hover:bg-[#176B57]/5"
                       >
-                        Lưu công thức
+                        {editingRecipeId ? 'Cập nhật công thức' : 'Lưu công thức'}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           onSaveRecipe(liveRecipePreview);
                           handleAddRecipeToMeal(liveRecipePreview);
+                          resetRecipeForm();
                         }}
                         className="flex-1 py-2 rounded-xl bg-[#176B57] text-white text-xs font-semibold hover:bg-[#135948]"
                       >
-                        Lưu & Thêm 1 phần
+                        {editingRecipeId ? 'Cập nhật & Thêm 1 phần' : 'Lưu & Thêm 1 phần'}
                       </button>
                     </div>
                   </div>

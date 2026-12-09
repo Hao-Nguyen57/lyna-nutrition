@@ -14,6 +14,7 @@ import {
 import { Food } from '../../types/food';
 import { NutritionGoalId } from '../../types/user';
 import { calculateNutrientsForWeight, sumNutrients } from './portionMath';
+import { matchesDietaryAndAllergyConstraints } from './dietaryFilter';
 
 export const MAIN_MEAL_TYPES: MealTypeId[] = ['breakfast', 'lunch', 'dinner'];
 export const SNACK_MEAL_TYPES: MealTypeId[] = [
@@ -59,7 +60,7 @@ const SNACK_FRIENDLY_FOOD_IDS = new Set([
   'whey-protein-powder',
 ]);
 
-const MEAT_CATEGORIES = new Set(['meat_poultry', 'fish_seafood']);
+// Dietary/allergy constraints are unified in ./dietaryFilter.ts
 
 export interface RedistributionOptions {
   foods: Food[];
@@ -260,25 +261,6 @@ function deriveMacrosForKcalBudget(
   return { p, c, f };
 }
 
-function matchesDietaryPreferences(food: Food, dietaryPreferences: string[]): boolean {
-  if (dietaryPreferences.length === 0) return true;
-  const prefs = new Set(dietaryPreferences.map((p) => p.toLowerCase()));
-  if (prefs.has('vegetarian') || prefs.has('chay')) {
-    if (MEAT_CATEGORIES.has(food.category)) return false;
-    if (
-      food.category === 'vietnamese_dishes' &&
-      !food.id.includes('rau-muong') &&
-      !food.id.includes('dau')
-    ) {
-      return false;
-    }
-  }
-  if (prefs.has('dairy_free') || prefs.has('khong_sua')) {
-    if (food.category === 'dairy') return false;
-  }
-  return true;
-}
-
 function recommendFoodsForMeal(params: {
   meal: Meal;
   neededKcal: number;
@@ -337,8 +319,14 @@ function recommendFoodsForMeal(params: {
   }> = [];
 
   for (const food of foods) {
-    if (excludedFoodIds.includes(food.id)) continue;
-    if (!matchesDietaryPreferences(food, dietaryPreferences)) continue;
+    if (
+      !matchesDietaryAndAllergyConstraints(food, {
+        excludedFoodIds,
+        dietaryPreferences,
+      })
+    ) {
+      continue;
+    }
     if (food.category === 'seasonings' || food.category === 'fats_oils') continue;
     if (food.nutrientsPer100g.energyKcal <= 10) continue;
 
@@ -418,7 +406,15 @@ function recommendFoodsForMeal(params: {
       : 'Điều chỉnh khẩu phần bữa chính cân đối';
     let reason = `Bổ sung ${nutrients.energyKcal} kcal phù hợp cho ${meal.label.toLowerCase()}${approxSuffix}`;
 
-    if (dailyLipidExceeded) {
+    const alreadyInMealItem = !isSnack
+      ? meal.items.find((it) => it.foodId === food.id)
+      : undefined;
+
+    if (alreadyInMealItem) {
+      score += 12;
+      actionHint = `Tăng thêm +${weightG}g món đang có trong ${meal.label.toLowerCase()}`;
+      reason = `Điều chỉnh tăng khẩu phần ${food.name} thêm ${weightG}g (+${nutrients.energyKcal} kcal, +${pGain}g P, +${cGain}g C) thay vì thêm món mới${approxSuffix}`;
+    } else if (dailyLipidExceeded) {
       actionHint = 'Ưu tiên ít chất béo (Lipid ngày đã vượt)';
       reason = `Cung cấp ${pGain}g đạm / ${cGain}g tinh bột với hàm lượng béo thấp (${fGain}g Lipid)${approxSuffix}`;
     } else if (dominantNeed === 'protein' && pGain >= 10) {

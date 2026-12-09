@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookmarkPlus,
   Check,
+  Eye,
   Info,
   Plus,
   Sliders,
@@ -52,6 +53,7 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
   onConfirmEaten,
 }) => {
   const [altIdxMap, setAltIdxMap] = useState<Record<string, number>>({});
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [feedbackKey, setFeedbackKey] = useState<string | null>(null);
   const [activeRecMeal, setActiveRecMeal] = useState<string>(
     redistribution.eligibleMealIds[0] ?? ''
@@ -490,10 +492,36 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         Đáp ứng ~{rec.coveragePercent}% nhu cầu còn lại của bữa
                       </p>
+
+                      {previewKey === key && (
+                        <div className="mt-2 rounded-lg bg-white border border-slate-200 p-2 text-[11px] text-slate-600">
+                          Dự kiến sau khi ăn còn lại:{' '}
+                          <strong>
+                            {Math.max(
+                              0,
+                              redistribution.remainingNutrients.energyKcal -
+                                active.nutrients.energyKcal
+                            )}{' '}
+                            kcal
+                          </strong>{' '}
+                          · P{' '}
+                          <strong>
+                            {Math.max(
+                              0,
+                              Math.round(
+                                (redistribution.remainingNutrients.proteinG -
+                                  (active.nutrients.proteinG ?? 0)) *
+                                  10
+                              ) / 10
+                            )}
+                            g
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-1.5 pt-2 border-t border-slate-200/70">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {rec.alternatives.length > 0 && (
                           <button
                             type="button"
@@ -508,6 +536,16 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                             Đổi món
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewKey(previewKey === key ? null : key)
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          <Eye className="w-3 h-3" />
+                          Xem trước
+                        </button>
                         <button
                           type="button"
                           disabled={isLocked}

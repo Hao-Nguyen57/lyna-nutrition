@@ -28,6 +28,7 @@ interface MealDiaryCardProps {
     foodId: string
   ) => void;
   onRemoveItem: (mealType: MealTypeId, itemId: string) => void;
+  onDuplicateItem?: (mealType: MealTypeId, itemId: string) => void;
   onCopyPrevDay: (mealType: MealTypeId) => void;
   onRequestSkip: (meal: Meal) => void;
   onRestoreMeal: (mealType: MealTypeId) => void;
@@ -43,6 +44,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
   onAddFood,
   onUpdateWeight,
   onRemoveItem,
+  onDuplicateItem,
   onCopyPrevDay,
   onRequestSkip,
   onRestoreMeal,
@@ -396,6 +398,16 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
+                        {onDuplicateItem && (
+                          <button
+                            type="button"
+                            onClick={() => onDuplicateItem(meal.mealType, item.id)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                            title="Sao chép món này"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onRemoveItem(meal.mealType, item.id)}

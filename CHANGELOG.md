@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v0.2.2 – Audit Remediation & Quality Hardening (2026-12-09)
+
+### Sửa lỗi & Hoàn thiện từ báo cáo Audit v0.1/v0.2
+- **Bộ lọc dị ứng & chế độ ăn thống nhất (`dietaryFilter.ts`) + UI Hồ sơ (`ProfilePage`)**: Bổ sung mục *Chế độ ăn & Dị ứng thực phẩm* (5 chế độ: Ăn chay, Không sữa/Lactose, Dị ứng cá & hải sản, Dị ứng trứng, Dị ứng đậu phộng & các loại hạt + tìm và loại trừ thực phẩm cụ thể), đồng bộ dùng chung giữa cả *Smart Food Recommendation* và *Smart Meal Redistribution*.
+- **Chỉnh sửa Custom Recipe (`FoodSearchDialog`)**: Cho phép bấm *Chỉnh sửa công thức* trên danh sách công thức đã lưu, nạp lại tên/nguyên liệu/khẩu phần và cập nhật trực tiếp.
+- **Sao chép từng món ăn (`MealDiaryCard` & `diaryEngine.ts`)**: Bổ sung nút *Sao chép món này* ngay trên từng dòng món đã ghi nhận trong bữa.
+- **Biểu đồ phân bổ bữa ăn lịch sử (`HistoryPage` & `historyEngine.ts`)**: Bổ sung biểu đồ cột *Năng lượng phân bổ trung bình theo từng bữa ăn (kcal)* và trạng thái rỗng rõ ràng cho Donut khi các món đã ghi thiếu dữ liệu Macro.
+- **Xem trước & gợi ý tăng khẩu phần bữa chính (`MealRedistributionSummary` & `redistributionEngine.ts`)**: Bổ sung nút *Xem trước* dự kiến năng lượng/Protein còn lại ngay trên từng thẻ gợi ý bữa ăn, đồng thời ưu tiên hiển thị gợi ý điều chỉnh tăng khẩu phần (`Tăng thêm +Xg món đang có`) khi bữa chính đang ghi nhận đã có món đó.
+- **Siết an toàn BMI cao (`safetyRules.ts`)**: Chặn thặng dư năng lượng cho cả mục tiêu `gain_muscle` (ngoài `gain_weight`) khi BMI >= 27.5 (ngưỡng nguy cơ cao châu Á) và tự động đưa về mức duy trì an toàn.
+- **Tối ưu giao diện & bundle (`FoodPortionTable`, `FoodDiaryPage`, `vite.config.ts`, `package.json`, `index.html`)**: Loại bỏ thanh cuộn ngang nội bộ ở `1440px`, cải thiện khoảng đệm & nút FAB ở `360px`, đồng bộ metadata v0.2.0, và tách `manualChunks` giúp mọi JS chunk nhỏ hơn 500 kB (0 cảnh báo Vite build).
+- **Mở rộng Unit Test (`auditFixes.test.ts`)**: Bổ sung 10 bài test cho lọc dị ứng/chế độ ăn, JSON Export/Import & migration v2.0→v2.1, UTF-8 BOM CSV, sao chép từng món, `mealDistributionAvg`, chặn `gain_muscle` BMI cao và gợi ý tăng khẩu phần bữa chính (tổng **55/55 test PASS**).
+
 ## v0.2.1 – Smart Meal Redistribution (2026-12-08)
 
 ### Tính năng bổ sung

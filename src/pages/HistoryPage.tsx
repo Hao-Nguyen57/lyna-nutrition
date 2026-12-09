@@ -75,6 +75,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     ];
   }, [report.allLoggedDaysAvg]);
 
+  const hasMacroDonutData = avgMacroDonut.some((d) => d.value > 0);
+
   const downloadFile = (content: string, filename: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -333,31 +335,63 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           </div>
 
           {/* Average Macro Donut */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 lg:col-span-2">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
             <h3 className="text-sm font-semibold text-slate-900 mb-2">
               Tỷ lệ phân bổ Macro trung bình (từ các ngày có ghi nhận)
             </h3>
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={avgMacroDonut}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={52}
-                    outerRadius={78}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {avgMacroDonut.map((e) => (
-                      <Cell key={e.name} fill={e.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(v: number) => `${v} kcal`} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
+            {!hasMacroDonutData ? (
+              <div className="h-56 flex items-center justify-center text-xs text-slate-500 bg-[#F3F6F5] rounded-xl">
+                Chưa đủ dữ liệu Macro để vẽ tỷ lệ trung bình (các món đã nhập thiếu thông tin Macro).
+              </div>
+            ) : (
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={avgMacroDonut}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={78}
+                      paddingAngle={3}
+                      dataKey="value"
+                    >
+                      {avgMacroDonut.map((e) => (
+                        <Cell key={e.name} fill={e.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(v: number) => `${v} kcal`} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          {/* Average Energy by Meal Chart */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+            <h3 className="text-sm font-semibold text-slate-900 mb-2">
+              Năng lượng phân bổ trung bình theo từng bữa ăn (kcal)
+            </h3>
+            {report.mealDistributionAvg.length === 0 ? (
+              <div className="h-56 flex items-center justify-center text-xs text-slate-500 bg-[#F3F6F5] rounded-xl">
+                Chưa có dữ liệu phân bổ theo bữa ăn.
+              </div>
+            ) : (
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={report.mealDistributionAvg}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip
+                      formatter={(val: number) => [`${val} kcal/ngày`, 'Trung bình']}
+                    />
+                    <Bar dataKey="avgKcal" name="TB năng lượng (kcal)" fill="#176B57" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
         </div>
       )}

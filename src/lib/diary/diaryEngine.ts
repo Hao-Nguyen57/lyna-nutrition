@@ -495,6 +495,42 @@ export function removeMealItemFromDiary(
   };
 }
 
+/**
+ * Nhân bản một món ăn cụ thể trong cùng bữa (thao tác sao chép chủ động của người dùng).
+ */
+export function duplicateMealItemInDiary(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  itemId: string
+): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    const source = meal.items.find((it) => it.id === itemId);
+    if (!source) return meal;
+    const cloned: MealItem = {
+      ...source,
+      id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      entryMethod: 'copied',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const nextItems = [...meal.items, cloned];
+    return {
+      ...meal,
+      status: meal.status === 'PENDING' ? ('IN_PROGRESS' as MealStatus) : meal.status,
+      items: nextItems,
+      actualItems: nextItems,
+    };
+  });
+
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
 export function skipMealInDiary(
   diary: DailyDiary,
   mealType: MealTypeId,

@@ -1,8 +1,8 @@
 {
   "name": "lyna-nutrition-lite",
   "private": true,
-  "version": "0.1.0",
-  "description": "LYNA NUTRITION LITE v0.1 - Hệ thống đánh giá thể trạng, tính nhu cầu dinh dưỡng cá nhân và đề xuất khẩu phần ăn hằng ngày",
+  "version": "0.2.0",
+  "description": "LYNA NUTRITION v0.2 - Hệ thống đánh giá thể trạng, nhật ký ăn uống, theo dõi Macro và phân bổ bữa ăn thông minh",
   "type": "module",
   "scripts": {
     "dev": "vite",

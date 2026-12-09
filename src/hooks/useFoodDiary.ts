@@ -14,6 +14,7 @@ import {
   copyMealFromSourceDiary,
   createDailyDiary,
   createMealItemFromFood,
+  duplicateMealItemInDiary,
   removeMealItemFromDiary,
   removePlannedItemFromMeal,
   restoreMealInDiary,
@@ -269,6 +270,7 @@ export function useFoodDiary(
       goal: todayDiary.nutritionTargetSnapshot.goalType,
       favoriteFoodIds: preferences.favoriteFoodIds,
       excludedFoodIds: preferences.excludedFoodIds,
+      dietaryPreferences: preferences.dietaryPreferences,
       hasIncompleteMacros: todaySummary.hasIncompleteMacros,
       incompleteMacroKcal: todaySummary.incompleteMacroKcal,
     });
@@ -295,6 +297,7 @@ export function useFoodDiary(
       goal: activeDiary.nutritionTargetSnapshot.goalType,
       favoriteFoodIds: preferences.favoriteFoodIds,
       excludedFoodIds: preferences.excludedFoodIds,
+      dietaryPreferences: preferences.dietaryPreferences,
       hasIncompleteMacros: activeSummary.hasIncompleteMacros,
       incompleteMacroKcal: activeSummary.incompleteMacroKcal,
     });
@@ -399,6 +402,16 @@ export function useFoodDiary(
       );
     },
     [selectedDate, mutateSelectedDiary]
+  );
+
+  const duplicateItem = useCallback(
+    (mealType: MealTypeId, itemId: string) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      mutateSelectedDiary(selectedDate, (base) =>
+        duplicateMealItemInDiary(base, mealType, itemId)
+      );
+    },
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
   );
 
   const skipMeal = useCallback(
@@ -558,6 +571,30 @@ export function useFoodDiary(
     });
   }, []);
 
+  const toggleDietaryPreference = useCallback((prefId: string) => {
+    setPreferences((prev) => {
+      const exists = prev.dietaryPreferences.includes(prefId);
+      return {
+        ...prev,
+        dietaryPreferences: exists
+          ? prev.dietaryPreferences.filter((p) => p !== prefId)
+          : [...prev.dietaryPreferences, prefId],
+      };
+    });
+  }, []);
+
+  const toggleExcludedFood = useCallback((foodId: string) => {
+    setPreferences((prev) => {
+      const exists = prev.excludedFoodIds.includes(foodId);
+      return {
+        ...prev,
+        excludedFoodIds: exists
+          ? prev.excludedFoodIds.filter((id) => id !== foodId)
+          : [foodId, ...prev.excludedFoodIds],
+      };
+    });
+  }, []);
+
   const addCustomFood = useCallback((food: Food) => {
     setCustomFoods((prev) => [food, ...prev]);
   }, []);
@@ -627,6 +664,7 @@ export function useFoodDiary(
     addFoodToMeal,
     updateItemWeight,
     removeItem,
+    duplicateItem,
     skipMeal,
     restoreMeal,
     completeMeal,
@@ -639,6 +677,8 @@ export function useFoodDiary(
     toggleDayComplete,
     copyMealFromPreviousDay,
     toggleFavoriteFood,
+    toggleDietaryPreference,
+    toggleExcludedFood,
     addCustomFood,
     saveRecipe,
     deleteRecipe,

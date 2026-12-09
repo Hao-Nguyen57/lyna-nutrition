@@ -32,7 +32,7 @@ export function calculateEnergyGoal(
 
   let targetKcal = Math.round(tdeeKcal * (1 + adjustmentRatio));
 
-  // Safe floor for weight loss goals: never below sex-specific minimum or 90% of REE
+  // Safe floor for weight loss goals: never below sex-specific minimum or 95% of REE
   if (effectiveGoal === 'lose_weight' || effectiveGoal === 'lose_fat') {
     const minSafeFloor = Math.max(
       biologicalSex === 'male'

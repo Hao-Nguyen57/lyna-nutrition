@@ -1,6 +1,14 @@
-import { DailyDiary } from '../../types/diary';
+import { DailyDiary, MealTypeId } from '../../types/diary';
 import { getDateRangeList } from './dateUtils';
-import { summarizeDailyDiary } from './diaryEngine';
+import { MEAL_TYPE_LABELS, summarizeDailyDiary } from './diaryEngine';
+import { sumNutrients } from './portionMath';
+
+export interface HistoryMealAvgPoint {
+  mealType: MealTypeId;
+  label: string;
+  avgKcal: number;
+  sharePct: number;
+}
 
 export interface HistoryDayPoint {
   date: string;
@@ -38,6 +46,7 @@ export interface HistorySummaryReport {
     carbG: number | null;
     fatG: number | null;
   };
+  mealDistributionAvg: HistoryMealAvgPoint[];
 }
 
 export function buildHistoryReport(
@@ -56,6 +65,15 @@ export function buildHistoryReport(
 
   const completePoints: HistoryDayPoint[] = [];
   const allLoggedPoints: HistoryDayPoint[] = [];
+  const mealKcalTotals: Record<string, number> = {};
+  const mealOrder: MealTypeId[] = [
+    'breakfast',
+    'morning_snack',
+    'lunch',
+    'afternoon_snack',
+    'dinner',
+    'evening_snack',
+  ];
 
   const days: HistoryDayPoint[] = dates.map((date) => {
     const [, m, d] = date.split('-');
@@ -98,6 +116,12 @@ export function buildHistoryReport(
     }
 
     loggedDaysCount++;
+    for (const meal of diary.meals) {
+      const mealKcal = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot)).totals.energyKcal;
+      if (mealKcal > 0) {
+        mealKcalTotals[meal.mealType] = (mealKcalTotals[meal.mealType] ?? 0) + mealKcal;
+      }
+    }
     if (diary.isComplete) {
       completeDaysCount++;
     } else {
@@ -145,6 +169,19 @@ export function buildHistoryReport(
     };
   };
 
+  const totalMealKcalAllDays = Object.values(mealKcalTotals).reduce((a, b) => a + b, 0);
+  const mealDistributionAvg: HistoryMealAvgPoint[] = mealOrder
+    .filter((mt) => (mealKcalTotals[mt] ?? 0) > 0)
+    .map((mt) => ({
+      mealType: mt,
+      label: MEAL_TYPE_LABELS[mt],
+      avgKcal: loggedDaysCount > 0 ? Math.round((mealKcalTotals[mt] ?? 0) / loggedDaysCount) : 0,
+      sharePct:
+        totalMealKcalAllDays > 0
+          ? Math.round(((mealKcalTotals[mt] ?? 0) / totalMealKcalAllDays) * 1000) / 10
+          : 0,
+    }));
+
   return {
     days,
     totalDaysInRange: dates.length,
@@ -156,5 +193,6 @@ export function buildHistoryReport(
     aboveTargetDaysCount,
     completeDaysAvg: calcAvg(completePoints),
     allLoggedDaysAvg: calcAvg(allLoggedPoints),
+    mealDistributionAvg,
   };
 }

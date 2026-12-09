@@ -100,6 +100,7 @@ export function App() {
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
           onUpdateItemWeight={diaryState.updateItemWeight}
           onRemoveItem={diaryState.removeItem}
+          onDuplicateItem={diaryState.duplicateItem}
           onCopyMealPrevDay={diaryState.copyMealFromPreviousDay}
           onSkipMeal={diaryState.skipMeal}
           onRestoreMeal={diaryState.restoreMeal}
@@ -132,8 +133,12 @@ export function App() {
         <ProfilePage
           profile={profile}
           plan={plan}
+          allFoods={diaryState.allFoods}
+          preferences={diaryState.preferences}
           onUpdate={updateProfile}
           onReset={resetProfile}
+          onToggleDietaryPreference={diaryState.toggleDietaryPreference}
+          onToggleExcludedFood={diaryState.toggleExcludedFood}
         />
       )}
 

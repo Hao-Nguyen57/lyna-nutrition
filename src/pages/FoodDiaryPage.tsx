@@ -59,6 +59,7 @@ interface FoodDiaryPageProps {
     foodId: string
   ) => void;
   onRemoveItem: (mealType: MealTypeId, itemId: string) => void;
+  onDuplicateItem?: (mealType: MealTypeId, itemId: string) => void;
   onCopyMealPrevDay: (mealType: MealTypeId) => boolean;
   onSkipMeal: (
     mealType: MealTypeId,
@@ -110,6 +111,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onAddFood,
   onUpdateItemWeight,
   onRemoveItem,
+  onDuplicateItem,
   onCopyMealPrevDay,
   onSkipMeal,
   onRestoreMeal,
@@ -159,7 +161,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   const isDayLocked = isSelectedDateFuture || activeDiary.isComplete;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-14 lg:pb-0">
       {storageWarning && (
         <div className="rounded-2xl border border-[#C76C58]/40 bg-[#C76C58]/10 p-4 flex items-center gap-2.5 text-xs text-[#9a4635]">
           <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -272,6 +274,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                 onAddFood={handleOpenAdd}
                 onUpdateWeight={onUpdateItemWeight}
                 onRemoveItem={onRemoveItem}
+                onDuplicateItem={onDuplicateItem}
                 onCopyPrevDay={onCopyMealPrevDay}
                 onRequestSkip={(m) => setSkippingMeal(m)}
                 onRestoreMeal={onRestoreMeal}
@@ -314,7 +317,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               )?.mealType ?? 'breakfast';
             handleOpenAdd(nextEligible);
           }}
-          className="lg:hidden fixed right-4 bottom-20 z-20 inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-[#176B57] text-white text-xs font-semibold shadow-md"
+          className="lg:hidden fixed right-3 bottom-16 z-20 inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#176B57] text-white text-xs font-semibold shadow-sm"
         >
           <Plus className="w-4 h-4" />
           Thêm món

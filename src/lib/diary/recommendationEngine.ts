@@ -3,6 +3,7 @@ import { FoodRecommendation } from '../../types/diary';
 import { Food } from '../../types/food';
 import { NutritionGoalId } from '../../types/user';
 import { calculateNutrientsForWeight } from './portionMath';
+import { matchesDietaryAndAllergyConstraints } from './dietaryFilter';
 import { RECOMMENDATION_CONFIG } from './recommendationConfig';
 
 export interface RecommendationInput {
@@ -19,6 +20,7 @@ export interface RecommendationInput {
   goal: NutritionGoalId;
   favoriteFoodIds?: string[];
   excludedFoodIds?: string[];
+  dietaryPreferences?: string[];
   hasIncompleteMacros?: boolean;
   incompleteMacroKcal?: number;
 }
@@ -66,6 +68,7 @@ export function generateFoodRecommendations(
     goal,
     favoriteFoodIds = [],
     excludedFoodIds = [],
+    dietaryPreferences = [],
     hasIncompleteMacros = false,
     incompleteMacroKcal = 0,
   } = input;
@@ -121,7 +124,14 @@ export function generateFoodRecommendations(
   }> = [];
 
   for (const food of foods) {
-    if (excludedFoodIds.includes(food.id)) continue;
+    if (
+      !matchesDietaryAndAllergyConstraints(food, {
+        excludedFoodIds,
+        dietaryPreferences,
+      })
+    ) {
+      continue;
+    }
     if (food.category === 'seasonings' || food.category === 'fats_oils') continue;
     if (food.nutrientsPer100g.energyKcal <= 5) continue;
     // Ưu tiên thực phẩm chín hoặc ăn liền để người dùng thêm trực tiếp vào bữa ăn
