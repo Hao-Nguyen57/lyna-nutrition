@@ -282,13 +282,20 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                     Tất cả các bữa phụ trong ngày đều đang ở trạng thái <strong>đã bỏ</strong> hoặc{' '}
                     <strong>đã hoàn thành</strong>. Hãy mở lại một bữa phụ bên dưới nếu bạn muốn bổ sung món nhẹ.
                   </p>
+                ) : lowCalorieSnackPrompt.snackAvailability === 'open_snack' &&
+                  lowCalorieSnackPrompt.snackBudgetKcal <= 0 ? (
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    <strong>{lowCalorieSnackPrompt.recommendedSnackMealLabel}</strong> đã đạt mục tiêu kcal đang áp dụng (
+                    {lowCalorieSnackPrompt.snackMealConsumedKcal ?? 0} /{' '}
+                    {lowCalorieSnackPrompt.snackMealTargetKcal ?? 0} kcal, còn 0 kcal), không gợi ý thêm món vào bữa này.
+                  </p>
                 ) : (
                   <p className="text-xs text-slate-600 mt-0.5">
                     Bạn có thể bổ sung một{' '}
                     <strong>{lowCalorieSnackPrompt.recommendedSnackMealLabel}</strong>{' '}
                     {lowCalorieSnackPrompt.snackAvailability === 'creatable_snack'
                       ? '(sẽ tự tạo bữa phụ mới khi thêm món) '
-                      : ''}
+                      : `(ngân sách còn ${lowCalorieSnackPrompt.snackBudgetKcal} kcal theo phân bổ bữa) `}
                     nhẹ phù hợp với phần năng lượng còn lại, hoặc tự chọn món ăn theo ý muốn.
                   </p>
                 )}
@@ -309,7 +316,8 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                 ))}
               </div>
             ) : (
-              lowCalorieSnackPrompt.recommendedSnackMealType && (
+              lowCalorieSnackPrompt.recommendedSnackMealType &&
+              lowCalorieSnackPrompt.snackBudgetKcal > 0 && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
@@ -338,6 +346,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
           {showSnackSuggestions &&
             lowCalorieSnackPrompt.snackAvailability !== 'all_snacks_closed' &&
             lowCalorieSnackPrompt.recommendedSnackMealType &&
+            lowCalorieSnackPrompt.snackBudgetKcal > 0 &&
             lowCalorieSnackPrompt.snackOutput && (
             <div className="pt-3 border-t border-slate-100 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -346,7 +355,12 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                   <strong className="text-[#176B57]">
                     {lowCalorieSnackPrompt.recommendedSnackMealLabel}
                   </strong>{' '}
-                  (ngân sách ~{lowCalorieSnackPrompt.deficitKcal} kcal):
+                  (ngân sách <strong>{lowCalorieSnackPrompt.snackBudgetKcal} kcal</strong>
+                  {lowCalorieSnackPrompt.snackAvailability === 'open_snack' &&
+                  lowCalorieSnackPrompt.snackBudgetKcal !== lowCalorieSnackPrompt.deficitKcal
+                    ? ` · cả ngày còn ${lowCalorieSnackPrompt.deficitKcal} kcal`
+                    : ''}
+                  ):
                 </span>
                 {lowCalorieSnackPrompt.snackOutput.totalBatches > 1 && (
                   <button

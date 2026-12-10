@@ -13,8 +13,14 @@ import {
   summarizeDailyDiary,
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
-import { evaluateLowCalorieSnackPrompt } from '../lib/diary/recommendationEngine';
-import { computeMealRedistribution } from '../lib/diary/redistributionEngine';
+import {
+  evaluateLowCalorieSnackPrompt,
+  generateRecommendationsForMeal,
+} from '../lib/diary/recommendationEngine';
+import {
+  applyRedistributionToDiary,
+  computeMealRedistribution,
+} from '../lib/diary/redistributionEngine';
 import {
   addHydrationEntryToLog,
   createEmptyHydrationLog,
@@ -397,5 +403,180 @@ describe('QA Regression Suite — 6 Sync & Consistency Fixes (v0.3)', () => {
     const shouldShowUnallocatedBlock =
       u.energyKcal >= 1 || u.proteinG >= 0.5 || u.carbohydrateG >= 0.5 || u.fatG >= 0.5;
     expect(shouldShowUnallocatedBlock).toBe(true);
+  });
+
+  it('Bug 7: Synchronizes quick snack recommendation budget with open meal target (626 kcal/day vs 114 kcal/afternoon_snack), updates on logging & redistribution changes', () => {
+    const sixMealProfile: UserProfile = {
+      ...DEFAULT_USER_PROFILE,
+      mealsPerDay: 6,
+      mealEnergyPercentages: [25, 10, 30, 10, 20, 5],
+    };
+    const plan = computeNutritionPlan(sixMealProfile);
+    expect(plan.energy.targetKcal).toBe(2446);
+
+    let diary = createDailyDiary('2026-12-10', sixMealProfile, plan);
+    // Skip all 3 snack meals and log 1,400 g white rice (1,820 kcal) into lunch
+    diary = skipMealInDiary(diary, 'morning_snack');
+    diary = skipMealInDiary(diary, 'afternoon_snack');
+    diary = skipMealInDiary(diary, 'evening_snack');
+
+    const comTrang = FOOD_DATABASE_V2.find((f) => f.id === 'com-trang')!;
+    diary = addMealItemToDiary(
+      diary,
+      'lunch',
+      createMealItemFromFood({
+        food: comTrang,
+        weightG: 1400,
+        quantity: 1400,
+        portionId: null,
+        entryMethod: 'search',
+      })
+    );
+
+    // Reopen afternoon_snack and apply Smart Redistribution (exact Chrome repro!)
+    diary = restoreMealInDiary(diary, 'afternoon_snack');
+    diary = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'SMART_BALANCE',
+    });
+
+    const summary = summarizeDailyDiary(diary);
+    const afternoonSnack = diary.meals.find((m) => m.mealType === 'afternoon_snack')!;
+    const snackAdjustedKcal =
+      (afternoonSnack.adjustedTarget ?? afternoonSnack.originalTarget).targetEnergyKcal;
+
+    expect(summary.remainingKcal).toBe(626);
+    expect(snackAdjustedKcal).toBe(114);
+
+    // Both quick snack prompt AND meal filter MUST share the exact 114 kcal budget!
+    const quickPrompt = evaluateLowCalorieSnackPrompt({
+      diary,
+      summary,
+      allFoods: FOOD_DATABASE_V2,
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    const mealFilterOut = generateRecommendationsForMeal({
+      diary,
+      summary,
+      selectedMeal: afternoonSnack,
+      allFoods: FOOD_DATABASE_V2,
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+
+    expect(quickPrompt.shouldSuggest).toBe(true);
+    expect(quickPrompt.deficitKcal).toBe(626);
+    expect(quickPrompt.snackBudgetKcal).toBe(114);
+    expect(mealFilterOut.mealRemaining?.kcal).toBe(114);
+    expect(quickPrompt.snackOutput?.recommendations.length).toBeGreaterThan(0);
+
+    // Every single recommended item MUST be <= 114 kcal!
+    for (const rec of quickPrompt.snackOutput!.recommendations) {
+      expect(rec.nutrients.energyKcal).toBeLessThanOrEqual(114);
+    }
+    for (const rec of mealFilterOut.recommendations) {
+      expect(rec.nutrients.energyKcal).toBeLessThanOrEqual(114);
+    }
+
+    // 2. Log a food filling the snack meal to >= its 114 kcal target -> budget drops to 0, no recommendations!
+    const chuoi = FOOD_DATABASE_V2.find((f) => f.id === 'chuoi-tieu')!; // 89 kcal/100g -> 140g = 125 kcal
+    const diaryWithFullSnack = applyRedistributionToDiary(
+      addMealItemToDiary(
+        diary,
+        'afternoon_snack',
+        createMealItemFromFood({
+          food: chuoi,
+          weightG: 140,
+          quantity: 140,
+          portionId: null,
+          entryMethod: 'search',
+        })
+      ),
+      { foods: FOOD_DATABASE_V2, mode: 'SMART_BALANCE' }
+    );
+    const sumFullSnack = summarizeDailyDiary(diaryWithFullSnack);
+    const fullSnackMeal = diaryWithFullSnack.meals.find((m) => m.mealType === 'afternoon_snack')!;
+    const fullSnackTarget =
+      (fullSnackMeal.adjustedTarget ?? fullSnackMeal.originalTarget).targetEnergyKcal;
+    const expectedRemAfterSnack = Math.max(0, fullSnackTarget - 125);
+
+    const promptAfterSnack = evaluateLowCalorieSnackPrompt({
+      diary: diaryWithFullSnack,
+      summary: sumFullSnack,
+      allFoods: FOOD_DATABASE_V2,
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    expect(promptAfterSnack.snackBudgetKcal).toBe(
+      Math.min(expectedRemAfterSnack, sumFullSnack.remainingKcal)
+    );
+    if (promptAfterSnack.snackBudgetKcal === 0) {
+      expect(promptAfterSnack.snackOutput?.recommendations.length ?? 0).toBe(0);
+    }
+
+    // 3. Change redistribution percentages (CUSTOM_DISTRIBUTION) -> all 3 views stay synchronized!
+    const customDiary = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: {
+        breakfast: 30,
+        lunch: 0,
+        afternoon_snack: 35,
+        dinner: 35,
+      },
+    });
+    const customSummary = summarizeDailyDiary(customDiary);
+    const customSnack = customDiary.meals.find((m) => m.mealType === 'afternoon_snack')!;
+    const customTargetKcal =
+      (customSnack.adjustedTarget ?? customSnack.originalTarget).targetEnergyKcal;
+    expect(customTargetKcal).toBeGreaterThan(114);
+
+    const customQuickPrompt = evaluateLowCalorieSnackPrompt({
+      diary: customDiary,
+      summary: customSummary,
+      allFoods: FOOD_DATABASE_V2,
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    const customMealFilter = generateRecommendationsForMeal({
+      diary: customDiary,
+      summary: customSummary,
+      selectedMeal: customSnack,
+      allFoods: FOOD_DATABASE_V2,
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+
+    expect(customQuickPrompt.snackBudgetKcal).toBe(customTargetKcal);
+    expect(customMealFilter.mealRemaining?.kcal).toBe(customTargetKcal);
+    for (const rec of customQuickPrompt.snackOutput!.recommendations) {
+      expect(rec.nutrients.energyKcal).toBeLessThanOrEqual(customTargetKcal);
+    }
+
+    // 4. Setting afternoon_snack to 0% (0 kcal target) MUST return 0 budget and 0 recommendations (never fall back to daily 626 kcal!)
+    const zeroSnackDiary = applyRedistributionToDiary(diary, {
+      foods: FOOD_DATABASE_V2,
+      mode: 'CUSTOM_DISTRIBUTION',
+      customPercentages: {
+        breakfast: 50,
+        lunch: 0,
+        afternoon_snack: 0,
+        dinner: 50,
+      },
+    });
+    const zeroSnackSum = summarizeDailyDiary(zeroSnackDiary);
+    const zeroSnackMeal = zeroSnackDiary.meals.find((m) => m.mealType === 'afternoon_snack')!;
+    const zeroPrompt = evaluateLowCalorieSnackPrompt({
+      diary: zeroSnackDiary,
+      summary: zeroSnackSum,
+      allFoods: FOOD_DATABASE_V2,
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    const zeroMealFilter = generateRecommendationsForMeal({
+      diary: zeroSnackDiary,
+      summary: zeroSnackSum,
+      selectedMeal: zeroSnackMeal,
+      allFoods: FOOD_DATABASE_V2,
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    expect(zeroPrompt.snackBudgetKcal).toBe(0);
+    expect(zeroPrompt.snackOutput?.recommendations.length).toBe(0);
+    expect(zeroMealFilter.recommendations.length).toBe(0);
   });
 });

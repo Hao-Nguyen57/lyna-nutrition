@@ -44,6 +44,8 @@ export interface RecommendationInput {
   /** Global batch rotation index for single "Đổi món" button */
   batchIndex?: number;
   batchSize?: number;
+  /** Enforce strict per-meal energy cap (every recommended portion <= remaining meal kcal) */
+  strictMealBudgetCap?: boolean;
 }
 
 export interface RecommendationOutput {
@@ -361,6 +363,7 @@ export function generateFoodRecommendations(
     mealConsumedFatG,
     batchIndex = 0,
     batchSize = 4,
+    strictMealBudgetCap = false,
   } = input;
 
   const remKcal = targetKcal - consumedKcal;
@@ -378,7 +381,7 @@ export function generateFoodRecommendations(
   const hasMealFilter =
     selectedMealType !== undefined &&
     typeof mealTargetKcal === 'number' &&
-    mealTargetKcal > 0;
+    mealTargetKcal >= 0;
 
   const mConsumedKcal = mealConsumedKcal ?? 0;
   const mRemKcal = hasMealFilter ? Math.max(0, mealTargetKcal - mConsumedKcal) : remKcal;
@@ -426,8 +429,11 @@ export function generateFoodRecommendations(
     };
   }
 
-  // Nếu đang lọc theo một bữa cụ thể nhưng bữa đó đã gần đạt / đạt mục tiêu
-  if (hasMealFilter && mRemKcal < RECOMMENDATION_CONFIG.tightCalorieThresholdKcal) {
+  // Nếu đang lọc theo một bữa cụ thể nhưng bữa đó đã đạt hoặc gần đạt mục tiêu
+  const mealTightThreshold = isSnackMealType(selectedMealType)
+    ? 35
+    : RECOMMENDATION_CONFIG.tightCalorieThresholdKcal;
+  if (hasMealFilter && (mRemKcal <= 0 || mRemKcal < mealTightThreshold)) {
     return {
       recommendations: [],
       remaining,
@@ -437,7 +443,10 @@ export function generateFoodRecommendations(
       totalBatches: 1,
       hasIncompleteMacros,
       incompleteMacroKcal,
-      limitNotice: `${selectedMealLabel ?? 'Bữa ăn này'} đã đạt hoặc gần đạt mức calo đề xuất (${Math.round(mConsumedKcal)} / ${Math.round(mealTargetKcal)} kcal). Hãy chọn bữa ăn khác còn thiếu năng lượng hơn ở bộ lọc phía trên.`,
+      limitNotice:
+        mRemKcal <= 0
+          ? `${selectedMealLabel ?? 'Bữa ăn này'} đã đạt mục tiêu kcal đang áp dụng (${Math.round(mConsumedKcal)} / ${Math.round(mealTargetKcal)} kcal), không gợi ý thêm món vào bữa này.`
+          : `${selectedMealLabel ?? 'Bữa ăn này'} đã đạt hoặc gần đạt mức calo đề xuất (${Math.round(mConsumedKcal)} / ${Math.round(mealTargetKcal)} kcal). Hãy chọn bữa ăn khác còn thiếu năng lượng hơn ở bộ lọc phía trên.`,
     };
   }
 
@@ -461,7 +470,7 @@ export function generateFoodRecommendations(
   const effectiveRemP = hasMealFilter ? Math.min(Math.max(0, remP), mRemP) : remP;
   const effectiveRemC = hasMealFilter ? Math.min(Math.max(0, remC), mRemC) : remC;
   const effectiveRemF = hasMealFilter ? Math.min(Math.max(0, remF), mRemF) : remF;
-  const budgetKcalCeiling = perMealKcalBudget + 40;
+  const budgetKcalCeiling = strictMealBudgetCap ? perMealKcalBudget : perMealKcalBudget + 40;
 
   const candidates: ScoredCandidate[] = [];
 
@@ -522,11 +531,21 @@ export function generateFoodRecommendations(
 
     const maxG = getMaxRealisticGrams(food, selectedMealType);
     const minG = getMinRealisticGrams(food);
-    const weightG = Math.min(maxG, Math.max(minG, roundToTen(desiredGrams)));
+    let weightG = Math.min(maxG, Math.max(minG, roundToTen(desiredGrams)));
 
-    const nutrients = calculateNutrientsForWeight(food.nutrientsPer100g, weightG);
+    let nutrients = calculateNutrientsForWeight(food.nutrientsPer100g, weightG);
+    // Khi áp dụng giới hạn chặt theo ngân sách bữa, hạ khẩu phần về bước phù hợp để không vượt ngân sách bữa
+    if (strictMealBudgetCap && hasMealFilter && nutrients.energyKcal > perMealKcalBudget) {
+      const step = food.category === 'legumes_nuts' && kcal100 > 400 ? 5 : 10;
+      const flooredG = Math.floor(((perMealKcalBudget / kcal100) * 100) / step) * step;
+      if (flooredG >= minG) {
+        weightG = Math.min(maxG, flooredG);
+        nutrients = calculateNutrientsForWeight(food.nutrientsPer100g, weightG);
+      }
+    }
+
     // Không đề xuất món vượt quá ngân sách calo của bữa hoặc của cả ngày
-    if (nutrients.energyKcal > remKcal + 40) continue;
+    if (nutrients.energyKcal > (strictMealBudgetCap ? remKcal : remKcal + 40)) continue;
     if (hasMealFilter && nutrients.energyKcal > budgetKcalCeiling) continue;
 
     const pGain = nutrients.proteinG ?? 0;
@@ -749,6 +768,7 @@ export function generateRecommendationsForMeal(params: {
     incompleteMacroKcal: summary.incompleteMacroKcal,
     batchIndex,
     batchSize,
+    strictMealBudgetCap: Boolean(selectedMeal),
     ...mealProps,
   });
 }
@@ -762,6 +782,10 @@ export interface LowCalorieSnackPromptResult {
   shouldSuggest: boolean;
   deficitKcal: number;
   deficitPct: number;
+  /** Effective kcal budget for the target snack meal: min(mealRemainingKcal, dailyDeficitKcal) for open snacks, or deficitKcal for creatable snacks */
+  snackBudgetKcal: number;
+  snackMealTargetKcal: number | null;
+  snackMealConsumedKcal: number | null;
   snackAvailability: SnackMealAvailability;
   recommendedSnackMealType: MealTypeId | null;
   recommendedSnackMealLabel: string | null;
@@ -789,6 +813,9 @@ const SNACK_LABELS: Record<'morning_snack' | 'afternoon_snack' | 'evening_snack'
 /**
  * Evaluates whether the day's total logged calories are 20%–30% below target
  * and builds tailored snack recommendations ONLY for an open or creatable snack meal.
+ * For an existing open snack meal, strictly synchronizes budget with:
+ *   mealRemainingKcal = max(0, activeMealTargetKcal - mealConsumedKcal)
+ *   snackBudgetKcal   = min(mealRemainingKcal, dailyRemainingKcal)
  * Never targets a SKIPPED or COMPLETED snack meal.
  */
 export function evaluateLowCalorieSnackPrompt(params: {
@@ -804,13 +831,20 @@ export function evaluateLowCalorieSnackPrompt(params: {
   const deficitKcal = Math.max(0, Math.round(targetKcal - consumedKcal));
   const deficitPct = targetKcal > 0 ? Math.round((deficitKcal / targetKcal) * 100) : 0;
 
-  // 1. Prefer an existing OPEN snack meal (PENDING or IN_PROGRESS)
+  // 1. Prefer an existing OPEN snack meal (PENDING or IN_PROGRESS), prioritizing one that still has remaining kcal > 0
+  const openSnacks = diary.meals.filter(
+    (m) =>
+      isSnackMealType(m.mealType) &&
+      (m.status === 'PENDING' || m.status === 'IN_PROGRESS')
+  );
   const existingOpenSnack =
-    diary.meals.find(
-      (m) =>
-        isSnackMealType(m.mealType) &&
-        (m.status === 'PENDING' || m.status === 'IN_PROGRESS')
-    ) ?? null;
+    openSnacks.find((m) => {
+      const t = m.adjustedTarget ?? m.originalTarget;
+      const c = sumNutrients(m.items.map((it) => it.nutrientsSnapshot)).totals.energyKcal;
+      return t.targetEnergyKcal - c > 0;
+    }) ??
+    openSnacks[0] ??
+    null;
 
   // 2. Otherwise check if any snack meal slot does NOT yet exist in diary.meals (can be created on demand)
   const creatableSnackType = !existingOpenSnack
@@ -835,19 +869,32 @@ export function evaluateLowCalorieSnackPrompt(params: {
   let snackAvailability: SnackMealAvailability;
   let recommendedSnackMealType: MealTypeId | null = null;
   let recommendedSnackMealLabel: string | null = null;
+  let snackMealTargetKcal: number | null = null;
+  let snackMealConsumedKcal: number | null = null;
+  let snackBudgetKcal = 0;
 
   if (existingOpenSnack) {
     snackAvailability = 'open_snack';
     recommendedSnackMealType = existingOpenSnack.mealType;
     recommendedSnackMealLabel = existingOpenSnack.label;
+    const activeTarget = existingOpenSnack.adjustedTarget ?? existingOpenSnack.originalTarget;
+    const mealConsumed = sumNutrients(
+      existingOpenSnack.items.map((it) => it.nutrientsSnapshot)
+    ).totals;
+    snackMealTargetKcal = Math.round(activeTarget.targetEnergyKcal);
+    snackMealConsumedKcal = Math.round(mealConsumed.energyKcal);
+    const mealRemainingKcal = Math.max(0, snackMealTargetKcal - snackMealConsumedKcal);
+    snackBudgetKcal = Math.min(mealRemainingKcal, deficitKcal);
   } else if (creatableSnackType) {
     snackAvailability = 'creatable_snack';
     recommendedSnackMealType = creatableSnackType;
     recommendedSnackMealLabel = SNACK_LABELS[creatableSnackType];
+    snackBudgetKcal = deficitKcal;
   } else {
     snackAvailability = 'all_snacks_closed';
     recommendedSnackMealType = null;
     recommendedSnackMealLabel = null;
+    snackBudgetKcal = 0;
   }
 
   const shouldSuggest =
@@ -861,6 +908,9 @@ export function evaluateLowCalorieSnackPrompt(params: {
       shouldSuggest,
       deficitKcal,
       deficitPct,
+      snackBudgetKcal,
+      snackMealTargetKcal,
+      snackMealConsumedKcal,
       snackAvailability,
       recommendedSnackMealType,
       recommendedSnackMealLabel,
@@ -870,35 +920,49 @@ export function evaluateLowCalorieSnackPrompt(params: {
     };
   }
 
-  const snackOutput = generateFoodRecommendations({
-    foods: allFoods,
-    targetKcal: diary.nutritionTargetSnapshot.targetEnergy,
-    targetProteinG: diary.nutritionTargetSnapshot.proteinTarget,
-    targetCarbG: diary.nutritionTargetSnapshot.carbohydrateTarget,
-    targetFatG: diary.nutritionTargetSnapshot.fatTarget,
-    consumedKcal,
-    consumedProteinG: summary.consumed.proteinG ?? 0,
-    consumedCarbG: summary.consumed.carbohydrateG ?? 0,
-    consumedFatG: summary.consumed.fatG ?? 0,
-    remainingMealsCount: 1,
-    goal: diary.nutritionTargetSnapshot.goalType,
-    favoriteFoodIds: preferences.favoriteFoodIds,
-    excludedFoodIds: preferences.excludedFoodIds,
-    dietaryPreferences: preferences.dietaryPreferences,
-    hasIncompleteMacros: summary.hasIncompleteMacros,
-    incompleteMacroKcal: summary.incompleteMacroKcal,
-    selectedMealType: recommendedSnackMealType,
-    selectedMealLabel: recommendedSnackMealLabel,
-    mealTargetKcal: deficitKcal,
-    mealConsumedKcal: 0,
-    batchIndex,
-    batchSize: 4,
-  });
+  const snackOutput = existingOpenSnack
+    ? generateRecommendationsForMeal({
+        diary,
+        summary,
+        selectedMeal: existingOpenSnack,
+        allFoods,
+        preferences,
+        batchIndex,
+        batchSize: 4,
+      })
+    : generateFoodRecommendations({
+        foods: allFoods,
+        targetKcal: diary.nutritionTargetSnapshot.targetEnergy,
+        targetProteinG: diary.nutritionTargetSnapshot.proteinTarget,
+        targetCarbG: diary.nutritionTargetSnapshot.carbohydrateTarget,
+        targetFatG: diary.nutritionTargetSnapshot.fatTarget,
+        consumedKcal,
+        consumedProteinG: summary.consumed.proteinG ?? 0,
+        consumedCarbG: summary.consumed.carbohydrateG ?? 0,
+        consumedFatG: summary.consumed.fatG ?? 0,
+        remainingMealsCount: 1,
+        goal: diary.nutritionTargetSnapshot.goalType,
+        favoriteFoodIds: preferences.favoriteFoodIds,
+        excludedFoodIds: preferences.excludedFoodIds,
+        dietaryPreferences: preferences.dietaryPreferences,
+        hasIncompleteMacros: summary.hasIncompleteMacros,
+        incompleteMacroKcal: summary.incompleteMacroKcal,
+        selectedMealType: recommendedSnackMealType,
+        selectedMealLabel: recommendedSnackMealLabel,
+        mealTargetKcal: snackBudgetKcal,
+        mealConsumedKcal: 0,
+        batchIndex,
+        batchSize: 4,
+        strictMealBudgetCap: true,
+      });
 
   return {
     shouldSuggest: true,
     deficitKcal,
     deficitPct,
+    snackBudgetKcal,
+    snackMealTargetKcal,
+    snackMealConsumedKcal,
     snackAvailability,
     recommendedSnackMealType,
     recommendedSnackMealLabel,
