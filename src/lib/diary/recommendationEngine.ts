@@ -753,15 +753,32 @@ export function generateRecommendationsForMeal(params: {
   });
 }
 
+export type SnackMealAvailability =
+  | 'open_snack'
+  | 'creatable_snack'
+  | 'all_snacks_closed';
+
 export interface LowCalorieSnackPromptResult {
   shouldSuggest: boolean;
   deficitKcal: number;
   deficitPct: number;
-  recommendedSnackMealType: MealTypeId;
-  recommendedSnackMealLabel: string;
+  snackAvailability: SnackMealAvailability;
+  recommendedSnackMealType: MealTypeId | null;
+  recommendedSnackMealLabel: string | null;
   hasExistingSnackMeal: boolean;
+  closedSnackMeals: Array<{
+    mealType: MealTypeId;
+    label: string;
+    status: Meal['status'];
+  }>;
   snackOutput: RecommendationOutput | null;
 }
+
+const SNACK_PRIORITY_ORDER: Array<'evening_snack' | 'afternoon_snack' | 'morning_snack'> = [
+  'evening_snack',
+  'afternoon_snack',
+  'morning_snack',
+];
 
 const SNACK_LABELS: Record<'morning_snack' | 'afternoon_snack' | 'evening_snack', string> = {
   morning_snack: 'Bữa phụ sáng',
@@ -771,7 +788,8 @@ const SNACK_LABELS: Record<'morning_snack' | 'afternoon_snack' | 'evening_snack'
 
 /**
  * Evaluates whether the day's total logged calories are 20%–30% below target
- * and builds tailored snack recommendations for the remaining gap.
+ * and builds tailored snack recommendations ONLY for an open or creatable snack meal.
+ * Never targets a SKIPPED or COMPLETED snack meal.
  */
 export function evaluateLowCalorieSnackPrompt(params: {
   diary: DailyDiary;
@@ -786,7 +804,7 @@ export function evaluateLowCalorieSnackPrompt(params: {
   const deficitKcal = Math.max(0, Math.round(targetKcal - consumedKcal));
   const deficitPct = targetKcal > 0 ? Math.round((deficitKcal / targetKcal) * 100) : 0;
 
-  // Pick an existing open snack meal if present, else propose adding evening_snack or afternoon_snack
+  // 1. Prefer an existing OPEN snack meal (PENDING or IN_PROGRESS)
   const existingOpenSnack =
     diary.meals.find(
       (m) =>
@@ -794,16 +812,43 @@ export function evaluateLowCalorieSnackPrompt(params: {
         (m.status === 'PENDING' || m.status === 'IN_PROGRESS')
     ) ?? null;
 
-  const fallbackSnackType: 'afternoon_snack' | 'evening_snack' =
-    diary.meals.some((m) => m.mealType === 'evening_snack')
-      ? 'afternoon_snack'
-      : 'evening_snack';
+  // 2. Otherwise check if any snack meal slot does NOT yet exist in diary.meals (can be created on demand)
+  const creatableSnackType = !existingOpenSnack
+    ? SNACK_PRIORITY_ORDER.find(
+        (st) => !diary.meals.some((m) => m.mealType === st)
+      ) ?? null
+    : null;
 
-  const recommendedSnackMealType: MealTypeId =
-    existingOpenSnack?.mealType ?? fallbackSnackType;
-  const recommendedSnackMealLabel =
-    existingOpenSnack?.label ??
-    SNACK_LABELS[fallbackSnackType];
+  // 3. Collect closed (SKIPPED / COMPLETED) snack meals so UI can prompt reopening if all 3 snacks are closed
+  const closedSnackMeals = diary.meals
+    .filter(
+      (m) =>
+        isSnackMealType(m.mealType) &&
+        (m.status === 'SKIPPED' || m.status === 'COMPLETED')
+    )
+    .map((m) => ({
+      mealType: m.mealType,
+      label: m.label,
+      status: m.status,
+    }));
+
+  let snackAvailability: SnackMealAvailability;
+  let recommendedSnackMealType: MealTypeId | null = null;
+  let recommendedSnackMealLabel: string | null = null;
+
+  if (existingOpenSnack) {
+    snackAvailability = 'open_snack';
+    recommendedSnackMealType = existingOpenSnack.mealType;
+    recommendedSnackMealLabel = existingOpenSnack.label;
+  } else if (creatableSnackType) {
+    snackAvailability = 'creatable_snack';
+    recommendedSnackMealType = creatableSnackType;
+    recommendedSnackMealLabel = SNACK_LABELS[creatableSnackType];
+  } else {
+    snackAvailability = 'all_snacks_closed';
+    recommendedSnackMealType = null;
+    recommendedSnackMealLabel = null;
+  }
 
   const shouldSuggest =
     consumedKcal > 0 &&
@@ -811,14 +856,16 @@ export function evaluateLowCalorieSnackPrompt(params: {
     deficitPct >= 20 &&
     deficitPct <= 30;
 
-  if (!shouldSuggest) {
+  if (!shouldSuggest || !recommendedSnackMealType || !recommendedSnackMealLabel) {
     return {
-      shouldSuggest: false,
+      shouldSuggest,
       deficitKcal,
       deficitPct,
+      snackAvailability,
       recommendedSnackMealType,
       recommendedSnackMealLabel,
       hasExistingSnackMeal: Boolean(existingOpenSnack),
+      closedSnackMeals,
       snackOutput: null,
     };
   }
@@ -852,9 +899,11 @@ export function evaluateLowCalorieSnackPrompt(params: {
     shouldSuggest: true,
     deficitKcal,
     deficitPct,
+    snackAvailability,
     recommendedSnackMealType,
     recommendedSnackMealLabel,
     hasExistingSnackMeal: Boolean(existingOpenSnack),
+    closedSnackMeals,
     snackOutput,
   };
 }

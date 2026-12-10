@@ -10,6 +10,7 @@ import {
   addPlannedItemToMeal,
   addSnackMealToDiary,
   attachHydrationLinkToMealItem,
+  canAddFoodToMeal,
   completeMealInDiary,
   confirmPlannedItemAsEaten,
   copyMealFromSourceDiary,
@@ -150,6 +151,14 @@ export function useFoodDiary(
     loadHydrationSettings()
   );
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  // Live refs so rapid back-to-back mutations (e.g., logging 2 identical glasses of milk)
+  // always validate against the latest state without stale-closure races.
+  const diariesRef = useRef<Record<string, DailyDiary>>(diaries);
+  diariesRef.current = diaries;
+  const hydrationLogsRef = useRef<Record<string, DailyHydrationLog>>(hydrationLogs);
+  hydrationLogsRef.current = hydrationLogs;
+  const hydrationLinkSeqRef = useRef<number>(0);
 
   useEffect(() => {
     const res = saveDiaries(diaries);
@@ -452,10 +461,17 @@ export function useFoodDiary(
       portionId: string | null;
       portionLabel?: string;
       entryMethod: EntryMethod;
-    }) => {
+      allowRapidDuplicate?: boolean;
+    }): { ok: boolean; error?: string } => {
       const targetDate = params.date ?? selectedDate;
       if (isFutureDateString(targetDate, appSettings.timezone)) {
         return { ok: false, error: 'Không thể nhập món ăn vào ngày tương lai.' };
+      }
+
+      const currentBase = ensureDiaryForMutation(diariesRef.current, targetDate);
+      const eligibility = canAddFoodToMeal(currentBase, params.mealType);
+      if (!eligibility.ok) {
+        return { ok: false, error: eligibility.error };
       }
 
       const item = createMealItemFromFood({
@@ -468,7 +484,9 @@ export function useFoodDiary(
       });
 
       mutateSelectedDiary(targetDate, (base) =>
-        addMealItemToDiary(base, params.mealType, item)
+        addMealItemToDiary(base, params.mealType, item, {
+          allowRapidDuplicate: params.allowRapidDuplicate,
+        })
       );
 
       setPreferences((prev) => ({
@@ -481,7 +499,7 @@ export function useFoodDiary(
 
       return { ok: true };
     },
-    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+    [selectedDate, appSettings.timezone, ensureDiaryForMutation, mutateSelectedDiary]
   );
 
   const updateItemWeight = useCallback(
@@ -594,17 +612,27 @@ export function useFoodDiary(
         Boolean(params.alsoLogToMealType) &&
         Boolean(linkedFood);
 
+      // Validate meal eligibility BEFORE touching either hydrationLogs or diaries!
+      if (shouldLinkToMeal && params.alsoLogToMealType) {
+        const currentDiaryBase = ensureDiaryForMutation(diariesRef.current, targetDate);
+        const mealCheck = canAddFoodToMeal(currentDiaryBase, params.alsoLogToMealType);
+        if (!mealCheck.ok) {
+          return { ok: false, error: mealCheck.error };
+        }
+      }
+
       const nowMs = Date.now();
       const time = params.time || getCurrentLocalTimeHHMM(appSettings.timezone, new Date(nowMs));
+      hydrationLinkSeqRef.current += 1;
       const linkId = shouldLinkToMeal
-        ? `hlink_${nowMs}_${Math.random().toString(36).slice(2, 7)}`
+        ? `hlink_${nowMs}_${hydrationLinkSeqRef.current}_${Math.random().toString(36).slice(2, 7)}`
         : null;
 
-      let mealItemId: string | null = null;
+      let mealItem: ReturnType<typeof createMealItemFromFood> | null = null;
       if (shouldLinkToMeal && linkedFood && params.alsoLogToMealType) {
         const density = linkedFood.densityGPerMl ?? meta.densityGPerMl ?? 1;
         const weightG = Math.round(params.volumeMl * density * 10) / 10;
-        const mealItem = createMealItemFromFood({
+        mealItem = createMealItemFromFood({
           food: linkedFood,
           weightG,
           quantity: params.volumeMl,
@@ -613,40 +641,63 @@ export function useFoodDiary(
           entryMethod: 'search',
           hydrationLinkId: linkId,
         });
-        mealItemId = mealItem.id;
-        mutateSelectedDiary(targetDate, (base) =>
-          addMealItemToDiary(base, params.alsoLogToMealType!, mealItem)
-        );
       }
 
-      let result: { ok: boolean; error?: string } = { ok: true };
+      // Validate hydration entry synchronously against latest ref BEFORE mutating either store (1:1 atomicity!)
+      const currentHydLog =
+        hydrationLogsRef.current[targetDate] ??
+        createEmptyHydrationLog(targetDate, profile, hydrationSettings);
+      const precheck = addHydrationEntryToLog(currentHydLog, {
+        volumeMl: params.volumeMl,
+        time,
+        beverageType: params.beverageType,
+        label: params.label,
+        notes: params.notes,
+        linkedFood,
+        linkedMealType: shouldLinkToMeal ? params.alsoLogToMealType : null,
+        linkedMealItemId: mealItem?.id ?? null,
+        hydrationLinkId: linkId,
+        allowRapidDuplicate: params.allowRapidDuplicate,
+        nowMs,
+      });
+
+      if (!precheck.ok || !precheck.entry) {
+        return { ok: false, error: precheck.error };
+      }
+
+      const committedEntry = precheck.entry;
+      const nextHydLogs = { ...hydrationLogsRef.current, [targetDate]: precheck.log };
+      hydrationLogsRef.current = nextHydLogs;
       setHydrationLogs((prev) => {
         const baseLog =
           prev[targetDate] ?? createEmptyHydrationLog(targetDate, profile, hydrationSettings);
-        const added = addHydrationEntryToLog(baseLog, {
-          volumeMl: params.volumeMl,
-          time,
-          beverageType: params.beverageType,
-          label: params.label,
-          notes: params.notes,
-          linkedFood,
-          linkedMealType: shouldLinkToMeal ? params.alsoLogToMealType : null,
-          linkedMealItemId: mealItemId,
-          hydrationLinkId: linkId,
-          allowRapidDuplicate: params.allowRapidDuplicate,
-          nowMs,
-        });
-        result = { ok: added.ok, error: added.error };
-        if (!added.ok) return prev;
-        return { ...prev, [targetDate]: added.log };
+        if (baseLog.entries.some((e) => e.id === committedEntry.id)) return prev;
+        return {
+          ...prev,
+          [targetDate]: {
+            ...baseLog,
+            entries: [...baseLog.entries, committedEntry],
+            updatedAt: committedEntry.updatedAt,
+          },
+        };
       });
 
-      return result;
+      if (shouldLinkToMeal && mealItem && params.alsoLogToMealType) {
+        const linkedItem = mealItem;
+        const targetMealType = params.alsoLogToMealType;
+        mutateSelectedDiary(targetDate, (base) =>
+          // Hydration already passed duplicate validation above -> pass allowRapidDuplicate: true so 2 glasses link 1:1!
+          addMealItemToDiary(base, targetMealType, linkedItem, { allowRapidDuplicate: true })
+        );
+      }
+
+      return { ok: true };
     },
     [
       selectedDate,
       appSettings.timezone,
       allFoods,
+      ensureDiaryForMutation,
       mutateSelectedDiary,
       profile,
       hydrationSettings,
@@ -721,7 +772,7 @@ export function useFoodDiary(
         notes?: string;
       }
     ): { ok: boolean; error?: string } => {
-      const log = hydrationLogs[selectedDate];
+      const log = hydrationLogsRef.current[selectedDate] ?? hydrationLogs[selectedDate];
       if (!log) return { ok: false, error: 'Không tìm thấy bản ghi nước uống.' };
       const existing = log.entries.find((e) => e.id === entryId);
       if (!existing) return { ok: false, error: 'Không tìm thấy bản ghi nước uống.' };
@@ -730,18 +781,21 @@ export function useFoodDiary(
         ? allFoods.find((f) => f.id === existing.linkedFoodId) ?? null
         : null;
 
-      let resObj: { ok: boolean; error?: string } = { ok: true };
+      const updated = updateHydrationEntryInLog(log, entryId, patch, linkedFood);
+      if (!updated.ok) {
+        return { ok: false, error: updated.error };
+      }
+
+      hydrationLogsRef.current = { ...hydrationLogsRef.current, [selectedDate]: updated.log };
       setHydrationLogs((prev) => {
         const cur = prev[selectedDate];
         if (!cur) return prev;
-        const updated = updateHydrationEntryInLog(cur, entryId, patch, linkedFood);
-        resObj = { ok: updated.ok, error: updated.error };
-        return updated.ok ? { ...prev, [selectedDate]: updated.log } : prev;
+        const next = updateHydrationEntryInLog(cur, entryId, patch, linkedFood);
+        return next.ok ? { ...prev, [selectedDate]: next.log } : prev;
       });
 
       // Keep linked MealItem weight synchronized if linked
       if (
-        resObj.ok &&
         patch.volumeMl !== undefined &&
         existing.hydrationLinkId &&
         existing.linkedMealType &&
@@ -753,11 +807,13 @@ export function useFoodDiary(
           BEVERAGE_TYPE_MAP_V3[existing.beverageType].densityGPerMl ??
           1;
         const newWeightG = Math.max(1, Math.round(patch.volumeMl * density * 10) / 10);
+        const mealType = existing.linkedMealType;
+        const mealItemId = existing.linkedMealItemId;
         mutateSelectedDiary(selectedDate, (base) =>
           updateMealItemWeight(
             base,
-            existing.linkedMealType!,
-            existing.linkedMealItemId!,
+            mealType,
+            mealItemId,
             newWeightG,
             linkedFood.nutrientsPer100g,
             linkedFood
@@ -765,16 +821,22 @@ export function useFoodDiary(
         );
       }
 
-      return resObj;
+      return { ok: true };
     },
     [hydrationLogs, selectedDate, allFoods, mutateSelectedDiary]
   );
 
   const removeHydrationEntry = useCallback(
     (entryId: string, alsoRemoveLinkedMealItem = true) => {
-      const log = hydrationLogs[selectedDate];
+      const log = hydrationLogsRef.current[selectedDate] ?? hydrationLogs[selectedDate];
       const existing = log?.entries.find((e) => e.id === entryId);
 
+      if (log) {
+        hydrationLogsRef.current = {
+          ...hydrationLogsRef.current,
+          [selectedDate]: removeHydrationEntryFromLog(log, entryId),
+        };
+      }
       setHydrationLogs((prev) => {
         const cur = prev[selectedDate];
         if (!cur) return prev;

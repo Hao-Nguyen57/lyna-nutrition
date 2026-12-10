@@ -211,6 +211,8 @@ export function createEmptyHydrationLog(
   };
 }
 
+let hydrationEntrySeq = 0;
+
 export function addHydrationEntryToLog(
   log: DailyHydrationLog,
   params: {
@@ -239,13 +241,13 @@ export function addHydrationEntryToLog(
   }
 
   const nowMs = params.nowMs ?? Date.now();
-  // Guard accidental rapid double-click (< 1200ms) ONLY on identical quick taps, while allowing intentional separate glasses
+  // Guard accidental rapid double-click (< 1200ms) when allowRapidDuplicate is false
   if (!params.allowRapidDuplicate) {
     const duplicateQuickTap = log.entries.some(
       (e) =>
         e.beverageType === beverageType &&
         e.volumeMl === volumeMl &&
-        e.hydrationLinkId === (params.hydrationLinkId ?? null) &&
+        (e.linkedMealType ?? null) === (params.linkedMealType ?? null) &&
         Math.abs(nowMs - new Date(e.createdAt).getTime()) < 1200
     );
     if (duplicateQuickTap) {
@@ -264,8 +266,9 @@ export function addHydrationEntryToLog(
   const meta = BEVERAGE_TYPE_MAP_V3[beverageType];
   const waterEst = estimateWaterForBeverage(beverageType, volumeMl, params.linkedFood);
   const nowIso = new Date(nowMs).toISOString();
+  hydrationEntrySeq += 1;
   const entry: HydrationEntry = {
-    id: `hyd_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
+    id: `hyd_${nowMs}_${hydrationEntrySeq}_${Math.random().toString(36).slice(2, 7)}`,
     date: log.date,
     time,
     beverageType,

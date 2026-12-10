@@ -64,7 +64,12 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
     redistribution.excessNutrients.carbohydrateG > 0 ||
     redistribution.excessNutrients.fatG > 0;
 
-  const hasUnallocated = redistribution.unallocatedNutrients.energyKcal > 0;
+  const u = redistribution.unallocatedNutrients;
+  // Display Unallocated section whenever ANY nutrient has a meaningful remainder after rounding
+  const hasUnallocated =
+    u.energyKcal >= 1 || u.proteinG >= 0.5 || u.carbohydrateG >= 0.5 || u.fatG >= 0.5;
+  const hasUnallocatedMacrosOnly =
+    u.energyKcal < 1 && (u.proteinG >= 0.5 || u.carbohydrateG >= 0.5 || u.fatG >= 0.5);
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-5">
@@ -407,6 +412,11 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                     ) * 10
                   ) / 10}
                   g
+                  {(u.proteinG >= 0.5 || u.carbohydrateG >= 0.5 || u.fatG >= 0.5) && (
+                    <span className="block text-[10px] font-normal text-slate-500">
+                      (Chưa PB: P {u.proteinG}g / C {u.carbohydrateG}g / L {u.fatG}g)
+                    </span>
+                  )}
                 </td>
               </tr>
             </tfoot>
@@ -418,16 +428,34 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
       {(hasUnallocated || redistribution.warnings.length > 0) && (
         <div className="space-y-2">
           {hasUnallocated && (
-            <div className="rounded-xl bg-[#F3F6F5] border border-slate-200 p-3.5 text-xs text-slate-700">
+            <div className="rounded-xl bg-[#F3F6F5] border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1">
               <p className="font-semibold text-slate-900">
-                Lượng dinh dưỡng chưa thể phân bổ hết trong giới hạn khẩu phần hợp lý:
+                {hasUnallocatedMacrosOnly
+                  ? 'Lượng Macro chưa thể phân bổ hết (dù năng lượng đã phân bổ đủ):'
+                  : 'Lượng dinh dưỡng chưa thể phân bổ hết trong giới hạn khẩu phần hợp lý:'}
               </p>
-              <p className="mt-1">
-                <strong>{redistribution.unallocatedNutrients.energyKcal} kcal</strong> · Protein{' '}
-                <strong>{redistribution.unallocatedNutrients.proteinG} g</strong> · Carb{' '}
-                <strong>{redistribution.unallocatedNutrients.carbohydrateG} g</strong> · Lipid{' '}
-                <strong>{redistribution.unallocatedNutrients.fatG} g</strong>
+              <p>
+                <strong>{u.energyKcal} kcal</strong> · Protein{' '}
+                <strong className="text-[#4D86C5]">
+                  {redistribution.hasIncompleteData ? '~' : ''}
+                  {u.proteinG} g
+                </strong>{' '}
+                · Carb{' '}
+                <strong className="text-[#54A987]">
+                  {redistribution.hasIncompleteData ? '~' : ''}
+                  {u.carbohydrateG} g
+                </strong>{' '}
+                · Lipid{' '}
+                <strong className="text-[#DDA649]">
+                  {redistribution.hasIncompleteData ? '~' : ''}
+                  {u.fatG} g
+                </strong>
               </p>
+              {redistribution.hasIncompleteData && (
+                <p className="text-[11px] text-[#8c5d12]">
+                  Lưu ý: Các chỉ số Macro chưa phân bổ ở trên chỉ tính dựa trên phần dữ liệu Macro đã biết (không bao gồm món ăn tự nhập để trống đạm/carb/béo).
+                </p>
+              )}
             </div>
           )}
 

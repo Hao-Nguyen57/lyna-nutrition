@@ -49,6 +49,17 @@ export function App() {
   }, [activeTab, pendingScrollId]);
 
   const handleNavigate = (tab: string) => {
+    if (tab === 'diary-today') {
+      diaryState.setSelectedDate(diaryState.todayStr);
+      setActiveTab('diary');
+      return;
+    }
+    if (tab === 'diary-hydration') {
+      diaryState.setSelectedDate(diaryState.todayStr);
+      setActiveTab('diary');
+      setPendingScrollId('hydration-tracker-section');
+      return;
+    }
     if (tab === 'meals') {
       setPortionsSubView('meals');
       setActiveTab('portions');

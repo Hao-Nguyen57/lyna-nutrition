@@ -95,7 +95,7 @@ export const HydrationTrackerCard: React.FC<HydrationTrackerCardProps> = ({
   const [editNotes, setEditNotes] = useState<string>('');
 
   const activeMeals = useMemo(
-    () => diary.meals.filter((m) => m.status !== 'SKIPPED'),
+    () => diary.meals.filter((m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS'),
     [diary.meals]
   );
 
@@ -188,6 +188,7 @@ export const HydrationTrackerCard: React.FC<HydrationTrackerCardProps> = ({
 
   return (
     <section
+      id="hydration-tracker-section"
       aria-label="Theo dõi nước uống"
       className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4"
     >

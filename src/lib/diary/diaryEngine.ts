@@ -337,6 +337,8 @@ export function addSnackMealToDiary(diary: DailyDiary, snackType: MealTypeId): D
   };
 }
 
+let mealItemSeq = 0;
+
 export function createMealItemFromFood(params: {
   food: Food;
   weightG: number;
@@ -355,10 +357,12 @@ export function createMealItemFromFood(params: {
     entryMethod,
     hydrationLinkId,
   } = params;
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
   const micro = buildMealItemMicronutrientsSnapshot(food, weightG);
+  mealItemSeq += 1;
   return {
-    id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: `item_${nowMs}_${mealItemSeq}_${Math.random().toString(36).slice(2, 7)}`,
     foodId: food.id,
     foodNameSnapshot: food.name,
     foodDataVersion: food.dataVersion,
@@ -380,14 +384,48 @@ export function createMealItemFromFood(params: {
   };
 }
 
+export function canAddFoodToMeal(
+  diary: DailyDiary,
+  mealType: MealTypeId
+): { ok: boolean; error?: string } {
+  if (diary.isComplete) {
+    return {
+      ok: false,
+      error: 'Nhật ký ngày này đã hoàn thành. Hãy mở lại ngày trước khi thêm món.',
+    };
+  }
+  const existing = diary.meals.find((m) => m.mealType === mealType);
+  if (existing?.status === 'COMPLETED') {
+    return {
+      ok: false,
+      error: `${existing.label} đã hoàn thành. Hãy bấm "Mở lại bữa" trước khi ghi thêm món.`,
+    };
+  }
+  if (existing?.status === 'SKIPPED') {
+    return {
+      ok: false,
+      error: `${existing.label} đang ở trạng thái bỏ bữa. Hãy khôi phục bữa ăn trước khi ghi thêm món.`,
+    };
+  }
+  return { ok: true };
+}
+
 /**
- * Thêm món vào bữa (thực tế đã tiêu thụ), có chống trùng lặp do bấm đúp trong vòng 2 giây.
+ * Thêm món vào bữa (thực tế đã tiêu thụ), có chống trùng lặp do bấm đúp trong vòng 2 giây
+ * (trừ khi allowRapidDuplicate=true hoặc có hydrationLinkId riêng biệt)
+ * và chặn ghi vào bữa đã hoàn thành (COMPLETED) hoặc đã bỏ (SKIPPED).
  */
 export function addMealItemToDiary(
   diary: DailyDiary,
   mealType: MealTypeId,
-  newItem: MealItem
+  newItem: MealItem,
+  options?: { allowRapidDuplicate?: boolean }
 ): DailyDiary {
+  const eligibility = canAddFoodToMeal(diary, mealType);
+  if (!eligibility.ok) {
+    return diary;
+  }
+
   // If adding directly to an on-demand snack meal not yet in diary.meals, create it atomically
   const workingDiary = diary.meals.some((m) => m.mealType === mealType)
     ? diary
@@ -397,16 +435,25 @@ export function addMealItemToDiary(
   const nextMeals = workingDiary.meals.map((meal) => {
     if (meal.mealType !== mealType) return meal;
 
-    const isRapidDuplicate = meal.items.some((existing) => {
-      const diffMs = nowMs - new Date(existing.createdAt).getTime();
-      return (
-        diffMs >= 0 &&
-        diffMs < 2000 &&
-        existing.foodId === newItem.foodId &&
-        existing.weightG === newItem.weightG
-      );
-    });
-    if (isRapidDuplicate) return meal;
+    if (!options?.allowRapidDuplicate) {
+      const isRapidDuplicate = meal.items.some((existing) => {
+        if (
+          newItem.hydrationLinkId &&
+          existing.hydrationLinkId &&
+          newItem.hydrationLinkId !== existing.hydrationLinkId
+        ) {
+          return false;
+        }
+        const diffMs = nowMs - new Date(existing.createdAt).getTime();
+        return (
+          diffMs >= 0 &&
+          diffMs < 2000 &&
+          existing.foodId === newItem.foodId &&
+          existing.weightG === newItem.weightG
+        );
+      });
+      if (isRapidDuplicate) return meal;
+    }
 
     const nextItems = [...meal.items, newItem];
     const nextStatus: MealStatus =
@@ -421,7 +468,7 @@ export function addMealItemToDiary(
   });
 
   return {
-    ...diary,
+    ...workingDiary,
     meals: nextMeals,
     updatedAt: new Date().toISOString(),
   };

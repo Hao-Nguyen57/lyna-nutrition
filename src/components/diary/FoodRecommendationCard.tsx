@@ -27,7 +27,7 @@ interface FoodRecommendationCardProps {
     mealType: MealTypeId;
     foodId: string;
     weightG: number;
-  }) => void;
+  }) => { ok: boolean; error?: string } | void;
 }
 
 export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
@@ -49,23 +49,42 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
   const [batchIndex, setBatchIndex] = useState<number>(0);
   const [previewFoodId, setPreviewFoodId] = useState<string | null>(null);
   const [addedFeedbackId, setAddedFeedbackId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Keep selectedMealType valid if meals list changes (e.g., user skipped the currently selected meal)
+  // Only allow selecting open meals (never COMPLETED or SKIPPED)
+  const openMeals = useMemo(
+    () => meals.filter((m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS'),
+    [meals]
+  );
+
+  // Keep selectedMealType valid if meals list changes (e.g., user completed or skipped the currently selected meal)
   useEffect(() => {
-    if (meals.length > 0 && !meals.some((m) => m.mealType === selectedMealType)) {
-      setSelectedMealType(defaultMeal);
+    if (openMeals.length > 0 && !openMeals.some((m) => m.mealType === selectedMealType)) {
+      setSelectedMealType(openMeals[0].mealType);
       setBatchIndex(0);
       setPreviewFoodId(null);
+      setActionError(null);
     }
-  }, [meals, selectedMealType, defaultMeal]);
+  }, [openMeals, selectedMealType]);
 
   const activeMeal = useMemo(
-    () => meals.find((m) => m.mealType === selectedMealType) ?? meals[0] ?? null,
-    [meals, selectedMealType]
+    () => openMeals.find((m) => m.mealType === selectedMealType) ?? openMeals[0] ?? null,
+    [openMeals, selectedMealType]
   );
 
   // Recompute meal-aware recommendations dynamically for the selected meal & global batchIndex
   const activeOutput = useMemo<RecommendationOutput>(() => {
+    if (openMeals.length === 0) {
+      return {
+        ...output,
+        recommendations: [],
+        totalCandidateCount: 0,
+        batchIndex: 0,
+        totalBatches: 1,
+        limitNotice:
+          'Không còn bữa ăn nào đang mở (các bữa đều đã hoàn thành hoặc đã bỏ). Hãy bấm "Mở lại bữa" hoặc "Khôi phục bữa ăn" nếu bạn muốn ghi thêm món.',
+      };
+    }
     if (diary && summary && allFoods && preferences && activeMeal) {
       return generateRecommendationsForMeal({
         diary,
@@ -78,7 +97,7 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
       });
     }
     return output;
-  }, [diary, summary, allFoods, preferences, activeMeal, batchIndex, output]);
+  }, [openMeals.length, diary, summary, allFoods, preferences, activeMeal, batchIndex, output]);
 
   const displayRemaining = activeOutput.mealRemaining ?? activeOutput.remaining;
   const canSwapAll = activeOutput.totalBatches > 1;
@@ -134,7 +153,13 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
                 {activeOutput.hasIncompleteMacros ? '~' : ''}
                 {displayRemaining.fatG}g
               </strong>
-              {activeOutput.hasIncompleteMacros && (
+              {actionError && (
+        <div className="rounded-xl bg-[#C76C58]/10 border border-[#C76C58]/40 p-3 text-xs text-[#9a4635]">
+          {actionError}
+        </div>
+      )}
+
+      {activeOutput.hasIncompleteMacros && (
                 <span className="ml-1 text-[#8c5d12]">
                   (Macro chỉ tính trên phần dữ liệu đã biết)
                 </span>
@@ -147,23 +172,28 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-slate-500">Lọc theo bữa:</span>
             <select
-              value={activeMeal?.mealType ?? selectedMealType}
+              value={activeMeal?.mealType ?? ''}
+              disabled={openMeals.length === 0}
               onChange={(e) => handleSelectMeal(e.target.value as MealTypeId)}
-              className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-medium bg-white"
+              className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-medium bg-white disabled:opacity-50"
               aria-label="Chọn bữa ăn để lọc món gợi ý"
             >
-              {meals.map((m) => {
-                const target = m.adjustedTarget ?? m.originalTarget;
-                const consumedKcal = sumNutrients(
-                  m.items.map((it) => it.nutrientsSnapshot)
-                ).totals.energyKcal;
-                const remMealKcal = Math.max(0, target.targetEnergyKcal - consumedKcal);
-                return (
-                  <option key={m.mealType} value={m.mealType}>
-                    {m.label} (còn {remMealKcal} kcal)
-                  </option>
-                );
-              })}
+              {openMeals.length === 0 ? (
+                <option value="">Không có bữa đang mở</option>
+              ) : (
+                openMeals.map((m) => {
+                  const target = m.adjustedTarget ?? m.originalTarget;
+                  const consumedKcal = sumNutrients(
+                    m.items.map((it) => it.nutrientsSnapshot)
+                  ).totals.energyKcal;
+                  const remMealKcal = Math.max(0, target.targetEnergyKcal - consumedKcal);
+                  return (
+                    <option key={m.mealType} value={m.mealType}>
+                      {m.label} (còn {remMealKcal} kcal)
+                    </option>
+                  );
+                })
+              )}
             </select>
           </div>
 
@@ -186,6 +216,12 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
           )}
         </div>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl bg-[#C76C58]/10 border border-[#C76C58]/40 p-3 text-xs text-[#9a4635]">
+          {actionError}
+        </div>
+      )}
 
       {activeOutput.hasIncompleteMacros && (
         <div className="rounded-xl bg-[#E5AD52]/10 border border-[#E5AD52]/40 p-3 text-xs text-[#8c5d12]">
@@ -294,11 +330,16 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
                     disabled={isLocked || !activeMeal}
                     onClick={() => {
                       if (!activeMeal) return;
-                      onConfirmAdd({
+                      const res = onConfirmAdd({
                         mealType: activeMeal.mealType,
                         foodId: rec.foodId,
                         weightG: rec.suggestedWeightG,
                       });
+                      if (res && !res.ok) {
+                        setActionError(res.error ?? 'Không thể ghi món vào bữa đã đóng.');
+                        return;
+                      }
+                      setActionError(null);
                       setAddedFeedbackId(rec.foodId);
                       setTimeout(() => setAddedFeedbackId(null), 1500);
                     }}

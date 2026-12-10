@@ -274,7 +274,8 @@ describe('Feature changes: Micronutrient filter, Overview sync, Low-calorie snac
       portionId: null,
       entryMethod: 'recommendation',
     });
-    diary = addMealItemToDiary(diary, prompt25.recommendedSnackMealType, snackItem);
+    expect(prompt25.recommendedSnackMealType).not.toBeNull();
+    diary = addMealItemToDiary(diary, prompt25.recommendedSnackMealType!, snackItem);
     const createdSnackMeal = diary.meals.find(
       (m) => m.mealType === prompt25.recommendedSnackMealType
     );

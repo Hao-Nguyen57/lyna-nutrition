@@ -129,4 +129,15 @@ export interface DailyPortionPlan {
   targetKcal: number;
   varianceKcal: number;
   variancePercent: number;
+  targetMacros?: {
+    proteinGrams: number;
+    carbGrams: number;
+    lipidGrams: number;
+  };
+  macroVariance?: {
+    proteinGrams: number;
+    carbGrams: number;
+    lipidGrams: number;
+  };
+  deviationNotices?: string[];
 }

@@ -161,7 +161,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('diary')}
+              onClick={() => onNavigate('diary-today')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B57] hover:underline no-print"
             >
               Mở nhật ký hôm nay
@@ -181,7 +181,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onNavigate('diary')}
+                      onClick={() => onNavigate('diary-hydration')}
                       className="text-xs font-semibold text-[#176B57] hover:underline no-print"
                     >
                       Ghi nước →
@@ -365,7 +365,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <button
                     key={meal.mealType}
                     type="button"
-                    onClick={() => onNavigate('diary')}
+                    onClick={() => onNavigate('diary-today')}
                     className={`w-full text-left rounded-xl border transition-colors ${
                       isSkipped
                         ? 'bg-slate-50 border-slate-200 text-slate-500 p-3'
