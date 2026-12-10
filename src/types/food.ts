@@ -1,3 +1,5 @@
+import { MicronutrientId } from './micronutrients';
+
 export type FoodGroupId =
   | 'grains'
   | 'protein_meat'
@@ -67,6 +69,10 @@ export interface Food {
   isCustom: boolean;
   incompleteMacros?: boolean;
   densityGPerMl?: number | null;
+  /** Optional user-entered micronutrients per 100g for custom foods/recipes (v0.3) */
+  customMicronutrientsPer100g?: Partial<Record<MicronutrientId, number | null>>;
+  /** Optional moisture (g/100g) for custom foods/recipes (v0.3) */
+  customWaterGPer100g?: number | null;
 }
 
 // v0.1 compatibility interface (preserved for Portion Calculator & v0.1 tests)
@@ -123,4 +129,15 @@ export interface DailyPortionPlan {
   targetKcal: number;
   varianceKcal: number;
   variancePercent: number;
+  targetMacros?: {
+    proteinGrams: number;
+    carbGrams: number;
+    lipidGrams: number;
+  };
+  macroVariance?: {
+    proteinGrams: number;
+    carbGrams: number;
+    lipidGrams: number;
+  };
+  deviationNotices?: string[];
 }

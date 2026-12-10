@@ -15,6 +15,11 @@ import { UserProfile } from '../../types/user';
 import { getDefaultMealPercentages } from '../nutrition/mealDistribution';
 import { DEFAULT_TIMEZONE } from './dateUtils';
 import { calculateNutrientsForWeight, sumNutrients } from './portionMath';
+import {
+  buildMealItemMicronutrientsSnapshot,
+  scaleMealItemMicronutrients,
+} from '../micronutrients/micronutrientEngine';
+import { buildDailyMicronutrientReferenceSnapshot } from '../micronutrients/referenceResolver';
 
 export const MEAL_TYPE_LABELS: Record<MealTypeId, string> = {
   breakfast: 'Bữa sáng',
@@ -206,6 +211,7 @@ export function createDailyDiary(
     redistributionMode: 'SMART_BALANCE',
     customRedistributionPercentages: null,
     redistribution: null,
+    micronutrientReferenceSnapshot: buildDailyMicronutrientReferenceSnapshot(profile),
     isComplete: false,
     createdAt: now,
     updatedAt: now,
@@ -298,6 +304,7 @@ export function syncMealsWithProfilePreserveItems(
   return {
     ...diary,
     meals: nextMeals,
+    micronutrientReferenceSnapshot: buildDailyMicronutrientReferenceSnapshot(profile),
   };
 }
 
@@ -330,6 +337,8 @@ export function addSnackMealToDiary(diary: DailyDiary, snackType: MealTypeId): D
   };
 }
 
+let mealItemSeq = 0;
+
 export function createMealItemFromFood(params: {
   food: Food;
   weightG: number;
@@ -337,11 +346,23 @@ export function createMealItemFromFood(params: {
   portionId: string | null;
   portionLabel?: string;
   entryMethod: EntryMethod;
+  hydrationLinkId?: string | null;
 }): MealItem {
-  const { food, weightG, quantity, portionId, portionLabel, entryMethod } = params;
-  const now = new Date().toISOString();
+  const {
+    food,
+    weightG,
+    quantity,
+    portionId,
+    portionLabel,
+    entryMethod,
+    hydrationLinkId,
+  } = params;
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const micro = buildMealItemMicronutrientsSnapshot(food, weightG);
+  mealItemSeq += 1;
   return {
-    id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: `item_${nowMs}_${mealItemSeq}_${Math.random().toString(36).slice(2, 7)}`,
     foodId: food.id,
     foodNameSnapshot: food.name,
     foodDataVersion: food.dataVersion,
@@ -352,34 +373,87 @@ export function createMealItemFromFood(params: {
     weightG: Math.round(weightG * 10) / 10,
     nutrientsSnapshot: calculateNutrientsForWeight(food.nutrientsPer100g, weightG),
     incompleteMacros: food.incompleteMacros,
+    micronutrientsSnapshot: micro.micronutrientsSnapshot,
+    waterContentG: micro.waterContentG,
+    waterContentStatus: micro.waterContentStatus,
+    micronutrientDataVersion: micro.micronutrientDataVersion,
+    hydrationLinkId: hydrationLinkId ?? null,
     entryMethod,
     createdAt: now,
     updatedAt: now,
   };
 }
 
+export function canAddFoodToMeal(
+  diary: DailyDiary,
+  mealType: MealTypeId
+): { ok: boolean; error?: string } {
+  if (diary.isComplete) {
+    return {
+      ok: false,
+      error: 'Nhật ký ngày này đã hoàn thành. Hãy mở lại ngày trước khi thêm món.',
+    };
+  }
+  const existing = diary.meals.find((m) => m.mealType === mealType);
+  if (existing?.status === 'COMPLETED') {
+    return {
+      ok: false,
+      error: `${existing.label} đã hoàn thành. Hãy bấm "Mở lại bữa" trước khi ghi thêm món.`,
+    };
+  }
+  if (existing?.status === 'SKIPPED') {
+    return {
+      ok: false,
+      error: `${existing.label} đang ở trạng thái bỏ bữa. Hãy khôi phục bữa ăn trước khi ghi thêm món.`,
+    };
+  }
+  return { ok: true };
+}
+
 /**
- * Thêm món vào bữa (thực tế đã tiêu thụ), có chống trùng lặp do bấm đúp trong vòng 2 giây.
+ * Thêm món vào bữa (thực tế đã tiêu thụ), có chống trùng lặp do bấm đúp trong vòng 2 giây
+ * (trừ khi allowRapidDuplicate=true hoặc có hydrationLinkId riêng biệt)
+ * và chặn ghi vào bữa đã hoàn thành (COMPLETED) hoặc đã bỏ (SKIPPED).
  */
 export function addMealItemToDiary(
   diary: DailyDiary,
   mealType: MealTypeId,
-  newItem: MealItem
+  newItem: MealItem,
+  options?: { allowRapidDuplicate?: boolean }
 ): DailyDiary {
+  const eligibility = canAddFoodToMeal(diary, mealType);
+  if (!eligibility.ok) {
+    return diary;
+  }
+
+  // If adding directly to an on-demand snack meal not yet in diary.meals, create it atomically
+  const workingDiary = diary.meals.some((m) => m.mealType === mealType)
+    ? diary
+    : addSnackMealToDiary(diary, mealType);
+
   const nowMs = Date.now();
-  const nextMeals = diary.meals.map((meal) => {
+  const nextMeals = workingDiary.meals.map((meal) => {
     if (meal.mealType !== mealType) return meal;
 
-    const isRapidDuplicate = meal.items.some((existing) => {
-      const diffMs = nowMs - new Date(existing.createdAt).getTime();
-      return (
-        diffMs >= 0 &&
-        diffMs < 2000 &&
-        existing.foodId === newItem.foodId &&
-        existing.weightG === newItem.weightG
-      );
-    });
-    if (isRapidDuplicate) return meal;
+    if (!options?.allowRapidDuplicate) {
+      const isRapidDuplicate = meal.items.some((existing) => {
+        if (
+          newItem.hydrationLinkId &&
+          existing.hydrationLinkId &&
+          newItem.hydrationLinkId !== existing.hydrationLinkId
+        ) {
+          return false;
+        }
+        const diffMs = nowMs - new Date(existing.createdAt).getTime();
+        return (
+          diffMs >= 0 &&
+          diffMs < 2000 &&
+          existing.foodId === newItem.foodId &&
+          existing.weightG === newItem.weightG
+        );
+      });
+      if (isRapidDuplicate) return meal;
+    }
 
     const nextItems = [...meal.items, newItem];
     const nextStatus: MealStatus =
@@ -394,7 +468,7 @@ export function addMealItemToDiary(
   });
 
   return {
-    ...diary,
+    ...workingDiary,
     meals: nextMeals,
     updatedAt: new Date().toISOString(),
   };
@@ -405,7 +479,8 @@ export function updateMealItemWeight(
   mealType: MealTypeId,
   itemId: string,
   newWeightG: number,
-  nutrientsPer100g?: NutrientValues
+  nutrientsPer100g?: NutrientValues,
+  food?: Food
 ): DailyDiary {
   const safeWeight = Math.max(1, Math.round(newWeightG * 10) / 10);
   const now = new Date().toISOString();
@@ -445,6 +520,8 @@ export function updateMealItemWeight(
                 : null,
           };
 
+      const scaledMicro = scaleMealItemMicronutrients(it, safeWeight, food);
+
       return {
         ...it,
         weightG: safeWeight,
@@ -452,6 +529,7 @@ export function updateMealItemWeight(
         portionId: null,
         portionLabelSnapshot: undefined,
         nutrientsSnapshot: nextNutrients,
+        ...scaledMicro,
         updatedAt: now,
       };
     });
@@ -511,6 +589,7 @@ export function duplicateMealItemInDiary(
     const cloned: MealItem = {
       ...source,
       id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      hydrationLinkId: null,
       entryMethod: 'copied',
       createdAt: now,
       updatedAt: now,
@@ -805,5 +884,55 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
     incompleteMacroKcal,
     status,
     statusLabel,
+  };
+}
+
+export function replaceMealItemInDiary(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  oldItemId: string,
+  newItem: MealItem
+): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    if (meal.status === 'SKIPPED') return meal;
+    const nextItems = meal.items.map((it) => (it.id === oldItemId ? newItem : it));
+    return {
+      ...meal,
+      status: meal.status === 'PENDING' ? ('IN_PROGRESS' as MealStatus) : meal.status,
+      items: nextItems,
+      actualItems: nextItems,
+    };
+  });
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
+export function attachHydrationLinkToMealItem(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  itemId: string,
+  hydrationLinkId: string | null
+): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    const nextItems = meal.items.map((it) =>
+      it.id === itemId ? { ...it, hydrationLinkId, updatedAt: now } : it
+    );
+    return {
+      ...meal,
+      items: nextItems,
+      actualItems: nextItems,
+    };
+  });
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
   };
 }

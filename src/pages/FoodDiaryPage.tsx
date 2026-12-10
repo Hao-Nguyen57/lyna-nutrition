@@ -1,8 +1,20 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Plus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Check,
+  Coffee,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { shiftDateString } from '../lib/diary/dateUtils';
 import { DailyDiarySummary } from '../lib/diary/diaryEngine';
-import { RecommendationOutput } from '../lib/diary/recommendationEngine';
+import {
+  evaluateLowCalorieSnackPrompt,
+  RecommendationOutput,
+} from '../lib/diary/recommendationEngine';
 import {
   CustomRecipe,
   DailyDiary,
@@ -15,6 +27,12 @@ import {
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
+import {
+  BeverageTypeId,
+  DailyHydrationLog,
+  DailyHydrationSummary,
+  HydrationGoalSettings,
+} from '../types/hydration';
 import { CalorieProgressRing } from '../components/diary/CalorieProgressRing';
 import { DailyNutritionInsight } from '../components/diary/DailyNutritionInsight';
 import { DateNavigator } from '../components/diary/DateNavigator';
@@ -24,6 +42,7 @@ import { MacroProgressCard } from '../components/diary/MacroProgressCard';
 import { MealDiaryCard } from '../components/diary/MealDiaryCard';
 import { MealRedistributionSummary } from '../components/diary/MealRedistributionSummary';
 import { SkipMealModal } from '../components/diary/SkipMealModal';
+import { HydrationTrackerCard } from '../components/hydration/HydrationTrackerCard';
 
 interface FoodDiaryPageProps {
   todayStr: string;
@@ -43,6 +62,7 @@ interface FoodDiaryPageProps {
   onSelectDate: (date: string) => void;
   onToggleComplete: () => void;
   onChangeMacroDisplayMode: (mode: 'grams' | 'kcal' | 'percent') => void;
+  onOpenMacroAdjust?: () => void;
   onAddFood: (params: {
     mealType: MealTypeId;
     food: Food;
@@ -51,7 +71,7 @@ interface FoodDiaryPageProps {
     portionId: string | null;
     portionLabel?: string;
     entryMethod: EntryMethod;
-  }) => void;
+  }) => { ok: boolean; error?: string } | void;
   onUpdateItemWeight: (
     mealType: MealTypeId,
     itemId: string,
@@ -90,6 +110,37 @@ interface FoodDiaryPageProps {
   onSaveCustomFood: (food: Food) => void;
   onSaveRecipe: (recipe: CustomRecipe) => void;
   onDeleteRecipe: (recipeId: string) => void;
+  // v0.3 Hydration props
+  timezone: string;
+  hydrationLogs: Record<string, DailyHydrationLog>;
+  activeHydrationLog: DailyHydrationLog;
+  activeHydrationSummary: DailyHydrationSummary;
+  hydrationSettings: HydrationGoalSettings;
+  onUpdateHydrationSettings: (next: HydrationGoalSettings) => void;
+  onAddHydrationEntry: (params: {
+    volumeMl: number;
+    time?: string;
+    beverageType: BeverageTypeId;
+    label?: string;
+    notes?: string;
+    alsoLogToMealType?: MealTypeId | null;
+    allowRapidDuplicate?: boolean;
+  }) => { ok: boolean; error?: string };
+  onUpdateHydrationEntry: (
+    entryId: string,
+    patch: {
+      volumeMl?: number;
+      time?: string;
+      beverageType?: BeverageTypeId;
+      label?: string;
+      notes?: string;
+    }
+  ) => { ok: boolean; error?: string };
+  onRemoveHydrationEntry: (entryId: string, alsoRemoveLinkedMealItem?: boolean) => void;
+  onLinkExistingMealItemToHydration: (
+    mealType: MealTypeId,
+    itemId: string
+  ) => { ok: boolean; error?: string };
 }
 
 export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
@@ -110,6 +161,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onSelectDate,
   onToggleComplete,
   onChangeMacroDisplayMode,
+  onOpenMacroAdjust,
   onAddFood,
   onUpdateItemWeight,
   onRemoveItem,
@@ -128,13 +180,38 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onSaveCustomFood,
   onSaveRecipe,
   onDeleteRecipe,
+  timezone,
+  hydrationLogs,
+  activeHydrationLog,
+  activeHydrationSummary,
+  hydrationSettings,
+  onUpdateHydrationSettings,
+  onAddHydrationEntry,
+  onUpdateHydrationEntry,
+  onRemoveHydrationEntry,
+  onLinkExistingMealItemToHydration,
 }) => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [targetMeal, setTargetMeal] = useState<MealTypeId>('breakfast');
   const [skippingMeal, setSkippingMeal] = useState<Meal | null>(null);
+  const [showSnackSuggestions, setShowSnackSuggestions] = useState(false);
+  const [snackBatchIndex, setSnackBatchIndex] = useState(0);
+  const [snackAddedId, setSnackAddedId] = useState<string | null>(null);
 
   const prevDateStr = shiftDateString(selectedDate, -1);
   const prevDiary = diaries[prevDateStr];
+
+  const lowCalorieSnackPrompt = useMemo(
+    () =>
+      evaluateLowCalorieSnackPrompt({
+        diary: activeDiary,
+        summary: activeSummary,
+        allFoods,
+        preferences,
+        batchIndex: snackBatchIndex,
+      }),
+    [activeDiary, activeSummary, allFoods, preferences, snackBatchIndex]
+  );
 
   const handleOpenAdd = (mealType: MealTypeId) => {
     if (isSelectedDateFuture) return;
@@ -146,10 +223,10 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
     mealType: MealTypeId;
     foodId: string;
     weightG: number;
-  }) => {
+  }): { ok: boolean; error?: string } => {
     const food = allFoods.find((f) => f.id === params.foodId);
-    if (!food) return;
-    onAddFood({
+    if (!food) return { ok: false, error: 'Không tìm thấy thực phẩm.' };
+    const res = onAddFood({
       mealType: params.mealType,
       food,
       weightG: params.weightG,
@@ -157,6 +234,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
       portionId: null,
       entryMethod: 'recommendation',
     });
+    return res ?? { ok: true };
   };
 
   const target = activeDiary.nutritionTargetSnapshot;
@@ -186,6 +264,203 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         </div>
       )}
 
+      {/* Requirement 5: Low-calorie 20–30% daily deficit snack suggestion or manual food pick */}
+      {!isDayLocked && lowCalorieSnackPrompt.shouldSuggest && (
+        <div className="rounded-2xl border border-[#E5AD52]/60 bg-white p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#E5AD52]/20 text-[#9c6d1b] flex items-center justify-center shrink-0">
+                <Coffee className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Tổng calo hôm nay đang thấp hơn mục tiêu {lowCalorieSnackPrompt.deficitPct}% (còn thiếu{' '}
+                  {lowCalorieSnackPrompt.deficitKcal} kcal)
+                </h3>
+                {lowCalorieSnackPrompt.snackAvailability === 'all_snacks_closed' ? (
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Tất cả các bữa phụ trong ngày đều đang ở trạng thái <strong>đã bỏ</strong> hoặc{' '}
+                    <strong>đã hoàn thành</strong>. Hãy mở lại một bữa phụ bên dưới nếu bạn muốn bổ sung món nhẹ.
+                  </p>
+                ) : lowCalorieSnackPrompt.snackAvailability === 'open_snack' &&
+                  lowCalorieSnackPrompt.snackBudgetKcal <= 0 ? (
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    <strong>{lowCalorieSnackPrompt.recommendedSnackMealLabel}</strong> đã đạt mục tiêu kcal đang áp dụng (
+                    {lowCalorieSnackPrompt.snackMealConsumedKcal ?? 0} /{' '}
+                    {lowCalorieSnackPrompt.snackMealTargetKcal ?? 0} kcal, còn 0 kcal), không gợi ý thêm món vào bữa này.
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Bạn có thể bổ sung một{' '}
+                    <strong>{lowCalorieSnackPrompt.recommendedSnackMealLabel}</strong>{' '}
+                    {lowCalorieSnackPrompt.snackAvailability === 'creatable_snack'
+                      ? '(sẽ tự tạo bữa phụ mới khi thêm món) '
+                      : `(ngân sách còn ${lowCalorieSnackPrompt.snackBudgetKcal} kcal theo phân bổ bữa) `}
+                    nhẹ phù hợp với phần năng lượng còn lại, hoặc tự chọn món ăn theo ý muốn.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {lowCalorieSnackPrompt.snackAvailability === 'all_snacks_closed' ? (
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {lowCalorieSnackPrompt.closedSnackMeals.map((cm) => (
+                  <button
+                    key={cm.mealType}
+                    type="button"
+                    onClick={() => onRestoreMeal(cm.mealType)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 border border-slate-200 text-xs font-semibold text-[#176B57] transition-colors"
+                  >
+                    Mở lại {cm.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              lowCalorieSnackPrompt.recommendedSnackMealType &&
+              lowCalorieSnackPrompt.snackBudgetKcal > 0 && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowSnackSuggestions((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {showSnackSuggestions ? 'Ẩn đề xuất bữa phụ' : 'Đề xuất bữa phụ phù hợp'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      lowCalorieSnackPrompt.recommendedSnackMealType &&
+                      handleOpenAdd(lowCalorieSnackPrompt.recommendedSnackMealType)
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 border border-slate-200 text-xs font-semibold text-[#176B57] transition-colors"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    Tự chọn món
+                  </button>
+                </div>
+              )
+            )}
+          </div>
+
+          {showSnackSuggestions &&
+            lowCalorieSnackPrompt.snackAvailability !== 'all_snacks_closed' &&
+            lowCalorieSnackPrompt.recommendedSnackMealType &&
+            lowCalorieSnackPrompt.snackBudgetKcal > 0 &&
+            lowCalorieSnackPrompt.snackOutput && (
+            <div className="pt-3 border-t border-slate-100 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-600">
+                  Gợi ý món nhẹ phù hợp cho{' '}
+                  <strong className="text-[#176B57]">
+                    {lowCalorieSnackPrompt.recommendedSnackMealLabel}
+                  </strong>{' '}
+                  (ngân sách <strong>{lowCalorieSnackPrompt.snackBudgetKcal} kcal</strong>
+                  {lowCalorieSnackPrompt.snackAvailability === 'open_snack' &&
+                  lowCalorieSnackPrompt.snackBudgetKcal !== lowCalorieSnackPrompt.deficitKcal
+                    ? ` · cả ngày còn ${lowCalorieSnackPrompt.deficitKcal} kcal`
+                    : ''}
+                  ):
+                </span>
+                {lowCalorieSnackPrompt.snackOutput.totalBatches > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSnackBatchIndex(
+                        (prev) =>
+                          (prev + 1) % (lowCalorieSnackPrompt.snackOutput?.totalBatches ?? 1)
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 border border-slate-200 text-xs font-semibold text-[#176B57]"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    Đổi món ({lowCalorieSnackPrompt.snackOutput.batchIndex + 1}/
+                    {lowCalorieSnackPrompt.snackOutput.totalBatches})
+                  </button>
+                )}
+              </div>
+
+              {lowCalorieSnackPrompt.snackOutput.recommendations.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  {lowCalorieSnackPrompt.snackOutput.limitNotice ??
+                    'Chưa tìm thấy món bữa phụ phù hợp với ràng buộc hiện tại. Bạn có thể bấm "Tự chọn món".'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {lowCalorieSnackPrompt.snackOutput.recommendations.map((rec) => {
+                    const justAdded = snackAddedId === rec.foodId;
+                    return (
+                      <div
+                        key={`snack-${lowCalorieSnackPrompt.snackOutput?.batchIndex}-${rec.foodId}`}
+                        className="rounded-xl border border-slate-200/80 bg-[#F3F6F5]/60 p-3 flex flex-col justify-between gap-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#176B57]">
+                              {rec.categoryLabel}
+                            </span>
+                            <h4 className="text-xs sm:text-sm font-semibold text-slate-900">
+                              {rec.foodName}
+                            </h4>
+                            <p className="text-[11px] text-slate-600 mt-0.5">{rec.reason}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className="text-xs font-bold text-[#176B57] block">
+                              {rec.suggestedWeightG} g
+                            </span>
+                            {rec.suggestedPortionLabel && (
+                              <span className="text-[10px] text-slate-500 block">
+                                {rec.suggestedPortionLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60">
+                          <span className="text-[11px] text-slate-700">
+                            <strong>{rec.nutrients.energyKcal} kcal</strong> · P{' '}
+                            {rec.nutrients.proteinG ?? 0}g · C {rec.nutrients.carbohydrateG ?? 0}g · L{' '}
+                            {rec.nutrients.fatG ?? 0}g
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!lowCalorieSnackPrompt.recommendedSnackMealType) return;
+                              const res = handleConfirmRecommendation({
+                                mealType: lowCalorieSnackPrompt.recommendedSnackMealType,
+                                foodId: rec.foodId,
+                                weightG: rec.suggestedWeightG,
+                              });
+                              if (res.ok) {
+                                setSnackAddedId(rec.foodId);
+                                setTimeout(() => setSnackAddedId(null), 1500);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#176B57] hover:bg-[#135948] text-white text-[11px] font-semibold"
+                          >
+                            {justAdded ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                Đã thêm
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3 h-3" />
+                                Thêm vào {lowCalorieSnackPrompt.recommendedSnackMealLabel}
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left column: Calorie Ring, Macro Progress, Insights */}
         <div className="lg:col-span-5 space-y-4">
@@ -199,8 +474,21 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
             statusLabel={activeSummary.statusLabel}
           />
 
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-700">Tiến độ Macro</span>
+          <div id="macro-progress-section" className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-700">Tiến độ Macro</span>
+              {onOpenMacroAdjust && (
+                <button
+                  type="button"
+                  onClick={onOpenMacroAdjust}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#176B57] text-[11px] font-semibold text-[#176B57] transition-colors"
+                  title="Chuyển sang Điều chỉnh tỷ lệ Macro"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  Điều chỉnh tỷ lệ Macro
+                </button>
+              )}
+            </div>
             <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5 text-[11px]">
               {(
                 [
@@ -289,6 +577,24 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         </div>
       </div>
 
+      {/* v0.3 Hydration Diary & Drink Linking (same selectedDate) */}
+      <HydrationTrackerCard
+        log={activeHydrationLog}
+        summary={activeHydrationSummary}
+        diary={activeDiary}
+        allFoods={allFoods}
+        hydrationLogs={hydrationLogs}
+        settings={hydrationSettings}
+        isLocked={isDayLocked}
+        isToday={selectedDate === todayStr}
+        timezone={timezone}
+        onUpdateSettings={onUpdateHydrationSettings}
+        onAddEntry={onAddHydrationEntry}
+        onUpdateEntry={onUpdateHydrationEntry}
+        onRemoveEntry={onRemoveHydrationEntry}
+        onLinkExistingMealItem={onLinkExistingMealItemToHydration}
+      />
+
       {/* Smart Meal Redistribution Summary & Per-Meal Smart Recommendations */}
       <MealRedistributionSummary
         diary={activeDiary}
@@ -300,10 +606,16 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         onConfirmEaten={handleConfirmRecommendation}
       />
 
-      {/* Overall Smart Food Recommendation (v0.2 preserved) */}
+      {/* Overall Smart Food Recommendation (open meals ONLY + single batch "Đổi món") */}
       <FoodRecommendationCard
         output={activeRecommendations}
-        meals={activeDiary.meals.filter((m) => m.status !== 'SKIPPED')}
+        diary={activeDiary}
+        summary={activeSummary}
+        allFoods={allFoods}
+        preferences={preferences}
+        meals={activeDiary.meals.filter(
+          (m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS'
+        )}
         isLocked={isDayLocked || activeRedistribution.isDayEndedNoMealsLeft}
         onConfirmAdd={handleConfirmRecommendation}
       />

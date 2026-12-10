@@ -1,9 +1,17 @@
 import { CustomRecipe, DailyDiary, Meal, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
+import { DailyHydrationLog, HydrationEntry, HydrationGoalSettings } from '../types/hydration';
+import { MicronutrientId } from '../types/micronutrients';
 import { UserProfile } from '../types/user';
+import {
+  MICRONUTRIENT_DEFINITION_MAP,
+  PRIMARY_MICRONUTRIENT_IDS,
+} from '../data/micronutrientDefinitions';
+import { summarizeDailyMicronutrients } from '../lib/micronutrients/micronutrientEngine';
+import { BEVERAGE_TYPE_MAP_V3 } from '../lib/hydration/hydrationEngine';
 import { loadUserProfile, saveUserProfile } from './storage';
 
-export const SCHEMA_VERSION = '2.1.0';
+export const SCHEMA_VERSION = '3.0.0';
 
 export const STORAGE_KEYS_V2 = {
   SCHEMA_VERSION: 'lyna_nutrition_schema_version',
@@ -12,17 +20,50 @@ export const STORAGE_KEYS_V2 = {
   CUSTOM_RECIPES: 'lyna_nutrition_custom_recipes_v2',
   PREFERENCES: 'lyna_nutrition_food_prefs_v2',
   APP_SETTINGS: 'lyna_nutrition_app_settings_v2',
+  HYDRATION_LOGS: 'lyna_nutrition_hydration_v3',
+  HYDRATION_SETTINGS: 'lyna_nutrition_hydration_settings_v3',
+};
+
+export const DEFAULT_HYDRATION_SETTINGS: HydrationGoalSettings = {
+  enabled: false,
+  customBeverageGoalMl: null,
 };
 
 export interface AppSettingsV2 {
   timezone: string;
   macroDisplayMode: 'grams' | 'kcal' | 'percent';
+  /** User-selected micronutrients to display in UI (all 24 are ALWAYS recorded in background) */
+  trackedMicronutrientIds?: MicronutrientId[];
 }
 
 export const DEFAULT_APP_SETTINGS_V2: AppSettingsV2 = {
   timezone: 'Asia/Ho_Chi_Minh',
   macroDisplayMode: 'grams',
+  trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
 };
+
+export function normalizeTrackedMicronutrientIds(
+  raw?: unknown
+): MicronutrientId[] {
+  if (!Array.isArray(raw)) {
+    return [...PRIMARY_MICRONUTRIENT_IDS];
+  }
+  const seen = new Set<MicronutrientId>();
+  const valid: MicronutrientId[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === 'string' &&
+      Object.prototype.hasOwnProperty.call(MICRONUTRIENT_DEFINITION_MAP, item)
+    ) {
+      const id = item as MicronutrientId;
+      if (!seen.has(id)) {
+        seen.add(id);
+        valid.push(id);
+      }
+    }
+  }
+  return valid;
+}
 
 export const DEFAULT_FOOD_PREFERENCES: UserFoodPreferences = {
   favoriteFoodIds: [],
@@ -96,27 +137,213 @@ export function normalizeDiaryRecord(rawDiary: DailyDiary): DailyDiary {
   };
 }
 
+export function normalizeHydrationLogRecord(
+  dateKey: string,
+  rawLog: Partial<DailyHydrationLog>
+): DailyHydrationLog {
+  const seenIds = new Set<string>();
+  const seenLinkIds = new Set<string>();
+  const entries: HydrationEntry[] = Array.isArray(rawLog.entries)
+    ? rawLog.entries
+        .filter((e): e is HydrationEntry => {
+          if (!e || typeof e !== 'object') return false;
+          if (!Number.isFinite(e.volumeMl) || e.volumeMl <= 0) return false;
+          if (seenIds.has(e.id)) return false;
+          seenIds.add(e.id);
+          return true;
+        })
+        .map((e) => {
+          let linkId = e.hydrationLinkId ?? null;
+          if (linkId) {
+            if (seenLinkIds.has(linkId)) {
+              linkId = null; // Deduplicate duplicate link IDs safely
+            } else {
+              seenLinkIds.add(linkId);
+            }
+          }
+          return {
+            ...e,
+            date: e.date || dateKey,
+            hydrationLinkId: linkId,
+            estimatedWaterMl:
+              typeof e.estimatedWaterMl === 'number' && Number.isFinite(e.estimatedWaterMl)
+                ? e.estimatedWaterMl
+                : null,
+          };
+        })
+    : [];
+
+  return {
+    date: rawLog.date || dateKey,
+    entries,
+    customGoalSnapshotMl:
+      typeof rawLog.customGoalSnapshotMl === 'number' && rawLog.customGoalSnapshotMl > 0
+        ? rawLog.customGoalSnapshotMl
+        : null,
+    scientificTotalWaterRefMl:
+      typeof rawLog.scientificTotalWaterRefMl === 'number' && rawLog.scientificTotalWaterRefMl > 0
+        ? rawLog.scientificTotalWaterRefMl
+        : null,
+    scientificRefSourceId: rawLog.scientificRefSourceId ?? null,
+    updatedAt: rawLog.updatedAt ?? new Date().toISOString(),
+  };
+}
+
+/**
+ * Verifies 1:1 `hydrationLinkId` integrity between diaries and hydrationLogs.
+ * Removes dangling link IDs on either side without deleting any logged items/entries.
+ */
+export function sanitizeHydrationLinks(
+  diaries: Record<string, DailyDiary>,
+  hydrationLogs: Record<string, DailyHydrationLog>
+): {
+  diaries: Record<string, DailyDiary>;
+  hydrationLogs: Record<string, DailyHydrationLog>;
+} {
+  const nextDiaries: Record<string, DailyDiary> = { ...diaries };
+  const nextHydration: Record<string, DailyHydrationLog> = { ...hydrationLogs };
+
+  const allDates = new Set([...Object.keys(nextDiaries), ...Object.keys(nextHydration)]);
+  for (const dateKey of allDates) {
+    const d = nextDiaries[dateKey];
+    const h = nextHydration[dateKey];
+
+    const diaryLinkIds = new Set<string>();
+    if (d) {
+      for (const meal of d.meals) {
+        for (const item of meal.items) {
+          if (item.hydrationLinkId) diaryLinkIds.add(item.hydrationLinkId);
+        }
+      }
+    }
+
+    const hydLinkIds = new Set<string>();
+    if (h) {
+      for (const entry of h.entries) {
+        if (entry.hydrationLinkId) hydLinkIds.add(entry.hydrationLinkId);
+      }
+    }
+
+    if (d) {
+      const seenItemLinks = new Set<string>();
+      nextDiaries[dateKey] = {
+        ...d,
+        meals: d.meals.map((meal) => {
+          const nextItems = meal.items.map((item) => {
+            if (!item.hydrationLinkId) return item;
+            if (!hydLinkIds.has(item.hydrationLinkId) || seenItemLinks.has(item.hydrationLinkId)) {
+              return { ...item, hydrationLinkId: null };
+            }
+            seenItemLinks.add(item.hydrationLinkId);
+            return item;
+          });
+          return { ...meal, items: nextItems, actualItems: nextItems };
+        }),
+      };
+    }
+
+    if (h) {
+      nextHydration[dateKey] = {
+        ...h,
+        entries: h.entries.map((entry) => {
+          if (!entry.hydrationLinkId) return entry;
+          if (!diaryLinkIds.has(entry.hydrationLinkId)) {
+            return {
+              ...entry,
+              hydrationLinkId: null,
+              linkedMealItemId: null,
+              linkedMealType: null,
+            };
+          }
+          return entry;
+        }),
+      };
+    }
+  }
+
+  return { diaries: nextDiaries, hydrationLogs: nextHydration };
+}
+
 export function ensureV2StorageMigration(): void {
   try {
     const currentVer = window.localStorage.getItem(STORAGE_KEYS_V2.SCHEMA_VERSION);
     if (currentVer !== SCHEMA_VERSION) {
-      // Preserve v0.1 profile and migrate v0.2 diaries safely
+      // 1. Validate everything in memory BEFORE writing anything
       loadUserProfile();
       const rawDiaries = safeGetJson<Record<string, DailyDiary>>(STORAGE_KEYS_V2.DIARIES, {});
-      const migrated: Record<string, DailyDiary> = {};
+      const migratedDiaries: Record<string, DailyDiary> = {};
       for (const [dateKey, diary] of Object.entries(rawDiaries)) {
         if (diary && typeof diary === 'object') {
-          migrated[dateKey] = normalizeDiaryRecord(diary);
+          // NEVER backfill micronutrients into historical v0.2 snapshots!
+          migratedDiaries[dateKey] = normalizeDiaryRecord(diary);
         }
       }
-      if (Object.keys(migrated).length > 0) {
-        saveDiaries(migrated);
+
+      const rawHydration = safeGetJson<Record<string, DailyHydrationLog>>(
+        STORAGE_KEYS_V2.HYDRATION_LOGS,
+        {}
+      );
+      const migratedHydration: Record<string, DailyHydrationLog> = {};
+      for (const [dateKey, log] of Object.entries(rawHydration)) {
+        if (log && typeof log === 'object') {
+          migratedHydration[dateKey] = normalizeHydrationLogRecord(dateKey, log);
+        }
+      }
+
+      const sanitized = sanitizeHydrationLinks(migratedDiaries, migratedHydration);
+
+      // 2. Write only after full validation succeeds (idempotent)
+      if (Object.keys(sanitized.diaries).length > 0) {
+        saveDiaries(sanitized.diaries);
+      }
+      if (!window.localStorage.getItem(STORAGE_KEYS_V2.HYDRATION_LOGS)) {
+        saveHydrationLogs(sanitized.hydrationLogs);
+      } else if (Object.keys(sanitized.hydrationLogs).length > 0) {
+        saveHydrationLogs(sanitized.hydrationLogs);
+      }
+      if (!window.localStorage.getItem(STORAGE_KEYS_V2.HYDRATION_SETTINGS)) {
+        saveHydrationSettings(DEFAULT_HYDRATION_SETTINGS);
       }
       window.localStorage.setItem(STORAGE_KEYS_V2.SCHEMA_VERSION, SCHEMA_VERSION);
     }
   } catch {
-    // Ignore in non-browser/test environments
+    // Keep existing storage completely untouched if migration fails
   }
+}
+
+export function loadHydrationLogs(): Record<string, DailyHydrationLog> {
+  const raw = safeGetJson<Record<string, DailyHydrationLog>>(STORAGE_KEYS_V2.HYDRATION_LOGS, {});
+  const normalized: Record<string, DailyHydrationLog> = {};
+  for (const [dateKey, log] of Object.entries(raw)) {
+    if (log && typeof log === 'object') {
+      normalized[dateKey] = normalizeHydrationLogRecord(dateKey, log);
+    }
+  }
+  return normalized;
+}
+
+export function saveHydrationLogs(logs: Record<string, DailyHydrationLog>) {
+  return safeSetJson(STORAGE_KEYS_V2.HYDRATION_LOGS, logs);
+}
+
+export function loadHydrationSettings(): HydrationGoalSettings {
+  const raw = safeGetJson<Partial<HydrationGoalSettings>>(
+    STORAGE_KEYS_V2.HYDRATION_SETTINGS,
+    DEFAULT_HYDRATION_SETTINGS
+  );
+  return {
+    enabled: Boolean(raw.enabled),
+    customBeverageGoalMl:
+      typeof raw.customBeverageGoalMl === 'number' &&
+      Number.isFinite(raw.customBeverageGoalMl) &&
+      raw.customBeverageGoalMl > 0
+        ? raw.customBeverageGoalMl
+        : null,
+  };
+}
+
+export function saveHydrationSettings(settings: HydrationGoalSettings) {
+  return safeSetJson(STORAGE_KEYS_V2.HYDRATION_SETTINGS, settings);
 }
 
 export function loadDiaries(): Record<string, DailyDiary> {
@@ -162,10 +389,23 @@ export function saveFoodPreferences(prefs: UserFoodPreferences) {
 }
 
 export function loadAppSettingsV2(): AppSettingsV2 {
-  return safeGetJson<AppSettingsV2>(
+  const raw = safeGetJson<Partial<AppSettingsV2>>(
     STORAGE_KEYS_V2.APP_SETTINGS,
     DEFAULT_APP_SETTINGS_V2
   );
+  return {
+    timezone:
+      typeof raw.timezone === 'string' && raw.timezone.trim()
+        ? raw.timezone
+        : DEFAULT_APP_SETTINGS_V2.timezone,
+    macroDisplayMode:
+      raw.macroDisplayMode === 'grams' ||
+      raw.macroDisplayMode === 'kcal' ||
+      raw.macroDisplayMode === 'percent'
+        ? raw.macroDisplayMode
+        : DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
+    trackedMicronutrientIds: normalizeTrackedMicronutrientIds(raw.trackedMicronutrientIds),
+  };
 }
 
 export function saveAppSettingsV2(settings: AppSettingsV2) {
@@ -181,6 +421,10 @@ export interface FullExportPayloadV2 {
   customRecipes: CustomRecipe[];
   preferences: UserFoodPreferences;
   appSettings: AppSettingsV2;
+  /** v0.3 hydration logs (optional when importing v0.1/v0.2 backups) */
+  hydrationLogs?: Record<string, DailyHydrationLog>;
+  /** v0.3 hydration goal settings (optional when importing v0.1/v0.2 backups) */
+  hydrationSettings?: HydrationGoalSettings;
 }
 
 export function exportAllDataJson(): string {
@@ -193,6 +437,8 @@ export function exportAllDataJson(): string {
     customRecipes: loadCustomRecipes(),
     preferences: loadFoodPreferences(),
     appSettings: loadAppSettingsV2(),
+    hydrationLogs: loadHydrationLogs(),
+    hydrationSettings: loadHydrationSettings(),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -204,40 +450,91 @@ export function validateAndImportDataJson(rawJson: string): {
 } {
   try {
     const parsed = JSON.parse(rawJson) as Partial<FullExportPayloadV2>;
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { ok: false, error: 'Tệp JSON không đúng định dạng đối tượng.' };
     }
-    if (!parsed.profile || typeof parsed.profile.heightCm !== 'number' || typeof parsed.profile.weightKg !== 'number') {
+    if (
+      !parsed.profile ||
+      typeof parsed.profile !== 'object' ||
+      typeof parsed.profile.heightCm !== 'number' ||
+      typeof parsed.profile.weightKg !== 'number'
+    ) {
       return { ok: false, error: 'Thiếu dữ liệu hồ sơ hợp lệ trong tệp sao lưu.' };
     }
-    if (!parsed.diaries || typeof parsed.diaries !== 'object') {
+    // Support v0.1 profile-only backup if diaries is missing ONLY when schemaVersion starts with '1.'
+    const isV1ProfileOnly =
+      typeof parsed.schemaVersion === 'string' &&
+      parsed.schemaVersion.startsWith('1.') &&
+      parsed.diaries === undefined;
+
+    if (!isV1ProfileOnly && (!parsed.diaries || typeof parsed.diaries !== 'object' || Array.isArray(parsed.diaries))) {
       return { ok: false, error: 'Thiếu cấu trúc nhật ký ăn uống trong tệp sao lưu.' };
     }
 
+    if (
+      parsed.hydrationLogs !== undefined &&
+      (typeof parsed.hydrationLogs !== 'object' || parsed.hydrationLogs === null || Array.isArray(parsed.hydrationLogs))
+    ) {
+      return { ok: false, error: 'Cấu trúc dữ liệu nước uống (hydrationLogs) không hợp lệ.' };
+    }
+
     const normalizedDiaries: Record<string, DailyDiary> = {};
-    for (const [dateKey, diary] of Object.entries(parsed.diaries)) {
+    for (const [dateKey, diary] of Object.entries(parsed.diaries ?? {})) {
       if (diary && typeof diary === 'object') {
         normalizedDiaries[dateKey] = normalizeDiaryRecord(diary);
       }
     }
 
+    const normalizedHydration: Record<string, DailyHydrationLog> = {};
+    for (const [dateKey, log] of Object.entries(parsed.hydrationLogs ?? {})) {
+      if (log && typeof log === 'object') {
+        normalizedHydration[dateKey] = normalizeHydrationLogRecord(dateKey, log);
+      }
+    }
+
+    const sanitized = sanitizeHydrationLinks(normalizedDiaries, normalizedHydration);
+
+    const normalizedHydrationSettings: HydrationGoalSettings = parsed.hydrationSettings
+      ? {
+          enabled: Boolean(parsed.hydrationSettings.enabled),
+          customBeverageGoalMl:
+            typeof parsed.hydrationSettings.customBeverageGoalMl === 'number' &&
+            Number.isFinite(parsed.hydrationSettings.customBeverageGoalMl) &&
+            parsed.hydrationSettings.customBeverageGoalMl > 0
+              ? parsed.hydrationSettings.customBeverageGoalMl
+              : null,
+        }
+      : DEFAULT_HYDRATION_SETTINGS;
+
     const normalized: FullExportPayloadV2 = {
       schemaVersion: SCHEMA_VERSION,
       exportedAt: parsed.exportedAt ?? new Date().toISOString(),
       profile: parsed.profile,
-      diaries: normalizedDiaries,
+      diaries: sanitized.diaries,
       customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
       customRecipes: Array.isArray(parsed.customRecipes) ? parsed.customRecipes : [],
       preferences: parsed.preferences ?? DEFAULT_FOOD_PREFERENCES,
-      appSettings: parsed.appSettings ?? DEFAULT_APP_SETTINGS_V2,
+      appSettings: {
+        timezone: parsed.appSettings?.timezone ?? DEFAULT_APP_SETTINGS_V2.timezone,
+        macroDisplayMode:
+          parsed.appSettings?.macroDisplayMode ?? DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
+        trackedMicronutrientIds: normalizeTrackedMicronutrientIds(
+          parsed.appSettings?.trackedMicronutrientIds
+        ),
+      },
+      hydrationLogs: sanitized.hydrationLogs,
+      hydrationSettings: normalizedHydrationSettings,
     };
 
+    // Write only after all validations passed!
     saveUserProfile(normalized.profile);
     saveDiaries(normalized.diaries);
     saveCustomFoods(normalized.customFoods);
     saveCustomRecipes(normalized.customRecipes);
     saveFoodPreferences(normalized.preferences);
     saveAppSettingsV2(normalized.appSettings);
+    saveHydrationLogs(normalized.hydrationLogs ?? {});
+    saveHydrationSettings(normalized.hydrationSettings ?? DEFAULT_HYDRATION_SETTINGS);
     window.localStorage.setItem(STORAGE_KEYS_V2.SCHEMA_VERSION, SCHEMA_VERSION);
 
     return { ok: true, imported: normalized };
@@ -302,5 +599,117 @@ export function exportDiariesToCsv(diaries: Record<string, DailyDiary>): string 
 
   const csvBody = [header, ...rows].map((r) => r.map(escapeCsv).join(',')).join('\r\n');
   // Add UTF-8 BOM so Vietnamese characters render properly in Excel
+  return `\uFEFF${csvBody}`;
+}
+
+/**
+ * v0.3 dedicated CSV export for Micronutrients (keeps v0.2 diary CSV columns 100% untouched).
+ */
+export function exportMicronutrientsToCsv(
+  diaries: Record<string, DailyDiary>,
+  allFoods: Food[]
+): string {
+  const header = [
+    'Ngày',
+    'Trạng thái nhật ký',
+    'Vi chất',
+    'Nhóm',
+    'Đơn vị',
+    'Tổng đã biết',
+    'Số món có dữ liệu',
+    'Tổng số món',
+    'Mốc tham chiếu',
+    'Loại mốc',
+    'Trạng thái đánh giá',
+    'Ghi chú nguồn/ước tính',
+  ];
+
+  const rows: string[][] = [];
+  const sortedDates = Object.keys(diaries).sort();
+  for (const date of sortedDates) {
+    const diary = diaries[date];
+    const summary = summarizeDailyMicronutrients(diary, allFoods);
+    if (summary.totalFoodItems === 0) continue;
+    const dayStatus = diary.isComplete ? 'Hoàn thành' : 'Đang theo dõi';
+
+    for (const item of summary.items) {
+      const notes: string[] = [];
+      if (item.hasEstimatedData) notes.push('Có ước tính');
+      if (item.hasUserEnteredData) notes.push('Có dữ liệu người dùng nhập');
+      if (summary.hasRetrospectiveEstimate) notes.push('Có ước tính hồi cứu');
+
+      rows.push([
+        date,
+        dayStatus,
+        item.nutrient.labelVi,
+        item.nutrient.group === 'vitamin' ? 'Vitamin' : 'Khoáng chất',
+        item.nutrient.unit,
+        item.totalKnown !== null ? String(Math.round(item.totalKnown * 100) / 100) : '',
+        String(item.coveredItemCount),
+        String(item.totalItemCount),
+        item.targetRef ? String(item.targetRef.value) : '',
+        item.targetRef ? item.targetRef.kind : '',
+        item.statusLabel,
+        notes.join('; '),
+      ]);
+    }
+  }
+
+  const escapeCsv = (cell: string) => {
+    const needsQuotes = cell.includes(',') || cell.includes('"') || cell.includes('\n');
+    const escaped = cell.replace(/"/g, '""');
+    return needsQuotes ? `"${escaped}"` : escaped;
+  };
+  const csvBody = [header, ...rows].map((r) => r.map(escapeCsv).join(',')).join('\r\n');
+  return `\uFEFF${csvBody}`;
+}
+
+/**
+ * v0.3 dedicated CSV export for Hydration entries.
+ */
+export function exportHydrationToCsv(
+  hydrationLogs: Record<string, DailyHydrationLog>
+): string {
+  const header = [
+    'Ngày',
+    'Giờ',
+    'Loại đồ uống',
+    'Tên đồ uống',
+    'Thể tích ghi nhận (mL)',
+    'Nước ước tính (mL)',
+    'Trạng thái ước tính nước',
+    'Liên kết nhật ký bữa ăn',
+    'Ghi chú',
+  ];
+
+  const rows: string[][] = [];
+  const sortedDates = Object.keys(hydrationLogs).sort();
+  for (const date of sortedDates) {
+    const log = hydrationLogs[date];
+    for (const e of log.entries) {
+      rows.push([
+        e.date,
+        e.time,
+        BEVERAGE_TYPE_MAP_V3[e.beverageType]?.labelVi ?? e.beverageType,
+        e.label,
+        String(e.volumeMl),
+        e.estimatedWaterMl !== null ? String(Math.round(e.estimatedWaterMl * 10) / 10) : '',
+        e.waterEstimateStatus === 'verified'
+          ? 'Đã xác minh'
+          : e.waterEstimateStatus === 'estimated'
+          ? 'Ước tính'
+          : 'Thiếu dữ liệu',
+        e.hydrationLinkId ? `Có (${e.linkedMealType ?? ''})` : 'Không',
+        e.notes ?? '',
+      ]);
+    }
+  }
+
+  const escapeCsv = (cell: string) => {
+    const needsQuotes = cell.includes(',') || cell.includes('"') || cell.includes('\n');
+    const escaped = cell.replace(/"/g, '""');
+    return needsQuotes ? `"${escaped}"` : escaped;
+  };
+  const csvBody = [header, ...rows].map((r) => r.map(escapeCsv).join(',')).join('\r\n');
   return `\uFEFF${csvBody}`;
 }

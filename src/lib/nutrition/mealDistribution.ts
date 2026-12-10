@@ -103,6 +103,28 @@ function buildSuggestedDishes(mealId: string, foodNames: string[]): string[] {
   ];
 }
 
+function allocateGramsAcrossMeals(totalGrams: number, percentages: number[]): number[] {
+  const safeTotal = Math.max(0, Math.round(totalGrams));
+  if (percentages.length === 0 || safeTotal === 0) {
+    return percentages.map(() => 0);
+  }
+  const exact = percentages.map((pct) => (safeTotal * pct) / 100);
+  const floors = exact.map((v) => Math.floor(v));
+  let remainder = safeTotal - floors.reduce((s, v) => s + v, 0);
+
+  const ranked = exact
+    .map((v, idx) => ({ idx, frac: v - floors[idx], pct: percentages[idx] }))
+    .sort((a, b) => b.frac - a.frac || b.pct - a.pct);
+
+  let cursor = 0;
+  while (remainder > 0 && ranked.length > 0) {
+    floors[ranked[cursor % ranked.length].idx] += 1;
+    remainder -= 1;
+    cursor += 1;
+  }
+  return floors;
+}
+
 export function calculateMealDistribution(params: {
   mealsPerDay: 3 | 4 | 5 | 6;
   customPercentages?: number[] | null;
@@ -127,16 +149,22 @@ export function calculateMealDistribution(params: {
     percentages[percentages.length - 1] += 100 - pctSum;
   }
 
-  // Filter edible portions (exclude pure water from calorie meal splits, keep for beverages)
-  const ediblePortions = dailyPortions.items.filter((it) => it.food.group !== 'beverages');
+  // Filter edible portions with > 0g (exclude pure water and 0g unused items from calorie meal splits)
+  const ediblePortions = dailyPortions.items.filter(
+    (it) => it.food.group !== 'beverages' && it.grams > 0
+  );
+
+  // Pre-allocate each edible food across meals via largest-remainder so sum(meal grams) === daily portion grams EXACTLY
+  const gramsMatrix: number[][] = ediblePortions.map((portion) =>
+    allocateGramsAcrossMeals(portion.grams, percentages)
+  );
 
   const meals: MealPlanItem[] = slots.map((slot, index) => {
     const pct = percentages[index];
     const ratio = pct / 100;
-    // Allocate each food according to the meal's share of daily energy.
     const foods: MealFoodAllocation[] = [];
-    ediblePortions.forEach((portion) => {
-      const grams = Math.round(portion.grams * ratio);
+    ediblePortions.forEach((portion, pIdx) => {
+      const grams = gramsMatrix[pIdx][index];
       if (grams > 0) {
         const factor = grams / 100;
         foods.push({

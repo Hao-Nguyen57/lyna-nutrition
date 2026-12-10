@@ -49,11 +49,11 @@ export const MacroProgressCard: React.FC<MacroProgressCardProps> = ({
       </div>
 
       <div className="mt-3">
-        <div className="flex items-baseline justify-between text-xs mb-1.5">
-          <span className="font-bold text-slate-900 text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs mb-1.5">
+          <span className="font-bold text-slate-900 text-sm whitespace-nowrap">
             {consumedG !== null ? formatVal(actualG) : 'Chưa có DL'}
           </span>
-          <span className="text-slate-500">Mục tiêu: {formatVal(targetG)}</span>
+          <span className="text-slate-500 whitespace-nowrap">Mục tiêu: {formatVal(targetG)}</span>
         </div>
 
         <div className="h-2.5 w-full rounded-full bg-[#F3F6F5] overflow-hidden">
@@ -64,13 +64,13 @@ export const MacroProgressCard: React.FC<MacroProgressCardProps> = ({
         </div>
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
-        <span>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+        <span className="whitespace-nowrap">
           {remainingG >= 0
-            ? `${isApproximate ? 'Còn lại (theo DL đã biết): ~' : 'Còn lại: '}${formatVal(remainingG)}`
+            ? `${isApproximate ? 'Còn lại (DL đã biết): ~' : 'Còn lại: '}${formatVal(remainingG)}`
             : `Vượt: ${formatVal(Math.abs(remainingG))}`}
         </span>
-        <span>
+        <span className="whitespace-nowrap">
           {consumedG !== null ? `${Math.round(actualG * kcalPerGram)} kcal` : 'Thiếu Macro'}
         </span>
       </div>

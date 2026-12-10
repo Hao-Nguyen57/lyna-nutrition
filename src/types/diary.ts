@@ -1,4 +1,9 @@
 import { NutrientValues } from './food';
+import {
+  DailyMicronutrientReferenceSnapshot,
+  FoodNutrientStatus,
+  MealItemMicronutrientsSnapshot,
+} from './micronutrients';
 import { NutritionGoalId } from './user';
 
 export type MealTypeId =
@@ -36,6 +41,14 @@ export interface MealItem {
   weightG: number;
   nutrientsSnapshot: NutrientValues;
   incompleteMacros?: boolean;
+  /** Frozen v0.3 micronutrient snapshot captured at log time (never auto-backfilled on old v0.2 records) */
+  micronutrientsSnapshot?: MealItemMicronutrientsSnapshot;
+  /** Frozen v0.3 estimated water content (g ≈ mL) from food moisture at log time */
+  waterContentG?: number | null;
+  waterContentStatus?: FoodNutrientStatus;
+  micronutrientDataVersion?: string;
+  /** Stable 1:1 link ID with a HydrationEntry so caloric beverages never double-count */
+  hydrationLinkId?: string | null;
   entryMethod: EntryMethod;
   createdAt: string;
   updatedAt: string;
@@ -158,6 +171,10 @@ export interface DailyDiary {
   redistributionMode: RedistributionMode;
   customRedistributionPercentages: Record<string, number> | null;
   redistribution: MealRedistribution | null;
+  /** Frozen v0.3 micronutrient & water reference snapshot for this day's profile */
+  micronutrientReferenceSnapshot?: DailyMicronutrientReferenceSnapshot;
+  /** Opt-in retrospective micronutrient estimates stored separately without mutating original MealItems */
+  retrospectiveMicronutrientEstimates?: Record<string, MealItemMicronutrientsSnapshot>;
   isComplete: boolean;
   createdAt: string;
   updatedAt: string;
@@ -179,6 +196,9 @@ export interface CustomRecipe {
   totalCookedWeightG: number | null;
   servings: number;
   perServingNutrients: NutrientValues;
+  perServingMicronutrients?: MealItemMicronutrientsSnapshot;
+  perServingWaterG?: number | null;
+  hasPartialMicronutrientData?: boolean;
   isEstimated: boolean;
   notes?: string;
   createdAt: string;

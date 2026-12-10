@@ -9,6 +9,8 @@ import {
   addMealItemToDiary,
   addPlannedItemToMeal,
   addSnackMealToDiary,
+  attachHydrationLinkToMealItem,
+  canAddFoodToMeal,
   completeMealInDiary,
   confirmPlannedItemAsEaten,
   copyMealFromSourceDiary,
@@ -17,6 +19,7 @@ import {
   duplicateMealItemInDiary,
   removeMealItemFromDiary,
   removePlannedItemFromMeal,
+  replaceMealItemInDiary,
   restoreMealInDiary,
   skipMealInDiary,
   summarizeDailyDiary,
@@ -31,20 +34,46 @@ import {
   computeMealRedistribution,
 } from '../lib/diary/redistributionEngine';
 import {
+  addHydrationEntryToLog,
+  BEVERAGE_TYPE_MAP_V3,
+  createEmptyHydrationLog,
+  getCurrentLocalTimeHHMM,
+  inferBeverageTypeFromFood,
+  removeHydrationEntryFromLog,
+  summarizeDailyHydration,
+  updateHydrationEntryInLog,
+} from '../lib/hydration/hydrationEngine';
+import {
+  buildRetrospectiveMicronutrientEstimates,
+  summarizeDailyMicronutrients,
+} from '../lib/micronutrients/micronutrientEngine';
+import { buildDailyMicronutrientReferenceSnapshot } from '../lib/micronutrients/referenceResolver';
+import {
+  MICRONUTRIENT_DEFINITIONS,
+  PRIMARY_MICRONUTRIENT_IDS,
+} from '../data/micronutrientDefinitions';
+import {
   AppSettingsV2,
   ensureV2StorageMigration,
   exportAllDataJson,
   exportDiariesToCsv,
+  exportHydrationToCsv,
+  exportMicronutrientsToCsv,
   loadAppSettingsV2,
   loadCustomFoods,
   loadCustomRecipes,
   loadDiaries,
   loadFoodPreferences,
+  loadHydrationLogs,
+  loadHydrationSettings,
+  normalizeTrackedMicronutrientIds,
   saveAppSettingsV2,
   saveCustomFoods,
   saveCustomRecipes,
   saveDiaries,
   saveFoodPreferences,
+  saveHydrationLogs,
+  saveHydrationSettings,
   validateAndImportDataJson,
 } from '../services/storageV2';
 import {
@@ -56,6 +85,12 @@ import {
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
+import {
+  BeverageTypeId,
+  DailyHydrationLog,
+  HydrationGoalSettings,
+} from '../types/hydration';
+import { MicronutrientId } from '../types/micronutrients';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { UserProfile } from '../types/user';
 
@@ -109,12 +144,34 @@ export function useFoodDiary(
   const [preferences, setPreferences] = useState<UserFoodPreferences>(() =>
     loadFoodPreferences()
   );
+  const [hydrationLogs, setHydrationLogs] = useState<Record<string, DailyHydrationLog>>(() =>
+    loadHydrationLogs()
+  );
+  const [hydrationSettings, setHydrationSettings] = useState<HydrationGoalSettings>(() =>
+    loadHydrationSettings()
+  );
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  // Live refs so rapid back-to-back mutations (e.g., logging 2 identical glasses of milk)
+  // always validate against the latest state without stale-closure races.
+  const diariesRef = useRef<Record<string, DailyDiary>>(diaries);
+  diariesRef.current = diaries;
+  const hydrationLogsRef = useRef<Record<string, DailyHydrationLog>>(hydrationLogs);
+  hydrationLogsRef.current = hydrationLogs;
+  const hydrationLinkSeqRef = useRef<number>(0);
 
   useEffect(() => {
     const res = saveDiaries(diaries);
     if (!res.ok && res.error) setStorageWarning(res.error);
   }, [diaries]);
+
+  useEffect(() => {
+    saveHydrationLogs(hydrationLogs);
+  }, [hydrationLogs]);
+
+  useEffect(() => {
+    saveHydrationSettings(hydrationSettings);
+  }, [hydrationSettings]);
 
   useEffect(() => {
     saveCustomFoods(customFoods);
@@ -244,6 +301,57 @@ export function useFoodDiary(
 
   const todaySummary = useMemo(() => summarizeDailyDiary(todayDiary), [todayDiary]);
 
+  const currentMicroRefSnapshot = useMemo(
+    () => buildDailyMicronutrientReferenceSnapshot(profile),
+    [profile]
+  );
+
+  const activeMicronutrientSummary = useMemo(
+    () =>
+      summarizeDailyMicronutrients(
+        activeDiary,
+        allFoods,
+        selectedDate === todayStr ? currentMicroRefSnapshot : undefined
+      ),
+    [activeDiary, allFoods, selectedDate, todayStr, currentMicroRefSnapshot]
+  );
+
+  const todayMicronutrientSummary = useMemo(
+    () => summarizeDailyMicronutrients(todayDiary, allFoods, currentMicroRefSnapshot),
+    [todayDiary, allFoods, currentMicroRefSnapshot]
+  );
+
+  const activeHydrationLog = useMemo(
+    () =>
+      hydrationLogs[selectedDate] ??
+      createEmptyHydrationLog(selectedDate, profile, hydrationSettings),
+    [hydrationLogs, selectedDate, profile, hydrationSettings]
+  );
+
+  const activeHydrationSummary = useMemo(
+    () =>
+      summarizeDailyHydration(
+        hydrationLogs[selectedDate] ?? null,
+        activeDiary,
+        profile,
+        hydrationSettings,
+        selectedDate === todayStr
+      ),
+    [hydrationLogs, selectedDate, activeDiary, profile, hydrationSettings, todayStr]
+  );
+
+  const todayHydrationSummary = useMemo(
+    () =>
+      summarizeDailyHydration(
+        hydrationLogs[todayStr] ?? null,
+        todayDiary,
+        profile,
+        hydrationSettings,
+        true
+      ),
+    [hydrationLogs, todayStr, todayDiary, profile, hydrationSettings]
+  );
+
   const activeInsights = useMemo(
     () => generateDailyInsights(activeDiary, activeSummary),
     [activeDiary, activeSummary]
@@ -353,10 +461,17 @@ export function useFoodDiary(
       portionId: string | null;
       portionLabel?: string;
       entryMethod: EntryMethod;
-    }) => {
+      allowRapidDuplicate?: boolean;
+    }): { ok: boolean; error?: string } => {
       const targetDate = params.date ?? selectedDate;
       if (isFutureDateString(targetDate, appSettings.timezone)) {
         return { ok: false, error: 'Không thể nhập món ăn vào ngày tương lai.' };
+      }
+
+      const currentBase = ensureDiaryForMutation(diariesRef.current, targetDate);
+      const eligibility = canAddFoodToMeal(currentBase, params.mealType);
+      if (!eligibility.ok) {
+        return { ok: false, error: eligibility.error };
       }
 
       const item = createMealItemFromFood({
@@ -369,7 +484,9 @@ export function useFoodDiary(
       });
 
       mutateSelectedDiary(targetDate, (base) =>
-        addMealItemToDiary(base, params.mealType, item)
+        addMealItemToDiary(base, params.mealType, item, {
+          allowRapidDuplicate: params.allowRapidDuplicate,
+        })
       );
 
       setPreferences((prev) => ({
@@ -382,26 +499,391 @@ export function useFoodDiary(
 
       return { ok: true };
     },
-    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+    [selectedDate, appSettings.timezone, ensureDiaryForMutation, mutateSelectedDiary]
   );
 
   const updateItemWeight = useCallback(
     (mealType: MealTypeId, itemId: string, newWeightG: number, foodId: string) => {
       const food = allFoods.find((f) => f.id === foodId);
+      let linkedHydrationId: string | null = null;
+      const existingMeal = activeDiary.meals.find((m) => m.mealType === mealType);
+      const existingItem = existingMeal?.items.find((it) => it.id === itemId);
+      if (existingItem?.hydrationLinkId) {
+        linkedHydrationId = existingItem.hydrationLinkId;
+      }
+
       mutateSelectedDiary(selectedDate, (base) =>
-        updateMealItemWeight(base, mealType, itemId, newWeightG, food?.nutrientsPer100g)
+        updateMealItemWeight(base, mealType, itemId, newWeightG, food?.nutrientsPer100g, food)
       );
+
+      // Keep linked HydrationEntry volume synchronized if linked 1:1
+      if (linkedHydrationId && food && food.densityGPerMl && food.densityGPerMl > 0) {
+        const syncedVolumeMl = Math.round((newWeightG / food.densityGPerMl) * 10) / 10;
+        setHydrationLogs((prev) => {
+          const log = prev[selectedDate];
+          if (!log) return prev;
+          const targetEntry = log.entries.find((e) => e.hydrationLinkId === linkedHydrationId);
+          if (!targetEntry) return prev;
+          const res = updateHydrationEntryInLog(
+            log,
+            targetEntry.id,
+            { volumeMl: syncedVolumeMl },
+            food
+          );
+          return res.ok ? { ...prev, [selectedDate]: res.log } : prev;
+        });
+      }
     },
-    [allFoods, selectedDate, mutateSelectedDiary]
+    [allFoods, activeDiary, selectedDate, mutateSelectedDiary]
   );
 
   const removeItem = useCallback(
     (mealType: MealTypeId, itemId: string) => {
+      const existingMeal = activeDiary.meals.find((m) => m.mealType === mealType);
+      const existingItem = existingMeal?.items.find((it) => it.id === itemId);
+      const linkedHydrationId = existingItem?.hydrationLinkId ?? null;
+
       mutateSelectedDiary(selectedDate, (base) =>
         removeMealItemFromDiary(base, mealType, itemId)
       );
+
+      if (linkedHydrationId) {
+        setHydrationLogs((prev) => {
+          const log = prev[selectedDate];
+          if (!log) return prev;
+          const entry = log.entries.find((e) => e.hydrationLinkId === linkedHydrationId);
+          if (!entry) return prev;
+          return { ...prev, [selectedDate]: removeHydrationEntryFromLog(log, entry.id) };
+        });
+      }
     },
-    [selectedDate, mutateSelectedDiary]
+    [activeDiary, selectedDate, mutateSelectedDiary]
+  );
+
+  const replaceMealItem = useCallback(
+    (params: {
+      mealType: MealTypeId;
+      oldItemId: string;
+      food: Food;
+      weightG: number;
+      entryMethod?: EntryMethod;
+    }) => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      const newItem = createMealItemFromFood({
+        food: params.food,
+        weightG: params.weightG,
+        quantity: params.weightG,
+        portionId: null,
+        entryMethod: params.entryMethod ?? 'recommendation',
+      });
+      mutateSelectedDiary(selectedDate, (base) =>
+        replaceMealItemInDiary(base, params.mealType, params.oldItemId, newItem)
+      );
+    },
+    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+  );
+
+  const addHydrationEntry = useCallback(
+    (params: {
+      date?: string;
+      volumeMl: number;
+      time?: string;
+      beverageType: BeverageTypeId;
+      label?: string;
+      notes?: string;
+      alsoLogToMealType?: MealTypeId | null;
+      linkedFoodId?: string | null;
+      allowRapidDuplicate?: boolean;
+    }): { ok: boolean; error?: string } => {
+      const targetDate = params.date ?? selectedDate;
+      if (isFutureDateString(targetDate, appSettings.timezone)) {
+        return { ok: false, error: 'Không thể ghi đồ uống cho ngày tương lai.' };
+      }
+
+      const meta = BEVERAGE_TYPE_MAP_V3[params.beverageType];
+      const resolvedFoodId = params.linkedFoodId ?? meta.defaultFoodId;
+      const linkedFood = resolvedFoodId
+        ? allFoods.find((f) => f.id === resolvedFoodId) ?? null
+        : null;
+
+      // Plain water NEVER creates an empty 0-kcal meal item!
+      const shouldLinkToMeal =
+        params.beverageType !== 'plain_water' &&
+        Boolean(params.alsoLogToMealType) &&
+        Boolean(linkedFood);
+
+      // Validate meal eligibility BEFORE touching either hydrationLogs or diaries!
+      if (shouldLinkToMeal && params.alsoLogToMealType) {
+        const currentDiaryBase = ensureDiaryForMutation(diariesRef.current, targetDate);
+        const mealCheck = canAddFoodToMeal(currentDiaryBase, params.alsoLogToMealType);
+        if (!mealCheck.ok) {
+          return { ok: false, error: mealCheck.error };
+        }
+      }
+
+      const nowMs = Date.now();
+      const time = params.time || getCurrentLocalTimeHHMM(appSettings.timezone, new Date(nowMs));
+      hydrationLinkSeqRef.current += 1;
+      const linkId = shouldLinkToMeal
+        ? `hlink_${nowMs}_${hydrationLinkSeqRef.current}_${Math.random().toString(36).slice(2, 7)}`
+        : null;
+
+      let mealItem: ReturnType<typeof createMealItemFromFood> | null = null;
+      if (shouldLinkToMeal && linkedFood && params.alsoLogToMealType) {
+        const density = linkedFood.densityGPerMl ?? meta.densityGPerMl ?? 1;
+        const weightG = Math.round(params.volumeMl * density * 10) / 10;
+        mealItem = createMealItemFromFood({
+          food: linkedFood,
+          weightG,
+          quantity: params.volumeMl,
+          portionId: null,
+          portionLabel: `${params.volumeMl} mL`,
+          entryMethod: 'search',
+          hydrationLinkId: linkId,
+        });
+      }
+
+      // Validate hydration entry synchronously against latest ref BEFORE mutating either store (1:1 atomicity!)
+      const currentHydLog =
+        hydrationLogsRef.current[targetDate] ??
+        createEmptyHydrationLog(targetDate, profile, hydrationSettings);
+      const precheck = addHydrationEntryToLog(currentHydLog, {
+        volumeMl: params.volumeMl,
+        time,
+        beverageType: params.beverageType,
+        label: params.label,
+        notes: params.notes,
+        linkedFood,
+        linkedMealType: shouldLinkToMeal ? params.alsoLogToMealType : null,
+        linkedMealItemId: mealItem?.id ?? null,
+        hydrationLinkId: linkId,
+        allowRapidDuplicate: params.allowRapidDuplicate,
+        nowMs,
+      });
+
+      if (!precheck.ok || !precheck.entry) {
+        return { ok: false, error: precheck.error };
+      }
+
+      const committedEntry = precheck.entry;
+      const nextHydLogs = { ...hydrationLogsRef.current, [targetDate]: precheck.log };
+      hydrationLogsRef.current = nextHydLogs;
+      setHydrationLogs((prev) => {
+        const baseLog =
+          prev[targetDate] ?? createEmptyHydrationLog(targetDate, profile, hydrationSettings);
+        if (baseLog.entries.some((e) => e.id === committedEntry.id)) return prev;
+        return {
+          ...prev,
+          [targetDate]: {
+            ...baseLog,
+            entries: [...baseLog.entries, committedEntry],
+            updatedAt: committedEntry.updatedAt,
+          },
+        };
+      });
+
+      if (shouldLinkToMeal && mealItem && params.alsoLogToMealType) {
+        const linkedItem = mealItem;
+        const targetMealType = params.alsoLogToMealType;
+        mutateSelectedDiary(targetDate, (base) =>
+          // Hydration already passed duplicate validation above -> pass allowRapidDuplicate: true so 2 glasses link 1:1!
+          addMealItemToDiary(base, targetMealType, linkedItem, { allowRapidDuplicate: true })
+        );
+      }
+
+      return { ok: true };
+    },
+    [
+      selectedDate,
+      appSettings.timezone,
+      allFoods,
+      ensureDiaryForMutation,
+      mutateSelectedDiary,
+      profile,
+      hydrationSettings,
+    ]
+  );
+
+  const linkExistingMealItemToHydration = useCallback(
+    (mealType: MealTypeId, itemId: string): { ok: boolean; error?: string } => {
+      if (isFutureDateString(selectedDate, appSettings.timezone)) {
+        return { ok: false, error: 'Không thể liên kết ở ngày tương lai.' };
+      }
+      const meal = activeDiary.meals.find((m) => m.mealType === mealType);
+      const item = meal?.items.find((it) => it.id === itemId);
+      if (!item) return { ok: false, error: 'Không tìm thấy món ăn.' };
+      if (item.hydrationLinkId) {
+        return { ok: false, error: 'Đồ uống này đã được liên kết vào mục Nước uống.' };
+      }
+
+      const food = allFoods.find((f) => f.id === item.foodId) ?? null;
+      const beverageType = (food ? inferBeverageTypeFromFood(food) : null) ?? 'other_beverage';
+      const density =
+        food?.densityGPerMl ?? BEVERAGE_TYPE_MAP_V3[beverageType].densityGPerMl ?? 1;
+      const volumeMl = Math.max(1, Math.round(item.weightG / density));
+      const nowMs = Date.now();
+      const linkId = `hlink_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+
+      mutateSelectedDiary(selectedDate, (base) =>
+        attachHydrationLinkToMealItem(base, mealType, itemId, linkId)
+      );
+
+      let resObj: { ok: boolean; error?: string } = { ok: true };
+      setHydrationLogs((prev) => {
+        const baseLog =
+          prev[selectedDate] ?? createEmptyHydrationLog(selectedDate, profile, hydrationSettings);
+        const added = addHydrationEntryToLog(baseLog, {
+          volumeMl,
+          time: getCurrentLocalTimeHHMM(appSettings.timezone, new Date(nowMs)),
+          beverageType,
+          label: item.foodNameSnapshot,
+          linkedFood: food,
+          linkedMealType: mealType,
+          linkedMealItemId: item.id,
+          hydrationLinkId: linkId,
+          allowRapidDuplicate: true,
+          nowMs,
+        });
+        resObj = { ok: added.ok, error: added.error };
+        if (!added.ok) return prev;
+        return { ...prev, [selectedDate]: added.log };
+      });
+      return resObj;
+    },
+    [
+      selectedDate,
+      appSettings.timezone,
+      activeDiary,
+      allFoods,
+      mutateSelectedDiary,
+      profile,
+      hydrationSettings,
+    ]
+  );
+
+  const updateHydrationEntry = useCallback(
+    (
+      entryId: string,
+      patch: {
+        volumeMl?: number;
+        time?: string;
+        beverageType?: BeverageTypeId;
+        label?: string;
+        notes?: string;
+      }
+    ): { ok: boolean; error?: string } => {
+      const log = hydrationLogsRef.current[selectedDate] ?? hydrationLogs[selectedDate];
+      if (!log) return { ok: false, error: 'Không tìm thấy bản ghi nước uống.' };
+      const existing = log.entries.find((e) => e.id === entryId);
+      if (!existing) return { ok: false, error: 'Không tìm thấy bản ghi nước uống.' };
+
+      const linkedFood = existing.linkedFoodId
+        ? allFoods.find((f) => f.id === existing.linkedFoodId) ?? null
+        : null;
+
+      const updated = updateHydrationEntryInLog(log, entryId, patch, linkedFood);
+      if (!updated.ok) {
+        return { ok: false, error: updated.error };
+      }
+
+      hydrationLogsRef.current = { ...hydrationLogsRef.current, [selectedDate]: updated.log };
+      setHydrationLogs((prev) => {
+        const cur = prev[selectedDate];
+        if (!cur) return prev;
+        const next = updateHydrationEntryInLog(cur, entryId, patch, linkedFood);
+        return next.ok ? { ...prev, [selectedDate]: next.log } : prev;
+      });
+
+      // Keep linked MealItem weight synchronized if linked
+      if (
+        patch.volumeMl !== undefined &&
+        existing.hydrationLinkId &&
+        existing.linkedMealType &&
+        existing.linkedMealItemId &&
+        linkedFood
+      ) {
+        const density =
+          linkedFood.densityGPerMl ??
+          BEVERAGE_TYPE_MAP_V3[existing.beverageType].densityGPerMl ??
+          1;
+        const newWeightG = Math.max(1, Math.round(patch.volumeMl * density * 10) / 10);
+        const mealType = existing.linkedMealType;
+        const mealItemId = existing.linkedMealItemId;
+        mutateSelectedDiary(selectedDate, (base) =>
+          updateMealItemWeight(
+            base,
+            mealType,
+            mealItemId,
+            newWeightG,
+            linkedFood.nutrientsPer100g,
+            linkedFood
+          )
+        );
+      }
+
+      return { ok: true };
+    },
+    [hydrationLogs, selectedDate, allFoods, mutateSelectedDiary]
+  );
+
+  const removeHydrationEntry = useCallback(
+    (entryId: string, alsoRemoveLinkedMealItem = true) => {
+      const log = hydrationLogsRef.current[selectedDate] ?? hydrationLogs[selectedDate];
+      const existing = log?.entries.find((e) => e.id === entryId);
+
+      if (log) {
+        hydrationLogsRef.current = {
+          ...hydrationLogsRef.current,
+          [selectedDate]: removeHydrationEntryFromLog(log, entryId),
+        };
+      }
+      setHydrationLogs((prev) => {
+        const cur = prev[selectedDate];
+        if (!cur) return prev;
+        return { ...prev, [selectedDate]: removeHydrationEntryFromLog(cur, entryId) };
+      });
+
+      if (existing?.hydrationLinkId && existing.linkedMealType && existing.linkedMealItemId) {
+        if (alsoRemoveLinkedMealItem) {
+          mutateSelectedDiary(selectedDate, (base) =>
+            removeMealItemFromDiary(base, existing.linkedMealType!, existing.linkedMealItemId!)
+          );
+        } else {
+          mutateSelectedDiary(selectedDate, (base) =>
+            attachHydrationLinkToMealItem(
+              base,
+              existing.linkedMealType!,
+              existing.linkedMealItemId!,
+              null
+            )
+          );
+        }
+      }
+    },
+    [hydrationLogs, selectedDate, mutateSelectedDiary]
+  );
+
+  const applyRetrospectiveMicronutrientEstimate = useCallback(
+    (dateStr: string) => {
+      setDiaries((prev) => {
+        const d = prev[dateStr];
+        if (!d) return prev;
+        const estimates = buildRetrospectiveMicronutrientEstimates(d, allFoods);
+        if (Object.keys(estimates).length === 0) return prev;
+        return {
+          ...prev,
+          [dateStr]: {
+            ...d,
+            retrospectiveMicronutrientEstimates: {
+              ...(d.retrospectiveMicronutrientEstimates ?? {}),
+              ...estimates,
+            },
+            updatedAt: new Date().toISOString(),
+          },
+        };
+      });
+    },
+    [allFoods]
   );
 
   const duplicateItem = useCallback(
@@ -559,6 +1041,38 @@ export function useFoodDiary(
     [selectedDate, appSettings.timezone, diaries, mutateSelectedDiary]
   );
 
+  const trackedMicronutrientIds = useMemo(
+    () => normalizeTrackedMicronutrientIds(appSettings.trackedMicronutrientIds),
+    [appSettings.trackedMicronutrientIds]
+  );
+
+  const toggleTrackedMicronutrient = useCallback((id: MicronutrientId) => {
+    setAppSettings((prev) => {
+      const current = normalizeTrackedMicronutrientIds(prev.trackedMicronutrientIds);
+      const exists = current.includes(id);
+      const next = exists
+        ? current.filter((x) => x !== id)
+        : MICRONUTRIENT_DEFINITIONS.map((d) => d.id).filter(
+            (x) => x === id || current.includes(x)
+          );
+      return { ...prev, trackedMicronutrientIds: next };
+    });
+  }, []);
+
+  const setTrackedMicronutrientIds = useCallback((ids: MicronutrientId[]) => {
+    setAppSettings((prev) => ({
+      ...prev,
+      trackedMicronutrientIds: normalizeTrackedMicronutrientIds(ids),
+    }));
+  }, []);
+
+  const resetTrackedMicronutrients = useCallback(() => {
+    setAppSettings((prev) => ({
+      ...prev,
+      trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
+    }));
+  }, []);
+
   const toggleFavoriteFood = useCallback((foodId: string) => {
     setPreferences((prev) => {
       const exists = prev.favoriteFoodIds.includes(foodId);
@@ -617,10 +1131,19 @@ export function useFoodDiary(
 
   const clearAllDiaries = useCallback(() => {
     setDiaries({});
+    setHydrationLogs({});
   }, []);
 
   const exportJsonBackup = useCallback(() => exportAllDataJson(), []);
   const exportCsvBackup = useCallback(() => exportDiariesToCsv(diaries), [diaries]);
+  const exportMicronutrientsCsv = useCallback(
+    () => exportMicronutrientsToCsv(diaries, allFoods),
+    [diaries, allFoods]
+  );
+  const exportHydrationCsv = useCallback(
+    () => exportHydrationToCsv(hydrationLogs),
+    [hydrationLogs]
+  );
 
   const importJsonBackup = useCallback(
     (rawJson: string) => {
@@ -634,6 +1157,10 @@ export function useFoodDiary(
         setCustomRecipes(res.imported.customRecipes);
         setPreferences(res.imported.preferences);
         setAppSettings(res.imported.appSettings);
+        setHydrationLogs(res.imported.hydrationLogs ?? {});
+        if (res.imported.hydrationSettings) {
+          setHydrationSettings(res.imported.hydrationSettings);
+        }
       }
       return res;
     },
@@ -652,6 +1179,10 @@ export function useFoodDiary(
     preferences,
     appSettings,
     setAppSettings,
+    trackedMicronutrientIds,
+    toggleTrackedMicronutrient,
+    setTrackedMicronutrientIds,
+    resetTrackedMicronutrients,
     storageWarning,
     activeDiary,
     activeRedistribution,
@@ -661,10 +1192,24 @@ export function useFoodDiary(
     todayDiary,
     todaySummary,
     todayRecommendations,
+    activeMicronutrientSummary,
+    todayMicronutrientSummary,
+    hydrationLogs,
+    hydrationSettings,
+    setHydrationSettings,
+    activeHydrationLog,
+    activeHydrationSummary,
+    todayHydrationSummary,
     addFoodToMeal,
     updateItemWeight,
     removeItem,
+    replaceMealItem,
     duplicateItem,
+    addHydrationEntry,
+    linkExistingMealItemToHydration,
+    updateHydrationEntry,
+    removeHydrationEntry,
+    applyRetrospectiveMicronutrientEstimate,
     skipMeal,
     restoreMeal,
     completeMeal,
@@ -685,6 +1230,8 @@ export function useFoodDiary(
     clearAllDiaries,
     exportJsonBackup,
     exportCsvBackup,
+    exportMicronutrientsCsv,
+    exportHydrationCsv,
     importJsonBackup,
   };
 }

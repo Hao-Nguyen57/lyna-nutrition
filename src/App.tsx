@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SafetyBanner } from './components/common/SafetyBanner';
 import { useFoodDiary } from './hooks/useFoodDiary';
 import { useNutritionPlan } from './hooks/useNutritionPlan';
@@ -7,7 +7,7 @@ import { DashboardLayout, NavTabId } from './layouts/DashboardLayout';
 import { FoodDiaryPage } from './pages/FoodDiaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { KnowledgePage } from './pages/KnowledgePage';
-import { MealDistributionPage } from './pages/MealDistributionPage';
+import { MicronutrientsPage } from './pages/MicronutrientsPage';
 import { NutritionNeedsPage } from './pages/NutritionNeedsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PortionsPage } from './pages/PortionsPage';
@@ -20,13 +20,67 @@ import {
 } from './services/exportService';
 
 const ALWAYS_ALLOWED_TABS: NavTabId[] = ['profile', 'knowledge', 'sources'];
+const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
+  const [portionsSubView, setPortionsSubView] = useState<'all' | 'portions' | 'meals'>('all');
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
+  const allowSupervisedLogging =
+    plan.safety.isValidInput &&
+    plan.safety.requiresMedicalSupervision &&
+    LOGGING_ALLOWED_WHEN_SUPERVISED.includes(activeTab);
+  const tabBlocked = blocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && !allowSupervisedLogging;
   const diaryState = useFoodDiary(profile, plan, blocked, replaceProfile);
+
+  useEffect(() => {
+    if (!pendingScrollId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(pendingScrollId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      setPendingScrollId(null);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, pendingScrollId]);
+
+  const handleNavigate = (tab: string) => {
+    if (tab === 'diary-today') {
+      diaryState.setSelectedDate(diaryState.todayStr);
+      setActiveTab('diary');
+      return;
+    }
+    if (tab === 'diary-hydration') {
+      diaryState.setSelectedDate(diaryState.todayStr);
+      setActiveTab('diary');
+      setPendingScrollId('hydration-tracker-section');
+      return;
+    }
+    if (tab === 'meals') {
+      setPortionsSubView('meals');
+      setActiveTab('portions');
+      setPendingScrollId('meal-distribution-section');
+      return;
+    }
+    if (tab === 'portions') {
+      setPortionsSubView('all');
+    }
+    setActiveTab(tab as NavTabId);
+  };
+
+  const handleSwitchToMacroAdjust = () => {
+    setActiveTab('needs');
+    setPendingScrollId('macro-adjuster-section');
+  };
+
+  const handleSwitchToMacroProgress = () => {
+    setActiveTab('diary');
+    setPendingScrollId('macro-progress-section');
+  };
 
   const handleCopySummary = async () => {
     if (blocked) return false;
@@ -37,7 +91,10 @@ export function App() {
   return (
     <DashboardLayout
       activeTab={activeTab}
-      onSelectTab={setActiveTab}
+      onSelectTab={(tab) => {
+        if (tab === 'portions') setPortionsSubView('all');
+        setActiveTab(tab);
+      }}
       onCopySummary={handleCopySummary}
       onPrint={() => {
         if (!blocked) triggerPrintPdf();
@@ -45,7 +102,7 @@ export function App() {
       exportDisabled={blocked}
       onReset={resetProfile}
     >
-      {blocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && (
+      {tabBlocked && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4">
           <SafetyBanner safety={plan.safety} />
           <p className="text-sm text-slate-700 leading-relaxed">
@@ -71,12 +128,15 @@ export function App() {
           mealDistribution={mealDistribution}
           todayDiary={diaryState.todayDiary}
           todaySummary={diaryState.todaySummary}
+          todayHydrationSummary={diaryState.todayHydrationSummary}
+          todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
+          trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
           onChangeGoal={(goal) => updateProfile({ goal, macroOverride: null })}
-          onNavigate={(tab) => setActiveTab(tab as NavTabId)}
+          onNavigate={handleNavigate}
         />
       )}
 
-      {!blocked && activeTab === 'diary' && (
+      {(!blocked || allowSupervisedLogging) && activeTab === 'diary' && (
         <FoodDiaryPage
           todayStr={diaryState.todayStr}
           selectedDate={diaryState.selectedDate}
@@ -97,6 +157,7 @@ export function App() {
           onChangeMacroDisplayMode={(macroDisplayMode) =>
             diaryState.setAppSettings((prev) => ({ ...prev, macroDisplayMode }))
           }
+          onOpenMacroAdjust={handleSwitchToMacroAdjust}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
           onUpdateItemWeight={diaryState.updateItemWeight}
           onRemoveItem={diaryState.removeItem}
@@ -115,6 +176,41 @@ export function App() {
           onSaveCustomFood={diaryState.addCustomFood}
           onSaveRecipe={diaryState.saveRecipe}
           onDeleteRecipe={diaryState.deleteRecipe}
+          timezone={diaryState.appSettings.timezone}
+          hydrationLogs={diaryState.hydrationLogs}
+          activeHydrationLog={diaryState.activeHydrationLog}
+          activeHydrationSummary={diaryState.activeHydrationSummary}
+          hydrationSettings={diaryState.hydrationSettings}
+          onUpdateHydrationSettings={diaryState.setHydrationSettings}
+          onAddHydrationEntry={diaryState.addHydrationEntry}
+          onUpdateHydrationEntry={diaryState.updateHydrationEntry}
+          onRemoveHydrationEntry={diaryState.removeHydrationEntry}
+          onLinkExistingMealItemToHydration={diaryState.linkExistingMealItemToHydration}
+        />
+      )}
+
+      {(!blocked || allowSupervisedLogging) && activeTab === 'micronutrients' && (
+        <MicronutrientsPage
+          todayStr={diaryState.todayStr}
+          selectedDate={diaryState.selectedDate}
+          isSelectedDateFuture={diaryState.isSelectedDateFuture}
+          diaries={diaryState.diaries}
+          activeDiary={diaryState.activeDiary}
+          activeSummary={diaryState.activeMicronutrientSummary}
+          activeHydrationSummary={diaryState.activeHydrationSummary}
+          allFoods={diaryState.allFoods}
+          preferences={diaryState.preferences}
+          trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          onToggleTrackedMicronutrient={diaryState.toggleTrackedMicronutrient}
+          onSetTrackedMicronutrients={diaryState.setTrackedMicronutrientIds}
+          onResetTrackedMicronutrients={diaryState.resetTrackedMicronutrients}
+          onSelectDate={diaryState.setSelectedDate}
+          onToggleComplete={diaryState.toggleDayComplete}
+          onAddFood={(params) => diaryState.addFoodToMeal(params)}
+          onReplaceMealItem={diaryState.replaceMealItem}
+          onApplyRetrospectiveEstimate={diaryState.applyRetrospectiveMicronutrientEstimate}
+          onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}
+          onExportHydrationCsv={diaryState.exportHydrationCsv}
         />
       )}
 
@@ -124,6 +220,8 @@ export function App() {
           diaries={diaryState.diaries}
           onExportJson={diaryState.exportJsonBackup}
           onExportCsv={diaryState.exportCsvBackup}
+          onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}
+          onExportHydrationCsv={diaryState.exportHydrationCsv}
           onImportJson={diaryState.importJsonBackup}
           onClearAllDiaries={diaryState.clearAllDiaries}
         />
@@ -147,6 +245,7 @@ export function App() {
           profile={profile}
           plan={plan}
           onChangeMacroOverride={(macroOverride) => updateProfile({ macroOverride })}
+          onOpenMacroProgress={handleSwitchToMacroProgress}
         />
       )}
 
@@ -154,14 +253,8 @@ export function App() {
         <PortionsPage
           profile={profile}
           portions={portions}
-          onUpdateProfile={updateProfile}
-        />
-      )}
-
-      {!blocked && activeTab === 'meals' && (
-        <MealDistributionPage
-          profile={profile}
           mealDistribution={mealDistribution}
+          initialSubView={portionsSubView}
           onUpdateProfile={updateProfile}
         />
       )}

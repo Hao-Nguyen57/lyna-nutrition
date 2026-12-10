@@ -18,6 +18,9 @@ export default defineConfig({
               return 'react-vendor';
             }
           }
+          if (id.includes('/src/data/') || id.includes('\\src\\data\\')) {
+            return 'nutrition-data';
+          }
           return undefined;
         },
       },

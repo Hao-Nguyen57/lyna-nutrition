@@ -1,5 +1,6 @@
 import { CustomRecipe, RecipeIngredient } from '../../types/diary';
-import { NutrientValues } from '../../types/food';
+import { Food, NutrientValues } from '../../types/food';
+import { computeRecipeMicronutrients } from '../micronutrients/micronutrientEngine';
 import { calculateNutrientsForWeight, sumNutrients } from './portionMath';
 
 export function buildCustomRecipe(params: {
@@ -10,6 +11,7 @@ export function buildCustomRecipe(params: {
   servings: number;
   notes?: string;
   createdAt?: string;
+  allFoods?: Food[];
 }): CustomRecipe {
   const safeServings = Math.max(1, Math.round(params.servings || 1));
   const ingredientNutrients = params.ingredients.map((ing) =>
@@ -31,6 +33,10 @@ export function buildCustomRecipe(params: {
     sodiumMg: total.sodiumMg !== null ? Math.round(total.sodiumMg / safeServings) : null,
   };
 
+  const micro = params.allFoods
+    ? computeRecipeMicronutrients(params.ingredients, safeServings, params.allFoods)
+    : null;
+
   const now = new Date().toISOString();
   return {
     id: params.id ?? `recipe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -40,6 +46,9 @@ export function buildCustomRecipe(params: {
     totalCookedWeightG: params.totalCookedWeightG,
     servings: safeServings,
     perServingNutrients: perServing,
+    perServingMicronutrients: micro?.perServingMicronutrients,
+    perServingWaterG: micro?.perServingWaterG ?? null,
+    hasPartialMicronutrientData: micro?.hasPartialMicronutrientData ?? false,
     isEstimated: !params.totalCookedWeightG,
     notes: params.notes,
     createdAt: params.createdAt ?? now,

@@ -1,11 +1,14 @@
 import React from 'react';
-import { Activity, ArrowRight, Flame, Scale, Target } from 'lucide-react';
+import { Activity, ArrowRight, Droplets, Flame, Scale, Sparkles, Target } from 'lucide-react';
 import { NUTRITION_GOALS } from '../data/goals';
 import { DailyDiarySummary } from '../lib/diary/diaryEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
+import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEngine';
 import { DailyDiary } from '../types/diary';
 import { DailyPortionPlan } from '../types/food';
+import { DailyHydrationSummary } from '../types/hydration';
 import { MealDistributionResult } from '../types/meal';
+import { DailyMicronutrientSummary, MicronutrientId } from '../types/micronutrients';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { NutritionGoalId, UserProfile } from '../types/user';
 import { formatNumber, formatSignedKcal } from '../utils/format';
@@ -16,8 +19,9 @@ import { EnergyComparisonChart } from '../components/dashboard/EnergyComparisonC
 import { MacroDonutChart } from '../components/dashboard/MacroDonutChart';
 import { CalorieProgressRing } from '../components/diary/CalorieProgressRing';
 import { MacroProgressCard } from '../components/diary/MacroProgressCard';
-import { FoodPortionTable } from '../components/food/FoodPortionTable';
 import { MealDistributionPanel } from '../components/meals/MealDistributionPanel';
+
+const MAX_OVERVIEW_MICRONUTRIENTS = 8;
 
 interface OverviewPageProps {
   profile: UserProfile;
@@ -26,6 +30,9 @@ interface OverviewPageProps {
   mealDistribution: MealDistributionResult;
   todayDiary?: DailyDiary;
   todaySummary?: DailyDiarySummary;
+  todayHydrationSummary?: DailyHydrationSummary;
+  todayMicronutrientSummary?: DailyMicronutrientSummary;
+  trackedMicronutrientIds?: MicronutrientId[];
   onChangeGoal: (goal: NutritionGoalId) => void;
   onNavigate: (tab: string) => void;
 }
@@ -37,10 +44,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   mealDistribution,
   todayDiary,
   todaySummary,
+  todayHydrationSummary,
+  todayMicronutrientSummary,
+  trackedMicronutrientIds,
   onChangeGoal,
   onNavigate,
 }) => {
   const effectiveGoalMeta = NUTRITION_GOALS.find((g) => g.id === plan.energy.effectiveGoal);
+  const overviewTrackedIds: MicronutrientId[] =
+    trackedMicronutrientIds !== undefined
+      ? trackedMicronutrientIds
+      : ['calcium', 'iron', 'vitamin_c', 'sodium'];
+  const visibleOverviewMicroIds = overviewTrackedIds.slice(0, MAX_OVERVIEW_MICRONUTRIENTS);
+  const overflowOverviewMicroCount = Math.max(
+    0,
+    overviewTrackedIds.length - visibleOverviewMicroIds.length
+  );
 
   return (
     <div className="space-y-6">
@@ -142,13 +161,128 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('diary')}
+              onClick={() => onNavigate('diary-today')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B57] hover:underline no-print"
             >
               Mở nhật ký hôm nay
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* v0.3 Compact Hydration & Micronutrients Snapshot Cards */}
+          {(todayHydrationSummary || todayMicronutrientSummary) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-break-inside-avoid">
+              {todayHydrationSummary && (
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Droplets className="w-4 h-4 text-[#4D86C5]" />
+                      <h4 className="text-sm font-semibold text-slate-900">Nước uống hôm nay</h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('diary-hydration')}
+                      className="text-xs font-semibold text-[#176B57] hover:underline no-print"
+                    >
+                      Ghi nước →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-xl bg-[#4D86C5]/10 p-2.5">
+                      <span className="text-[10px] text-slate-500 block">Nước lọc</span>
+                      <strong className="text-sm text-[#376ba6]">
+                        {todayHydrationSummary.plainWaterMl.toLocaleString('vi-VN')} mL
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-[#F3F6F5] p-2.5">
+                      <span className="text-[10px] text-slate-500 block">Tổng đồ uống</span>
+                      <strong className="text-sm text-slate-900">
+                        {todayHydrationSummary.totalBeverageVolumeMl.toLocaleString('vi-VN')} mL
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-[#54A987]/10 p-2.5">
+                      <span className="text-[10px] text-slate-500 block">Ước tính tổng nước</span>
+                      <strong className="text-sm text-[#176B57]">
+                        {todayHydrationSummary.estimatedTotalWaterMl !== null
+                          ? `${todayHydrationSummary.estimatedTotalWaterMl.toLocaleString('vi-VN')} mL`
+                          : 'Chưa có DL'}
+                      </strong>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {todayHydrationSummary.scientificTotalWaterRefMl
+                      ? `Tham chiếu tổng nước EFSA (đồ uống + thực phẩm): AI ${todayHydrationSummary.scientificTotalWaterRefMl.toLocaleString('vi-VN')} mL/ngày.`
+                      : 'Mốc nước tự động đang tắt theo thiết lập hồ sơ.'}
+                  </p>
+                </div>
+              )}
+
+              {todayMicronutrientSummary && (
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#176B57]" />
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Vi chất hôm nay ({overviewTrackedIds.length} đang lọc)
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('micronutrients')}
+                      className="text-xs font-semibold text-[#176B57] hover:underline no-print"
+                    >
+                      Chỉnh bộ lọc & Chi tiết →
+                    </button>
+                  </div>
+                  {overviewTrackedIds.length === 0 ? (
+                    <div className="py-2 space-y-1.5">
+                      <p className="text-xs text-slate-500">
+                        Chưa chọn vi chất nào trong bộ lọc ưu tiên (dữ liệu vẫn được ghi nhận đầy đủ trong nền).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('micronutrients')}
+                        className="text-xs font-semibold text-[#176B57] hover:underline no-print"
+                      >
+                        Chọn nhóm vi chất ưu tiên →
+                      </button>
+                    </div>
+                  ) : todayMicronutrientSummary.totalFoodItems === 0 ? (
+                    <p className="text-xs text-slate-500 py-2">
+                      Chưa có ghi chép món ăn hôm nay.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      {visibleOverviewMicroIds.map((nid) => {
+                        const it = todayMicronutrientSummary.items.find(
+                          (x) => x.nutrient.id === nid
+                        );
+                        if (!it) return null;
+                        return (
+                          <div key={nid} className="rounded-xl bg-[#F3F6F5] p-2">
+                            <span className="text-[10px] text-slate-500 block truncate">
+                              {it.nutrient.shortLabel} ({it.coveredItemCount}/{it.totalItemCount})
+                            </span>
+                            <strong className="text-xs text-slate-900">
+                              {it.totalKnown !== null
+                                ? formatMicronutrientAmount(it.totalKnown, it.nutrient.unit)
+                                : 'Chưa có DL'}
+                            </strong>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    {overflowOverviewMicroCount > 0
+                      ? `Hiển thị tối đa ${MAX_OVERVIEW_MICRONUTRIENTS} vi chất phù hợp giao diện (+${overflowOverviewMicroCount} vi chất khác ở mục Vitamin & khoáng chất). `
+                      : ''}
+                    Nguồn: USDA SR Legacy (2018-04) & mốc NASEM DRI / WHO Natri (&lt; 2.000 mg).
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-5">
@@ -197,47 +331,120 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {todayDiary.meals.map((meal) => {
-              const mealAgg = sumNutrients(meal.items.map((i) => i.nutrientsSnapshot));
-              const isSkipped = meal.status === 'SKIPPED';
-              const activeMealTarget = meal.adjustedTarget ?? meal.originalTarget ?? meal.targetSnapshot;
+          {/* 3 columns × 2 rows: Main meals prominently on row 1, corresponding snacks directly underneath on row 2 */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {(
+              [
+                { mainType: 'breakfast', snackType: 'morning_snack' },
+                { mainType: 'lunch', snackType: 'afternoon_snack' },
+                { mainType: 'dinner', snackType: 'evening_snack' },
+              ] as const
+            ).map(({ mainType, snackType }) => {
+              const mainMeal = todayDiary.meals.find((m) => m.mealType === mainType);
+              const snackMeal = todayDiary.meals.find((m) => m.mealType === snackType);
+
+              const renderMealCard = (
+                meal: (typeof todayDiary.meals)[number],
+                isMain: boolean
+              ) => {
+                const mealAgg = sumNutrients(meal.items.map((i) => i.nutrientsSnapshot));
+                const isSkipped = meal.status === 'SKIPPED';
+                const activeMealTarget =
+                  meal.adjustedTarget ?? meal.originalTarget ?? meal.targetSnapshot;
+                const pct =
+                  activeMealTarget.targetEnergyKcal > 0
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          (mealAgg.totals.energyKcal / activeMealTarget.targetEnergyKcal) * 100
+                        )
+                      )
+                    : 0;
+
+                return (
+                  <button
+                    key={meal.mealType}
+                    type="button"
+                    onClick={() => onNavigate('diary-today')}
+                    className={`w-full text-left rounded-xl border transition-colors ${
+                      isSkipped
+                        ? 'bg-slate-50 border-slate-200 text-slate-500 p-3'
+                        : isMain
+                        ? 'bg-white border-[#72B5A0]/80 border-l-4 border-l-[#176B57] hover:border-[#176B57] p-3.5 shadow-[0_1px_2px_rgba(23,107,87,0.06)]'
+                        : 'bg-[#F3F6F5]/80 border-slate-200/80 hover:border-[#72B5A0] p-3'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <p
+                          className={`truncate ${
+                            isMain
+                              ? 'text-sm font-bold text-slate-900'
+                              : 'text-xs font-semibold text-slate-700'
+                          }`}
+                        >
+                          {meal.label}
+                        </p>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0 ${
+                            isMain
+                              ? 'bg-[#176B57]/10 text-[#176B57]'
+                              : 'bg-slate-200/70 text-slate-600'
+                          }`}
+                        >
+                          {isMain ? 'Bữa chính' : 'Bữa phụ'}
+                        </span>
+                      </div>
+                      {isSkipped && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-medium shrink-0">
+                          Đã bỏ
+                        </span>
+                      )}
+                      {meal.status === 'COMPLETED' && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#54A987]/20 text-[#176B57] font-medium shrink-0">
+                          Xong
+                        </span>
+                      )}
+                    </div>
+
+                    <p
+                      className={`mt-1.5 ${
+                        isMain
+                          ? 'text-base font-bold text-[#176B57]'
+                          : 'text-sm font-semibold text-slate-800'
+                      }`}
+                    >
+                      {isSkipped
+                        ? mealAgg.totals.energyKcal > 0
+                          ? `${mealAgg.totals.energyKcal} kcal (Đã ăn)`
+                          : 'Đã bỏ bữa'
+                        : `${mealAgg.totals.energyKcal} / ${activeMealTarget.targetEnergyKcal} kcal`}
+                    </p>
+
+                    {!isSkipped && (
+                      <div className="mt-1.5 h-1.5 rounded-full bg-slate-200/70 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            isMain ? 'bg-[#176B57]' : 'bg-[#72B5A0]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      {meal.items.length} món đã ghi nhận
+                      {meal.adjustedTarget && !isSkipped ? ' · Đã điều chỉnh' : ''}
+                    </p>
+                  </button>
+                );
+              };
+
               return (
-                <button
-                  key={meal.mealType}
-                  type="button"
-                  onClick={() => onNavigate('diary')}
-                  className={`text-left rounded-xl border p-3 transition-colors ${
-                    isSkipped
-                      ? 'bg-slate-50 border-slate-200 text-slate-500'
-                      : 'bg-white border-slate-200/80 hover:border-[#176B57]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <p className="text-xs font-semibold text-slate-900">{meal.label}</p>
-                    {isSkipped && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-medium">
-                        Đã bỏ
-                      </span>
-                    )}
-                    {meal.status === 'COMPLETED' && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#54A987]/20 text-[#176B57] font-medium">
-                        Xong
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm font-bold text-[#176B57] mt-1">
-                    {isSkipped
-                      ? mealAgg.totals.energyKcal > 0
-                        ? `${mealAgg.totals.energyKcal} kcal (Đã ăn)`
-                        : 'Đã bỏ bữa'
-                      : `${mealAgg.totals.energyKcal} / ${activeMealTarget.targetEnergyKcal} kcal`}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {meal.items.length} món đã ghi nhận
-                    {meal.adjustedTarget && !isSkipped ? ' · Đã điều chỉnh' : ''}
-                  </p>
-                </button>
+                <div key={mainType} className="flex flex-col gap-2.5">
+                  {mainMeal && renderMealCard(mainMeal, true)}
+                  {snackMeal && renderMealCard(snackMeal, false)}
+                </div>
               );
             })}
           </div>
@@ -278,21 +485,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         />
       </div>
 
-      {/* Food Portions Preview */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-slate-500">
-            Gợi ý quy đổi khẩu phần thực tế từ {portions.items.length} thực phẩm đại diện
-          </span>
-          <button
-            type="button"
-            onClick={() => onNavigate('portions')}
-            className="text-xs font-semibold text-[#176B57] hover:underline no-print"
-          >
-            Thay thế thực phẩm →
-          </button>
-        </div>
-        <FoodPortionTable portions={portions} />
+      {/* Compact link to Khẩu phần ăn (full daily portion table lives in PortionsPage) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 no-print">
+        <p className="text-xs text-slate-600">
+          Bảng khẩu phần thực phẩm gợi ý hằng ngày ({portions.items.length} thực phẩm ·{' '}
+          <strong className="text-slate-900">{formatNumber(portions.totals.kcal)} kcal</strong>) nằm tại mục{' '}
+          <strong>Khẩu phần ăn</strong>.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate('portions')}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B57] hover:underline"
+        >
+          Mở Khẩu phần ăn
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );

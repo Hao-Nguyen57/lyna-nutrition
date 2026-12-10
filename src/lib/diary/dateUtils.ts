@@ -1,6 +1,6 @@
 export const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
-export function getTodayDateString(timezone = DEFAULT_TIMEZONE): string {
+export function getTodayDateString(timezone = DEFAULT_TIMEZONE, now: Date = new Date()): string {
   try {
     const formatter = new Intl.DateTimeFormat('en-CA', {
       timeZone: timezone,
@@ -8,12 +8,11 @@ export function getTodayDateString(timezone = DEFAULT_TIMEZONE): string {
       month: '2-digit',
       day: '2-digit',
     });
-    return formatter.format(new Date()); // YYYY-MM-DD
+    return formatter.format(now); // YYYY-MM-DD
   } catch {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   }
 }

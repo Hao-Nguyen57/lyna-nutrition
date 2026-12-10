@@ -25,6 +25,8 @@ interface HistoryPageProps {
   diaries: Record<string, DailyDiary>;
   onExportJson: () => string;
   onExportCsv: () => string;
+  onExportMicronutrientsCsv?: () => string;
+  onExportHydrationCsv?: () => string;
   onImportJson: (raw: string) => { ok: boolean; error?: string };
   onClearAllDiaries: () => void;
 }
@@ -36,6 +38,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   diaries,
   onExportJson,
   onExportCsv,
+  onExportMicronutrientsCsv,
+  onExportHydrationCsv,
   onImportJson,
   onClearAllDiaries,
 }) => {
@@ -196,8 +200,42 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            Xuất CSV
+            Xuất CSV Nhật ký
           </button>
+
+          {onExportMicronutrientsCsv && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadFile(
+                  onExportMicronutrientsCsv(),
+                  `lyna-nutrition-micronutrients-${todayStr}.csv`,
+                  'text/csv;charset=utf-8;'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              CSV Vi chất
+            </button>
+          )}
+
+          {onExportHydrationCsv && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadFile(
+                  onExportHydrationCsv(),
+                  `lyna-nutrition-hydration-${todayStr}.csv`,
+                  'text/csv;charset=utf-8;'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              CSV Nước uống
+            </button>
+          )}
 
           {!confirmClear ? (
             <button

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeftRight } from 'lucide-react';
+import { AlertCircle, ArrowLeftRight } from 'lucide-react';
 import { FOOD_GROUPS, getFoodsByGroup } from '../../data/foods';
 import { DailyPortionPlan, FoodGroupId } from '../../types/food';
 
@@ -32,14 +32,40 @@ export const FoodPortionTable: React.FC<FoodPortionTableProps> = ({
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Tổng khẩu phần: <strong>{portions.totals.kcal} kcal</strong> (P{' '}
-            {portions.totals.proteinGrams}g · C {portions.totals.carbGrams}g · L{' '}
-            {portions.totals.lipidGrams}g · Xơ đã biết {portions.totals.fiberGrams}g)
+            <strong className="text-[#4D86C5]">{portions.totals.proteinGrams}g</strong>
+            {portions.targetMacros ? `/${portions.targetMacros.proteinGrams}g` : ''} · C{' '}
+            <strong className="text-[#54A987]">{portions.totals.carbGrams}g</strong>
+            {portions.targetMacros ? `/${portions.targetMacros.carbGrams}g` : ''} · L{' '}
+            <strong className="text-[#DDA649]">{portions.totals.lipidGrams}g</strong>
+            {portions.targetMacros ? `/${portions.targetMacros.lipidGrams}g` : ''} · Xơ đã biết{' '}
+            {portions.totals.fiberGrams}g)
           </p>
         </div>
-        <span className="text-xs px-2.5 py-1 rounded-full bg-[#176B57]/10 text-[#176B57] font-medium">
-          Mục tiêu: {portions.targetKcal} kcal ({portions.varianceKcal >= 0 ? `+${portions.varianceKcal}` : portions.varianceKcal} kcal)
+        <span
+          className={`text-xs px-2.5 py-1 rounded-full font-medium ${
+            Math.abs(portions.varianceKcal) > 50
+              ? 'bg-[#E5AD52]/20 text-[#8c5d12]'
+              : 'bg-[#176B57]/10 text-[#176B57]'
+          }`}
+        >
+          Mục tiêu: {portions.targetKcal} kcal (
+          {portions.varianceKcal >= 0 ? `+${portions.varianceKcal}` : portions.varianceKcal} kcal)
         </span>
       </div>
+
+      {portions.deviationNotices && portions.deviationNotices.length > 0 && (
+        <div className="px-5 py-3 bg-[#E5AD52]/10 border-b border-[#E5AD52]/30 text-xs text-[#8c5d12] space-y-1">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>Lưu ý độ lệch so với mục tiêu Macro do tổ hợp thực phẩm hiện tại:</span>
+          </div>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {portions.deviationNotices.map((msg, i) => (
+              <li key={i}>{msg}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
