@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v0.3.0 – Micronutrients & Hydration (2026-12-09)
+
+### Tính năng mới
+- **Quản lý nguồn & Ma trận kiểm chứng (`sourcesV3.ts`, `SOURCES.md`, `VERIFICATION_MATRIX.md`, `SourcesPage.tsx`)**: Tách biệt hoàn toàn tập dữ liệu mốc tham chiếu theo hồ sơ (NASEM/IOM DRI 1997–2019 qua NIH ODS, WHO Natri `< 2.000 mg`, EFSA Tổng nước AI `2.000/2.500 mL`, ghi chú minh bạch VDD 2026 tổng quan & FAO VN FCT 2017 bản in) và dữ liệu thành phần thực phẩm trích xuất trực tiếp từ USDA FoodData Central SR Legacy (2018-04, CC0) kèm bảng độ phủ theo chất ngay trong app.
+- **Tầng dữ liệu 24 vi chất & độ ẩm (`micronutrientDefinitions.ts`, `micronutrientReferences.ts`, `foodMicronutrientsV3.ts`)**: Phủ 101/114 thực phẩm (71 đối chiếu trực tiếp, 30 tương đương/công thức), giữ trống minh bạch 13 món chưa có bản ghi đồng trạng thái sống/chín và gắn nhãn *"Chưa đủ dữ liệu"* cho Biotin (B7) & Iốt (0% trong SR Legacy). Hỗ trợ nhập vi chất tùy chọn (*Người dùng nhập*) cho món tự tạo và cộng tỷ lệ cho Custom Recipe.
+- **Nhật ký Nước uống & Liên kết đồ uống có calo 1:1 (`hydrationEngine.ts`, `HydrationTrackerCard.tsx`)**: Ghi nhanh `+150/+250/+500 mL`, nhập tùy chỉnh có kiểm tra dữ liệu & chống bấm đúp, tách biệt rõ **nước lọc**, **tổng thể tích đồ uống** (so với mục tiêu cá nhân tùy chọn) và **tổng nước ước tính từ đồ uống + thực phẩm** (so với EFSA AI khi đủ điều kiện). Liên kết `hydrationLinkId` 1:1 giữa đồ uống có calo ở bữa ăn và mục Nước uống giúp không cộng trùng thể tích, calo, macro, vi chất hay độ ẩm.
+- **Tab Vitamin & khoáng chất (`MicronutrientsPage.tsx`, `micronutrientEngine.ts`, `micronutrientHistoryEngine.ts`, `micronutrientRecommendationEngine.ts`)**:
+  - Phân tích theo ngày (11 vi chất ưu tiên + mở rộng đủ 24 chất), giới hạn WHO Natri riêng biệt (*"Đã chạm mốc giới hạn"* tại 2.000 mg), kiểm tra phạm vi UL (`total_diet` vs bổ sung/tăng cường), diễn giải trung lập không kết luận thiếu chất từ tổng chưa đầy đủ hoặc dưới AI.
+  - Báo cáo 7 & 30 ngày tính trung bình đúng mẫu số trên ngày hoàn thành đủ dữ liệu, nhóm mốc khi mốc thay đổi trong kỳ, quy tắc hiển thị xu hướng (`>=3/7` hoặc `>=10/30` ngày) và mở chi tiết từng ngày.
+  - Gợi ý thực phẩm Việt Nam giàu vi chất lọc chặt dị ứng/chế độ ăn/natri, chặn thêm vào bữa đã bỏ, xem trước chênh lệch trước khi thêm hoặc thay món, không tự chèn và không can thiệp quy tắc phân bổ Macro v0.2.
+- **Lưu trữ v3.0.0, Xuất CSV & In PDF (`storageV2.ts`, `index.css`)**: Migration lặp an toàn từ v0.1/v0.2 (không tự điền vi chất hồi cứu vào ngày cũ; hỗ trợ nút ước tính hồi cứu chủ động lưu riêng), kiểm tra & làm sạch `hydrationLinkId` khi import JSON, bổ sung CSV riêng cho Vi chất và Nước uống (giữ nguyên CSV v0.2), và tối ưu `@media print` A4.
+
 ## v0.2.2 – Audit Remediation & Quality Hardening (2026-12-09)
 
 ### Sửa lỗi & Hoàn thiện từ báo cáo Audit v0.1/v0.2

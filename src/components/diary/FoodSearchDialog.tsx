@@ -20,6 +20,8 @@ import { buildCustomRecipe } from '../../lib/diary/recipeBuilder';
 import { searchFoods } from '../../lib/diary/search';
 import { CustomRecipe, EntryMethod, MealTypeId, RecipeIngredient } from '../../types/diary';
 import { Food, FoodCategoryV2, FoodState } from '../../types/food';
+import { MicronutrientId } from '../../types/micronutrients';
+import { MICRONUTRIENT_DEFINITIONS } from '../../data/micronutrientDefinitions';
 import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 
 interface FoodSearchDialogProps {
@@ -82,6 +84,9 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   const [manualFiber, setManualFiber] = useState<string>('');
   const [manualNote, setManualNote] = useState('');
   const [saveManualToLibrary, setSaveManualToLibrary] = useState(true);
+  const [showManualMicros, setShowManualMicros] = useState(false);
+  const [manualMicros, setManualMicros] = useState<Partial<Record<MicronutrientId, string>>>({});
+  const [manualWaterG, setManualWaterG] = useState<string>('');
 
   // Tab 3: Recipe builder state
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
@@ -136,6 +141,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
             ? Number(recipeCookedWeight)
             : null,
         servings: recipeServings,
+        allFoods,
       }),
     [
       editingRecipeId,
@@ -144,6 +150,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
       ingredients,
       recipeCookedWeight,
       recipeServings,
+      allFoods,
     ]
   );
 
@@ -217,6 +224,21 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
     const r1 = (v: number | null) =>
       v === null || !Number.isFinite(v) ? null : Math.round(v * factor * 10) / 10;
 
+    const customMicronutrientsPer100g: Partial<Record<MicronutrientId, number | null>> = {};
+    for (const def of MICRONUTRIENT_DEFINITIONS) {
+      const raw = manualMicros[def.id];
+      if (raw !== undefined && raw.trim() !== '') {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          customMicronutrientsPer100g[def.id] = parsed * factor;
+        }
+      }
+    }
+    const customWaterGPer100g =
+      manualWaterG.trim() !== '' && Number.isFinite(Number(manualWaterG)) && Number(manualWaterG) >= 0
+        ? Number(manualWaterG) * factor
+        : null;
+
     const customFood: Food = {
       id: `custom_${Date.now()}`,
       name: manualName.trim(),
@@ -230,7 +252,11 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
         fatG: r1(fVal),
         fiberG: r1(fibVal),
         totalSugarG: null,
-        sodiumMg: null,
+        sodiumMg:
+          customMicronutrientsPer100g.sodium !== undefined &&
+          customMicronutrientsPer100g.sodium !== null
+            ? Math.round(customMicronutrientsPer100g.sodium)
+            : null,
       },
       portions: [
         {
@@ -248,6 +274,11 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
       limitNote: manualNote.trim() || undefined,
       isCustom: true,
       incompleteMacros,
+      customMicronutrientsPer100g:
+        Object.keys(customMicronutrientsPer100g).length > 0
+          ? customMicronutrientsPer100g
+          : undefined,
+      customWaterGPer100g,
     };
 
     if (saveManualToLibrary) {
@@ -270,6 +301,9 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
     setManualF('');
     setManualFiber('');
     setManualNote('');
+    setManualMicros({});
+    setManualWaterG('');
+    setShowManualMicros(false);
     onClose();
   };
 
@@ -287,6 +321,15 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
     const factor = 100 / safeWeight;
     const scale100 = (v: number | null) =>
       v === null ? null : Math.round(v * factor * 10) / 10;
+
+    const recipeMicrosPer100g: Partial<Record<MicronutrientId, number | null>> = {};
+    if (recipe.perServingMicronutrients) {
+      for (const [k, entry] of Object.entries(recipe.perServingMicronutrients)) {
+        if (entry && entry.amount !== null) {
+          recipeMicrosPer100g[k as MicronutrientId] = entry.amount * factor;
+        }
+      }
+    }
 
     const recipeAsFood: Food = {
       id: recipe.id,
@@ -320,6 +363,12 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
       dataVersion: 'recipe-v1',
       verificationStatus: 'recipe_calculated',
       isCustom: true,
+      customMicronutrientsPer100g:
+        Object.keys(recipeMicrosPer100g).length > 0 ? recipeMicrosPer100g : undefined,
+      customWaterGPer100g:
+        recipe.perServingWaterG !== null && recipe.perServingWaterG !== undefined
+          ? recipe.perServingWaterG * factor
+          : null,
     };
 
     onAddFood({
@@ -777,6 +826,56 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowManualMicros((v) => !v)}
+                  className="text-xs font-semibold text-[#176B57] hover:underline"
+                >
+                  {showManualMicros
+                    ? '− Ẩn phần nhập vi chất & độ ẩm tùy chọn'
+                    : '+ Nhập vi chất & độ ẩm cho khẩu phần này (tùy chọn · gắn nhãn Người dùng nhập)'}
+                </button>
+                {showManualMicros && (
+                  <div className="mt-2.5 rounded-xl bg-[#F3F6F5] p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {MICRONUTRIENT_DEFINITIONS.filter(
+                      (d) => d.priority === 'primary' || d.id === 'vitamin_b7' || d.id === 'iodine'
+                    ).map((def) => (
+                      <div key={def.id}>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                          {def.shortLabel} ({def.unit})
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min={0}
+                          value={manualMicros[def.id] ?? ''}
+                          onChange={(e) =>
+                            setManualMicros((prev) => ({ ...prev, [def.id]: e.target.value }))
+                          }
+                          placeholder="Trống = chưa rõ"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                        />
+                      </div>
+                    ))}
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                        Nước trong món (g)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        value={manualWaterG}
+                        onChange={(e) => setManualWaterG(e.target.value)}
+                        placeholder="Trống = chưa rõ"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>

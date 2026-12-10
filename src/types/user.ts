@@ -42,6 +42,8 @@ export interface UserProfile {
   mealsPerDay: 3 | 4 | 5 | 6;
   goal: NutritionGoalId;
   specialCondition: SpecialConditionId;
+  /** Optional clinical flag for fluid or electrolyte (sodium/potassium) restriction (v0.3) */
+  fluidOrElectrolyteRestriction?: boolean;
   macroOverride?: MacroRatioOverride | null;
   mealEnergyPercentages?: number[] | null;
   selectedFoodIdsByGroup?: Record<string, string[]>;

@@ -238,6 +238,25 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
               <option value="eating_disorder_risk">Có nguy cơ / tiền sử rối loạn ăn uống</option>
             </select>
           </div>
+
+          <div className="sm:col-span-2">
+            <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-[#F3F6F5]/60 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(profile.fluidOrElectrolyteRestriction)}
+                onChange={(e) =>
+                  onChange({ fluidOrElectrolyteRestriction: e.target.checked })
+                }
+                className="mt-0.5 rounded border-slate-300 text-[#176B57]"
+              />
+              <span className="text-xs text-slate-700 leading-relaxed">
+                <strong className="text-slate-900 block">
+                  Có chỉ định y tế hạn chế nước hoặc điện giải (natri, kali)
+                </strong>
+                Khi bật, bạn vẫn ghi nhận nhật ký và xem tổng đã ghi bình thường, nhưng hệ thống sẽ tắt mốc tự động và gợi ý tự động cho nước uống & vi chất để tuân thủ chỉ định bác sĩ.
+              </span>
+            </label>
+          </div>
         </div>
       </div>
 

@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   Printer,
   RotateCcw,
+  Sparkles,
   User,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import {
 export type NavTabId =
   | 'overview'
   | 'diary'
+  | 'micronutrients'
   | 'history'
   | 'profile'
   | 'needs'
@@ -36,13 +38,14 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard },
   { id: 'diary', label: 'Nhật ký ăn uống', shortLabel: 'Nhật ký', icon: CalendarDays },
+  { id: 'micronutrients', label: 'Vitamin & khoáng chất', shortLabel: 'Vi chất', icon: Sparkles },
   { id: 'history', label: 'Lịch sử dinh dưỡng', shortLabel: 'Lịch sử', icon: History },
   { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Hồ sơ', icon: User },
   { id: 'needs', label: 'Nhu cầu dinh dưỡng', shortLabel: 'Nhu cầu', icon: Calculator },
   { id: 'portions', label: 'Khẩu phần ăn', shortLabel: 'Khẩu phần', icon: Apple },
   { id: 'meals', label: 'Phân bổ bữa ăn', shortLabel: 'Bữa ăn', icon: UtensilsCrossed },
   { id: 'knowledge', label: 'Kiến thức dinh dưỡng', shortLabel: 'Kiến thức', icon: BookOpen },
-  { id: 'sources', label: 'Công thức & Nguồn', shortLabel: 'Nguồn', icon: FileText },
+  { id: 'sources', label: 'Nguồn dữ liệu', shortLabel: 'Nguồn', icon: FileText },
 ];
 
 interface DashboardLayoutProps {
@@ -90,7 +93,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <h1 className="text-sm font-bold tracking-tight text-slate-900">
                 LYNA NUTRITION
               </h1>
-              <p className="text-[11px] text-slate-500">v0.2 · Lyna Pharmtech</p>
+              <p className="text-[11px] text-slate-500">v0.3 · Lyna Pharmtech</p>
             </div>
           </div>
         </div>

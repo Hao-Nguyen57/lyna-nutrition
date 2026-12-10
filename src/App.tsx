@@ -8,6 +8,7 @@ import { FoodDiaryPage } from './pages/FoodDiaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { MealDistributionPage } from './pages/MealDistributionPage';
+import { MicronutrientsPage } from './pages/MicronutrientsPage';
 import { NutritionNeedsPage } from './pages/NutritionNeedsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PortionsPage } from './pages/PortionsPage';
@@ -20,12 +21,18 @@ import {
 } from './services/exportService';
 
 const ALWAYS_ALLOWED_TABS: NavTabId[] = ['profile', 'knowledge', 'sources'];
+const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
+  const allowSupervisedLogging =
+    plan.safety.isValidInput &&
+    plan.safety.requiresMedicalSupervision &&
+    LOGGING_ALLOWED_WHEN_SUPERVISED.includes(activeTab);
+  const tabBlocked = blocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && !allowSupervisedLogging;
   const diaryState = useFoodDiary(profile, plan, blocked, replaceProfile);
 
   const handleCopySummary = async () => {
@@ -45,7 +52,7 @@ export function App() {
       exportDisabled={blocked}
       onReset={resetProfile}
     >
-      {blocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && (
+      {tabBlocked && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4">
           <SafetyBanner safety={plan.safety} />
           <p className="text-sm text-slate-700 leading-relaxed">
@@ -71,12 +78,14 @@ export function App() {
           mealDistribution={mealDistribution}
           todayDiary={diaryState.todayDiary}
           todaySummary={diaryState.todaySummary}
+          todayHydrationSummary={diaryState.todayHydrationSummary}
+          todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
           onChangeGoal={(goal) => updateProfile({ goal, macroOverride: null })}
           onNavigate={(tab) => setActiveTab(tab as NavTabId)}
         />
       )}
 
-      {!blocked && activeTab === 'diary' && (
+      {(!blocked || allowSupervisedLogging) && activeTab === 'diary' && (
         <FoodDiaryPage
           todayStr={diaryState.todayStr}
           selectedDate={diaryState.selectedDate}
@@ -115,6 +124,37 @@ export function App() {
           onSaveCustomFood={diaryState.addCustomFood}
           onSaveRecipe={diaryState.saveRecipe}
           onDeleteRecipe={diaryState.deleteRecipe}
+          timezone={diaryState.appSettings.timezone}
+          hydrationLogs={diaryState.hydrationLogs}
+          activeHydrationLog={diaryState.activeHydrationLog}
+          activeHydrationSummary={diaryState.activeHydrationSummary}
+          hydrationSettings={diaryState.hydrationSettings}
+          onUpdateHydrationSettings={diaryState.setHydrationSettings}
+          onAddHydrationEntry={diaryState.addHydrationEntry}
+          onUpdateHydrationEntry={diaryState.updateHydrationEntry}
+          onRemoveHydrationEntry={diaryState.removeHydrationEntry}
+          onLinkExistingMealItemToHydration={diaryState.linkExistingMealItemToHydration}
+        />
+      )}
+
+      {(!blocked || allowSupervisedLogging) && activeTab === 'micronutrients' && (
+        <MicronutrientsPage
+          todayStr={diaryState.todayStr}
+          selectedDate={diaryState.selectedDate}
+          isSelectedDateFuture={diaryState.isSelectedDateFuture}
+          diaries={diaryState.diaries}
+          activeDiary={diaryState.activeDiary}
+          activeSummary={diaryState.activeMicronutrientSummary}
+          activeHydrationSummary={diaryState.activeHydrationSummary}
+          allFoods={diaryState.allFoods}
+          preferences={diaryState.preferences}
+          onSelectDate={diaryState.setSelectedDate}
+          onToggleComplete={diaryState.toggleDayComplete}
+          onAddFood={(params) => diaryState.addFoodToMeal(params)}
+          onReplaceMealItem={diaryState.replaceMealItem}
+          onApplyRetrospectiveEstimate={diaryState.applyRetrospectiveMicronutrientEstimate}
+          onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}
+          onExportHydrationCsv={diaryState.exportHydrationCsv}
         />
       )}
 
@@ -124,6 +164,8 @@ export function App() {
           diaries={diaryState.diaries}
           onExportJson={diaryState.exportJsonBackup}
           onExportCsv={diaryState.exportCsvBackup}
+          onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}
+          onExportHydrationCsv={diaryState.exportHydrationCsv}
           onImportJson={diaryState.importJsonBackup}
           onClearAllDiaries={diaryState.clearAllDiaries}
         />

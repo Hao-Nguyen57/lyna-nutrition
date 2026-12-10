@@ -15,6 +15,11 @@ import { UserProfile } from '../../types/user';
 import { getDefaultMealPercentages } from '../nutrition/mealDistribution';
 import { DEFAULT_TIMEZONE } from './dateUtils';
 import { calculateNutrientsForWeight, sumNutrients } from './portionMath';
+import {
+  buildMealItemMicronutrientsSnapshot,
+  scaleMealItemMicronutrients,
+} from '../micronutrients/micronutrientEngine';
+import { buildDailyMicronutrientReferenceSnapshot } from '../micronutrients/referenceResolver';
 
 export const MEAL_TYPE_LABELS: Record<MealTypeId, string> = {
   breakfast: 'Bữa sáng',
@@ -206,6 +211,7 @@ export function createDailyDiary(
     redistributionMode: 'SMART_BALANCE',
     customRedistributionPercentages: null,
     redistribution: null,
+    micronutrientReferenceSnapshot: buildDailyMicronutrientReferenceSnapshot(profile),
     isComplete: false,
     createdAt: now,
     updatedAt: now,
@@ -298,6 +304,7 @@ export function syncMealsWithProfilePreserveItems(
   return {
     ...diary,
     meals: nextMeals,
+    micronutrientReferenceSnapshot: buildDailyMicronutrientReferenceSnapshot(profile),
   };
 }
 
@@ -337,9 +344,19 @@ export function createMealItemFromFood(params: {
   portionId: string | null;
   portionLabel?: string;
   entryMethod: EntryMethod;
+  hydrationLinkId?: string | null;
 }): MealItem {
-  const { food, weightG, quantity, portionId, portionLabel, entryMethod } = params;
+  const {
+    food,
+    weightG,
+    quantity,
+    portionId,
+    portionLabel,
+    entryMethod,
+    hydrationLinkId,
+  } = params;
   const now = new Date().toISOString();
+  const micro = buildMealItemMicronutrientsSnapshot(food, weightG);
   return {
     id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     foodId: food.id,
@@ -352,6 +369,11 @@ export function createMealItemFromFood(params: {
     weightG: Math.round(weightG * 10) / 10,
     nutrientsSnapshot: calculateNutrientsForWeight(food.nutrientsPer100g, weightG),
     incompleteMacros: food.incompleteMacros,
+    micronutrientsSnapshot: micro.micronutrientsSnapshot,
+    waterContentG: micro.waterContentG,
+    waterContentStatus: micro.waterContentStatus,
+    micronutrientDataVersion: micro.micronutrientDataVersion,
+    hydrationLinkId: hydrationLinkId ?? null,
     entryMethod,
     createdAt: now,
     updatedAt: now,
@@ -405,7 +427,8 @@ export function updateMealItemWeight(
   mealType: MealTypeId,
   itemId: string,
   newWeightG: number,
-  nutrientsPer100g?: NutrientValues
+  nutrientsPer100g?: NutrientValues,
+  food?: Food
 ): DailyDiary {
   const safeWeight = Math.max(1, Math.round(newWeightG * 10) / 10);
   const now = new Date().toISOString();
@@ -445,6 +468,8 @@ export function updateMealItemWeight(
                 : null,
           };
 
+      const scaledMicro = scaleMealItemMicronutrients(it, safeWeight, food);
+
       return {
         ...it,
         weightG: safeWeight,
@@ -452,6 +477,7 @@ export function updateMealItemWeight(
         portionId: null,
         portionLabelSnapshot: undefined,
         nutrientsSnapshot: nextNutrients,
+        ...scaledMicro,
         updatedAt: now,
       };
     });
@@ -511,6 +537,7 @@ export function duplicateMealItemInDiary(
     const cloned: MealItem = {
       ...source,
       id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      hydrationLinkId: null,
       entryMethod: 'copied',
       createdAt: now,
       updatedAt: now,
@@ -805,5 +832,55 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
     incompleteMacroKcal,
     status,
     statusLabel,
+  };
+}
+
+export function replaceMealItemInDiary(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  oldItemId: string,
+  newItem: MealItem
+): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    if (meal.status === 'SKIPPED') return meal;
+    const nextItems = meal.items.map((it) => (it.id === oldItemId ? newItem : it));
+    return {
+      ...meal,
+      status: meal.status === 'PENDING' ? ('IN_PROGRESS' as MealStatus) : meal.status,
+      items: nextItems,
+      actualItems: nextItems,
+    };
+  });
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
+export function attachHydrationLinkToMealItem(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  itemId: string,
+  hydrationLinkId: string | null
+): DailyDiary {
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    const nextItems = meal.items.map((it) =>
+      it.id === itemId ? { ...it, hydrationLinkId, updatedAt: now } : it
+    );
+    return {
+      ...meal,
+      items: nextItems,
+      actualItems: nextItems,
+    };
+  });
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
   };
 }

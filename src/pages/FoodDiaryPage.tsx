@@ -15,6 +15,12 @@ import {
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
+import {
+  BeverageTypeId,
+  DailyHydrationLog,
+  DailyHydrationSummary,
+  HydrationGoalSettings,
+} from '../types/hydration';
 import { CalorieProgressRing } from '../components/diary/CalorieProgressRing';
 import { DailyNutritionInsight } from '../components/diary/DailyNutritionInsight';
 import { DateNavigator } from '../components/diary/DateNavigator';
@@ -24,6 +30,7 @@ import { MacroProgressCard } from '../components/diary/MacroProgressCard';
 import { MealDiaryCard } from '../components/diary/MealDiaryCard';
 import { MealRedistributionSummary } from '../components/diary/MealRedistributionSummary';
 import { SkipMealModal } from '../components/diary/SkipMealModal';
+import { HydrationTrackerCard } from '../components/hydration/HydrationTrackerCard';
 
 interface FoodDiaryPageProps {
   todayStr: string;
@@ -90,6 +97,37 @@ interface FoodDiaryPageProps {
   onSaveCustomFood: (food: Food) => void;
   onSaveRecipe: (recipe: CustomRecipe) => void;
   onDeleteRecipe: (recipeId: string) => void;
+  // v0.3 Hydration props
+  timezone: string;
+  hydrationLogs: Record<string, DailyHydrationLog>;
+  activeHydrationLog: DailyHydrationLog;
+  activeHydrationSummary: DailyHydrationSummary;
+  hydrationSettings: HydrationGoalSettings;
+  onUpdateHydrationSettings: (next: HydrationGoalSettings) => void;
+  onAddHydrationEntry: (params: {
+    volumeMl: number;
+    time?: string;
+    beverageType: BeverageTypeId;
+    label?: string;
+    notes?: string;
+    alsoLogToMealType?: MealTypeId | null;
+    allowRapidDuplicate?: boolean;
+  }) => { ok: boolean; error?: string };
+  onUpdateHydrationEntry: (
+    entryId: string,
+    patch: {
+      volumeMl?: number;
+      time?: string;
+      beverageType?: BeverageTypeId;
+      label?: string;
+      notes?: string;
+    }
+  ) => { ok: boolean; error?: string };
+  onRemoveHydrationEntry: (entryId: string, alsoRemoveLinkedMealItem?: boolean) => void;
+  onLinkExistingMealItemToHydration: (
+    mealType: MealTypeId,
+    itemId: string
+  ) => { ok: boolean; error?: string };
 }
 
 export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
@@ -128,6 +166,16 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onSaveCustomFood,
   onSaveRecipe,
   onDeleteRecipe,
+  timezone,
+  hydrationLogs,
+  activeHydrationLog,
+  activeHydrationSummary,
+  hydrationSettings,
+  onUpdateHydrationSettings,
+  onAddHydrationEntry,
+  onUpdateHydrationEntry,
+  onRemoveHydrationEntry,
+  onLinkExistingMealItemToHydration,
 }) => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [targetMeal, setTargetMeal] = useState<MealTypeId>('breakfast');
@@ -288,6 +336,24 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
           })}
         </div>
       </div>
+
+      {/* v0.3 Hydration Diary & Drink Linking (same selectedDate) */}
+      <HydrationTrackerCard
+        log={activeHydrationLog}
+        summary={activeHydrationSummary}
+        diary={activeDiary}
+        allFoods={allFoods}
+        hydrationLogs={hydrationLogs}
+        settings={hydrationSettings}
+        isLocked={isDayLocked}
+        isToday={selectedDate === todayStr}
+        timezone={timezone}
+        onUpdateSettings={onUpdateHydrationSettings}
+        onAddEntry={onAddHydrationEntry}
+        onUpdateEntry={onUpdateHydrationEntry}
+        onRemoveEntry={onRemoveHydrationEntry}
+        onLinkExistingMealItem={onLinkExistingMealItemToHydration}
+      />
 
       {/* Smart Meal Redistribution Summary & Per-Meal Smart Recommendations */}
       <MealRedistributionSummary

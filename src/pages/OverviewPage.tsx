@@ -1,11 +1,14 @@
 import React from 'react';
-import { Activity, ArrowRight, Flame, Scale, Target } from 'lucide-react';
+import { Activity, ArrowRight, Droplets, Flame, Scale, Sparkles, Target } from 'lucide-react';
 import { NUTRITION_GOALS } from '../data/goals';
 import { DailyDiarySummary } from '../lib/diary/diaryEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
+import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEngine';
 import { DailyDiary } from '../types/diary';
 import { DailyPortionPlan } from '../types/food';
+import { DailyHydrationSummary } from '../types/hydration';
 import { MealDistributionResult } from '../types/meal';
+import { DailyMicronutrientSummary } from '../types/micronutrients';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { NutritionGoalId, UserProfile } from '../types/user';
 import { formatNumber, formatSignedKcal } from '../utils/format';
@@ -26,6 +29,8 @@ interface OverviewPageProps {
   mealDistribution: MealDistributionResult;
   todayDiary?: DailyDiary;
   todaySummary?: DailyDiarySummary;
+  todayHydrationSummary?: DailyHydrationSummary;
+  todayMicronutrientSummary?: DailyMicronutrientSummary;
   onChangeGoal: (goal: NutritionGoalId) => void;
   onNavigate: (tab: string) => void;
 }
@@ -37,6 +42,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   mealDistribution,
   todayDiary,
   todaySummary,
+  todayHydrationSummary,
+  todayMicronutrientSummary,
   onChangeGoal,
   onNavigate,
 }) => {
@@ -149,6 +156,105 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* v0.3 Compact Hydration & Micronutrients Snapshot Cards */}
+          {(todayHydrationSummary || todayMicronutrientSummary) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-break-inside-avoid">
+              {todayHydrationSummary && (
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Droplets className="w-4 h-4 text-[#4D86C5]" />
+                      <h4 className="text-sm font-semibold text-slate-900">Nước uống hôm nay</h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('diary')}
+                      className="text-xs font-semibold text-[#176B57] hover:underline no-print"
+                    >
+                      Ghi nước →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-xl bg-[#4D86C5]/10 p-2.5">
+                      <span className="text-[10px] text-slate-500 block">Nước lọc</span>
+                      <strong className="text-sm text-[#376ba6]">
+                        {todayHydrationSummary.plainWaterMl.toLocaleString('vi-VN')} mL
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-[#F3F6F5] p-2.5">
+                      <span className="text-[10px] text-slate-500 block">Tổng đồ uống</span>
+                      <strong className="text-sm text-slate-900">
+                        {todayHydrationSummary.totalBeverageVolumeMl.toLocaleString('vi-VN')} mL
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-[#54A987]/10 p-2.5">
+                      <span className="text-[10px] text-slate-500 block">Ước tính tổng nước</span>
+                      <strong className="text-sm text-[#176B57]">
+                        {todayHydrationSummary.estimatedTotalWaterMl !== null
+                          ? `${todayHydrationSummary.estimatedTotalWaterMl.toLocaleString('vi-VN')} mL`
+                          : 'Chưa có DL'}
+                      </strong>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {todayHydrationSummary.scientificTotalWaterRefMl
+                      ? `Tham chiếu tổng nước EFSA (đồ uống + thực phẩm): AI ${todayHydrationSummary.scientificTotalWaterRefMl.toLocaleString('vi-VN')} mL/ngày.`
+                      : 'Mốc nước tự động đang tắt theo thiết lập hồ sơ.'}
+                  </p>
+                </div>
+              )}
+
+              {todayMicronutrientSummary && (
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#176B57]" />
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Vi chất hôm nay (nhóm ưu tiên)
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('micronutrients')}
+                      className="text-xs font-semibold text-[#176B57] hover:underline no-print"
+                    >
+                      Xem chi tiết →
+                    </button>
+                  </div>
+                  {todayMicronutrientSummary.totalFoodItems === 0 ? (
+                    <p className="text-xs text-slate-500 py-2">
+                      Chưa có ghi chép món ăn hôm nay.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      {(['calcium', 'iron', 'vitamin_c', 'sodium'] as const).map((nid) => {
+                        const it = todayMicronutrientSummary.items.find(
+                          (x) => x.nutrient.id === nid
+                        );
+                        if (!it) return null;
+                        return (
+                          <div key={nid} className="rounded-xl bg-[#F3F6F5] p-2">
+                            <span className="text-[10px] text-slate-500 block">
+                              {it.nutrient.shortLabel} ({it.coveredItemCount}/{it.totalItemCount})
+                            </span>
+                            <strong className="text-xs text-slate-900">
+                              {it.totalKnown !== null
+                                ? formatMicronutrientAmount(it.totalKnown, it.nutrient.unit)
+                                : 'Chưa có DL'}
+                            </strong>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    Nguồn: USDA SR Legacy (2018-04) & mốc NASEM DRI / WHO Natri (&lt; 2.000 mg).
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-5">
