@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calculator,
   CalendarDays,
+  CalendarRange,
   Check,
   Copy,
   FileText,
@@ -19,6 +20,7 @@ import {
 export type NavTabId =
   | 'overview'
   | 'diary'
+  | 'planner'
   | 'profile'
   | 'history'
   | 'micronutrients'
@@ -37,6 +39,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard },
   { id: 'diary', label: 'Nhật ký ăn uống', shortLabel: 'Nhật ký', icon: CalendarDays },
+  { id: 'planner', label: 'Thực đơn 7 ngày', shortLabel: 'Thực đơn', icon: CalendarRange },
   { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Cá nhân', icon: User },
   { id: 'history', label: 'Lịch sử dinh dưỡng', shortLabel: 'Lịch sử', icon: History },
   { id: 'micronutrients', label: 'Vitamin & khoáng chất', shortLabel: 'Vi chất', icon: Sparkles },
@@ -46,8 +49,14 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'sources', label: 'Nguồn dữ liệu', shortLabel: 'Nguồn', icon: FileText },
 ];
 
-const MOBILE_PRIMARY_TABS: NavItem[] = NAV_ITEMS.slice(0, 4);
-const MOBILE_MORE_TABS: NavItem[] = NAV_ITEMS.slice(4);
+// Keep exact 5-icon mobile bottom bar: Tổng quan, Nhật ký, Cá nhân, Lịch sử, Thêm (with Thực đơn 7 ngày first inside Thêm)
+const MOBILE_PRIMARY_IDS: NavTabId[] = ['overview', 'diary', 'profile', 'history'];
+const MOBILE_PRIMARY_TABS: NavItem[] = MOBILE_PRIMARY_IDS.map(
+  (id) => NAV_ITEMS.find((n) => n.id === id)!
+);
+const MOBILE_MORE_TABS: NavItem[] = NAV_ITEMS.filter(
+  (n) => !MOBILE_PRIMARY_IDS.includes(n.id)
+);
 
 interface DashboardLayoutProps {
   activeTab: NavTabId;
@@ -94,7 +103,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <h1 className="text-sm font-bold tracking-tight text-slate-900">
                 LYNA NUTRITION
               </h1>
-              <p className="text-[11px] text-slate-500">v0.3 · Lyna Pharmtech</p>
+              <p className="text-[11px] text-slate-500">v0.4 · Lyna Pharmtech</p>
             </div>
           </div>
         </div>

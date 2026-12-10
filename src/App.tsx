@@ -7,6 +7,7 @@ import { DashboardLayout, NavTabId } from './layouts/DashboardLayout';
 import { FoodDiaryPage } from './pages/FoodDiaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { KnowledgePage } from './pages/KnowledgePage';
+import { MealPlannerPage } from './pages/MealPlannerPage';
 import { MicronutrientsPage } from './pages/MicronutrientsPage';
 import { NutritionNeedsPage } from './pages/NutritionNeedsPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -186,6 +187,43 @@ export function App() {
           onUpdateHydrationEntry={diaryState.updateHydrationEntry}
           onRemoveHydrationEntry={diaryState.removeHydrationEntry}
           onLinkExistingMealItemToHydration={diaryState.linkExistingMealItemToHydration}
+        />
+      )}
+
+      {!blocked && activeTab === 'planner' && (
+        <MealPlannerPage
+          profile={profile}
+          planSummary={plan}
+          todayStr={diaryState.todayStr}
+          timezone={diaryState.appSettings.timezone}
+          mealPlan={diaryState.mealPlan}
+          diaries={diaryState.diaries}
+          allFoods={diaryState.allFoods}
+          customRecipes={diaryState.customRecipes}
+          preferences={diaryState.preferences}
+          trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          storageWarning={diaryState.storageWarning}
+          onCreatePlan={diaryState.createOrGenerateMealPlan}
+          onRegenerateAll={diaryState.regenerateAllMealPlanDays}
+          onRegenerateDay={diaryState.regenerateSingleMealPlanDay}
+          onSwapItem={diaryState.swapMealPlanItem}
+          onToggleLockItem={diaryState.toggleLockMealPlanItem}
+          onAddFoodToPlanMeal={diaryState.addFoodToMealPlanMeal}
+          onRemoveItemFromPlan={diaryState.removeItemFromMealPlan}
+          onSkipMeal={diaryState.skipMealInMealPlan}
+          onRestoreMeal={diaryState.restoreMealInMealPlan}
+          onChangeDayRedistribution={diaryState.changeMealPlanDayRedistribution}
+          onDeletePlan={diaryState.deleteMealPlan}
+          onConfirmItemsToDiary={diaryState.confirmMealPlanWholeMealToDiary}
+          onToggleFavorite={diaryState.toggleFavoriteFood}
+          onSaveCustomFood={diaryState.addCustomFood}
+          onSaveRecipe={diaryState.saveRecipe}
+          onDeleteRecipe={diaryState.deleteRecipe}
+          onOpenDiaryDate={(date) => {
+            diaryState.setSelectedDate(date);
+            setActiveTab('diary');
+          }}
+          onNavigateProfile={() => setActiveTab('profile')}
         />
       )}
 

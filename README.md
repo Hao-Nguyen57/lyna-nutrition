@@ -1,6 +1,6 @@
-# LYNA NUTRITION v0.3
+# LYNA NUTRITION v0.4
 
-Web App tương tác bằng tiếng Việt giúp người trưởng thành khỏe mạnh đánh giá thể trạng, tính nhu cầu dinh dưỡng cá nhân, ghi nhật ký ăn uống & nước uống hằng ngày, theo dõi Macro & 24 vi chất dinh dưỡng, phân bổ lại bữa ăn thông minh và đề xuất thực phẩm phù hợp có truy xuất nguồn gốc khoa học.
+Web App tương tác bằng tiếng Việt giúp người trưởng thành khỏe mạnh đánh giá thể trạng, tính nhu cầu dinh dưỡng cá nhân, lập thực đơn 7 ngày thông minh, ghi nhật ký ăn uống & nước uống hằng ngày, theo dõi Macro & 24 vi chất dinh dưỡng, phân bổ lại bữa ăn thông minh và đề xuất thực phẩm phù hợp có truy xuất nguồn gốc khoa học.
 
 Dự án thuộc hệ sinh thái chăm sóc sức khỏe khách hàng của **Lyna Pharmtech**.
 
@@ -25,6 +25,13 @@ Dự án thuộc hệ sinh thái chăm sóc sức khỏe khách hàng của **Ly
 - **Gợi ý thực phẩm giàu vi chất**: Lọc chặt dị ứng/chế độ ăn và natri, chặn thêm vào bữa đã bỏ, xem trước chênh lệch trước khi thêm hoặc thay món, giữ nguyên quy tắc phân bổ Macro v0.2.
 - **Trang Nguồn dữ liệu & Ma trận kiểm chứng**: Minh bạch mọi nguồn, độ phủ từng chất trong app và trong [SOURCES.md](./SOURCES.md), [VERIFICATION_MATRIX.md](./VERIFICATION_MATRIX.md).
 
+### Nâng cấp v0.4 – Giai đoạn 1 (Smart Meal Planner – Thực đơn 7 ngày)
+- **Tạo thực đơn 7 ngày (`MealPlannerPage`, `mealPlannerEngine.ts`)**: Tạo kế hoạch 7 ngày liên tiếp theo ngày địa phương (chọn ngày bắt đầu, mặc định hôm nay), sử dụng mục tiêu calo/macro, cấu trúc 3–6 bữa, chế độ ăn & dị ứng hiện có (lọc dị ứng nghiêm ngặt `allergySafety.ts`), chế độ *Ưu tiên đa dạng* hoặc *Cho phép lặp món*, thiết kế dữ liệu mở rộng sẵn cho 14–30 ngày và tách biệt hoàn toàn với Nhật ký (không tự ghi đã ăn khi mới tạo).
+- **Đổi món có xem trước (`SwapPlannedItemModal`)**: Đề xuất món thay thế phù hợp loại bữa, dị ứng và mục tiêu bữa; xem trước chênh lệch Calo/Macro/vi chất của món, bữa và cả ngày trước khi xác nhận; không làm thay đổi bản ghi nhật ký đã ăn hay món khác đã khóa.
+- **Khóa & mở khóa món**: Món đã khóa được giữ nguyên khi tạo lại ngày hoặc 7 ngày, phần mục tiêu còn lại phân bổ cho các món chưa khóa; yêu cầu xác nhận mở khóa trước khi đổi hoặc xóa trực tiếp.
+- **Bỏ & khôi phục bữa ăn trong thực đơn (`SkipPlannedMealModal`)**: Giữ nguyên danh sách món để khôi phục, loại bữa đã bỏ khỏi tổng dự kiến ngày, tái phân bổ lại các bữa còn lại bằng quy tắc & giới hạn trần v0.2 (hiển thị rõ phần calo/macro chưa phân bổ nếu có) và không làm thay đổi bản ghi Nhật ký đã ăn.
+- **Xác nhận món đã ăn vào Nhật ký (`ConfirmEatenModal`)**: Xác nhận từng món hoặc cả bữa với khối lượng thực tế có thể chỉnh sửa; chống trùng tuyệt đối theo `plannedItemId` (khi bấm nhanh, tải lại trang hoặc thử lại sau lỗi bán phần); phát hiện món đã ghi thủ công để chọn liên kết hoặc ghi mới; đồng bộ hai chiều khi xóa bản ghi bên Nhật ký; sao lưu & khôi phục JSON `v4.0.0` tương thích ngược v0.1–v0.3.
+
 ## Cài đặt và chạy trên máy tính
 
 Yêu cầu: **Node.js >= 18 LTS** và **npm**.
@@ -36,8 +43,8 @@ npm install
 # 2. Chạy môi trường phát triển
 npm run dev
 
-# 3. Kiểm tra TypeScript & Chạy toàn bộ 67 kiểm thử tự động (v0.1 + v0.2 + v0.3)
-npx tsc --noEmit
+# 3. Kiểm tra TypeScript & Chạy toàn bộ 85 kiểm thử tự động (v0.1 + v0.2 + v0.3 + v0.4)
+npx tsc --project tsconfig.app.json --noEmit
 npm test
 
 # 4. Build bản production

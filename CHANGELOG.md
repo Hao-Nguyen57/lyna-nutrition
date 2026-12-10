@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## v0.4.0 – Smart Meal Planner (Giai đoạn 1: Thực đơn 7 ngày) (2026-12-10)
+
+### Tính năng mới
+- **Tạo và quản lý thực đơn 7 ngày (`src/types/mealPlan.ts`, `src/lib/planner/mealPlannerEngine.ts`, `src/lib/planner/allergySafety.ts`, `src/pages/MealPlannerPage.tsx`)**:
+  - Cho phép chọn ngày bắt đầu theo múi giờ địa phương (mặc định hôm nay), hiển thị màn hình tóm tắt xác nhận mục tiêu calo/macro, cấu trúc bữa ăn, dị ứng/chế độ ăn và chọn mức độ lặp món (*Ưu tiên đa dạng* hoặc *Cho phép lặp món*).
+  - Tạo thực đơn 7 ngày liên tiếp từ dữ liệu thực phẩm & công thức thực tế hiện có (ưu tiên món Việt Nam), giữ cấu trúc dữ liệu mở rộng sẵn `durationDays` cho 14–30 ngày sau này, không tự đưa món vào Nhật ký khi mới tạo và không bịa thêm số liệu vi chất (giữ `null` / *"Chưa có dữ liệu"* cho các chất chưa phủ như Biotin, Iốt).
+  - Bộ lọc dị ứng nghiêm ngặt (`allergySafety.ts`): khi có dị ứng hoạt động, không coi món tổng hợp hoặc món tự tạo chưa xác minh thành phần là an toàn.
+  - Hỗ trợ thêm món thủ công vào bữa đang mở từ thư viện hiện có (`FoodSearchDialog`) khi thư viện chưa đủ đa dạng dưới bộ lọc chặt.
+- **Đổi món có xem trước (`SwapPlannedItemModal.tsx`)**: Đề xuất món thay thế kèm khẩu phần theo mục tiêu bữa, hiển thị bảng xem trước chênh lệch Calo/Macro/vi chất của món, bữa và cả ngày; chỉ áp dụng sau xác nhận; không sửa bản ghi nhật ký đã ăn hay món đã khóa khác.
+- **Khóa & mở khóa món**: Biểu tượng và nhãn *Đã khóa*; bảo toàn nguyên vẹn khi tạo lại 1 ngày hoặc 7 ngày và tự tính lại phần mục tiêu còn lại cho các món chưa khóa; yêu cầu xác nhận mở khóa trước khi đổi hoặc xóa trực tiếp.
+- **Bỏ & khôi phục bữa ăn trong thực đơn (`SkipPlannedMealModal.tsx`)**: Bảo toàn danh sách món để khôi phục, loại bữa bỏ khỏi tổng dự kiến ngày, tái phân bổ lại các bữa đang mở bằng quy tắc & giới hạn trần v0.2 (`SMART_BALANCE`, `MAIN_MEAL_PRIORITY`, `CUSTOM_DISTRIBUTION`), hiển thị rõ phần calo/macro chưa phân bổ và giữ nguyên tuyệt đối dữ liệu đã ghi bên Nhật ký.
+- **Xác nhận đã ăn và đồng bộ hai chiều với Nhật ký (`ConfirmEatenModal.tsx`, `useFoodDiary.ts`, `diaryEngine.ts`)**:
+  - Hỗ trợ xác nhận từng món hoặc cả bữa với ô chỉnh khối lượng thực tế và cập nhật Calo/Macro trực tiếp trước khi lưu.
+  - Chống tạo bản ghi trùng bằng khóa `plannedItemId` (bấm nhanh, tải lại trang, thử lại sau lỗi lưu bán phần); phát hiện món đã nhập thủ công cùng bữa để chọn liên kết hoặc ghi mới; tự gỡ liên kết `diaryEntryId` trên kế hoạch khi bản ghi tương ứng bị xóa ở Nhật ký mà không xóa món kế hoạch; chặn xác nhận cho ngày tương lai.
+  - Cảnh báo khi mục tiêu hồ sơ hiện tại đã thay đổi so với snapshot lúc lập thực đơn mà không âm thầm ghi đè kế hoạch cũ.
+- **Lưu trữ `v4.0.0` & Điều hướng (`storageV2.ts`, `DashboardLayout.tsx`, `App.tsx`)**:
+  - Lưu thực đơn tại `lyna_nutrition_meal_plan_v4`, bổ sung `mealPlan` vào sao lưu/khôi phục JSON có kiểm tra hợp lệ (không ghi đè dữ liệu cũ khi file lỗi; tương thích ngược bản sao lưu v0.1–v0.3) và tự làm sạch liên kết hỏng khi khôi phục.
+  - Bổ sung mục **Thực đơn 7 ngày** vào thanh điều hướng Desktop và ngăn kéo *Thêm* trên Mobile (giữ nguyên thanh 5 icon cố định trên Mobile).
+- **Kiểm thử tự động (`v4SmartMealPlanner.test.ts`)**: Bổ sung 7 bộ kiểm thử cho tạo thực đơn, lọc dị ứng nghiêm ngặt, đổi món, khóa/mở khóa, bỏ/khôi phục bữa & tái phân bổ, xác nhận đã ăn chống trùng & xử lý lỗi bán phần, đồng bộ ngược khi xóa bên Nhật ký và sao lưu/khôi phục JSON (tổng **85/85 test PASS**).
+
 ## v0.3.0 – Micronutrients & Hydration (2026-12-09)
 
 ### Tính năng mới
