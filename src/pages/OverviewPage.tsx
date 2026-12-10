@@ -8,7 +8,7 @@ import { DailyDiary } from '../types/diary';
 import { DailyPortionPlan } from '../types/food';
 import { DailyHydrationSummary } from '../types/hydration';
 import { MealDistributionResult } from '../types/meal';
-import { DailyMicronutrientSummary } from '../types/micronutrients';
+import { DailyMicronutrientSummary, MicronutrientId } from '../types/micronutrients';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { NutritionGoalId, UserProfile } from '../types/user';
 import { formatNumber, formatSignedKcal } from '../utils/format';
@@ -19,8 +19,9 @@ import { EnergyComparisonChart } from '../components/dashboard/EnergyComparisonC
 import { MacroDonutChart } from '../components/dashboard/MacroDonutChart';
 import { CalorieProgressRing } from '../components/diary/CalorieProgressRing';
 import { MacroProgressCard } from '../components/diary/MacroProgressCard';
-import { FoodPortionTable } from '../components/food/FoodPortionTable';
 import { MealDistributionPanel } from '../components/meals/MealDistributionPanel';
+
+const MAX_OVERVIEW_MICRONUTRIENTS = 8;
 
 interface OverviewPageProps {
   profile: UserProfile;
@@ -31,6 +32,7 @@ interface OverviewPageProps {
   todaySummary?: DailyDiarySummary;
   todayHydrationSummary?: DailyHydrationSummary;
   todayMicronutrientSummary?: DailyMicronutrientSummary;
+  trackedMicronutrientIds?: MicronutrientId[];
   onChangeGoal: (goal: NutritionGoalId) => void;
   onNavigate: (tab: string) => void;
 }
@@ -44,10 +46,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   todaySummary,
   todayHydrationSummary,
   todayMicronutrientSummary,
+  trackedMicronutrientIds,
   onChangeGoal,
   onNavigate,
 }) => {
   const effectiveGoalMeta = NUTRITION_GOALS.find((g) => g.id === plan.energy.effectiveGoal);
+  const overviewTrackedIds: MicronutrientId[] =
+    trackedMicronutrientIds !== undefined
+      ? trackedMicronutrientIds
+      : ['calcium', 'iron', 'vitamin_c', 'sodium'];
+  const visibleOverviewMicroIds = overviewTrackedIds.slice(0, MAX_OVERVIEW_MICRONUTRIENTS);
+  const overflowOverviewMicroCount = Math.max(
+    0,
+    overviewTrackedIds.length - visibleOverviewMicroIds.length
+  );
 
   return (
     <div className="space-y-6">
@@ -211,7 +223,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-[#176B57]" />
                       <h4 className="text-sm font-semibold text-slate-900">
-                        Vi chất hôm nay (nhóm ưu tiên)
+                        Vi chất hôm nay ({overviewTrackedIds.length} đang lọc)
                       </h4>
                     </div>
                     <button
@@ -219,23 +231,36 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       onClick={() => onNavigate('micronutrients')}
                       className="text-xs font-semibold text-[#176B57] hover:underline no-print"
                     >
-                      Xem chi tiết →
+                      Chỉnh bộ lọc & Chi tiết →
                     </button>
                   </div>
-                  {todayMicronutrientSummary.totalFoodItems === 0 ? (
+                  {overviewTrackedIds.length === 0 ? (
+                    <div className="py-2 space-y-1.5">
+                      <p className="text-xs text-slate-500">
+                        Chưa chọn vi chất nào trong bộ lọc ưu tiên (dữ liệu vẫn được ghi nhận đầy đủ trong nền).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('micronutrients')}
+                        className="text-xs font-semibold text-[#176B57] hover:underline no-print"
+                      >
+                        Chọn nhóm vi chất ưu tiên →
+                      </button>
+                    </div>
+                  ) : todayMicronutrientSummary.totalFoodItems === 0 ? (
                     <p className="text-xs text-slate-500 py-2">
                       Chưa có ghi chép món ăn hôm nay.
                     </p>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      {(['calcium', 'iron', 'vitamin_c', 'sodium'] as const).map((nid) => {
+                      {visibleOverviewMicroIds.map((nid) => {
                         const it = todayMicronutrientSummary.items.find(
                           (x) => x.nutrient.id === nid
                         );
                         if (!it) return null;
                         return (
                           <div key={nid} className="rounded-xl bg-[#F3F6F5] p-2">
-                            <span className="text-[10px] text-slate-500 block">
+                            <span className="text-[10px] text-slate-500 block truncate">
                               {it.nutrient.shortLabel} ({it.coveredItemCount}/{it.totalItemCount})
                             </span>
                             <strong className="text-xs text-slate-900">
@@ -249,6 +274,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     </div>
                   )}
                   <p className="text-[11px] text-slate-500">
+                    {overflowOverviewMicroCount > 0
+                      ? `Hiển thị tối đa ${MAX_OVERVIEW_MICRONUTRIENTS} vi chất phù hợp giao diện (+${overflowOverviewMicroCount} vi chất khác ở mục Vitamin & khoáng chất). `
+                      : ''}
                     Nguồn: USDA SR Legacy (2018-04) & mốc NASEM DRI / WHO Natri (&lt; 2.000 mg).
                   </p>
                 </div>
@@ -384,21 +412,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         />
       </div>
 
-      {/* Food Portions Preview */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-slate-500">
-            Gợi ý quy đổi khẩu phần thực tế từ {portions.items.length} thực phẩm đại diện
-          </span>
-          <button
-            type="button"
-            onClick={() => onNavigate('portions')}
-            className="text-xs font-semibold text-[#176B57] hover:underline no-print"
-          >
-            Thay thế thực phẩm →
-          </button>
-        </div>
-        <FoodPortionTable portions={portions} />
+      {/* Compact link to Khẩu phần ăn (full daily portion table lives in PortionsPage) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 no-print">
+        <p className="text-xs text-slate-600">
+          Bảng khẩu phần thực phẩm gợi ý hằng ngày ({portions.items.length} thực phẩm ·{' '}
+          <strong className="text-slate-900">{formatNumber(portions.totals.kcal)} kcal</strong>) nằm tại mục{' '}
+          <strong>Khẩu phần ăn</strong>.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate('portions')}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B57] hover:underline"
+        >
+          Mở Khẩu phần ăn
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );

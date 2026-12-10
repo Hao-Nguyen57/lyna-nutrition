@@ -80,6 +80,7 @@ export function App() {
           todaySummary={diaryState.todaySummary}
           todayHydrationSummary={diaryState.todayHydrationSummary}
           todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
+          trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
           onChangeGoal={(goal) => updateProfile({ goal, macroOverride: null })}
           onNavigate={(tab) => setActiveTab(tab as NavTabId)}
         />
@@ -148,6 +149,10 @@ export function App() {
           activeHydrationSummary={diaryState.activeHydrationSummary}
           allFoods={diaryState.allFoods}
           preferences={diaryState.preferences}
+          trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          onToggleTrackedMicronutrient={diaryState.toggleTrackedMicronutrient}
+          onSetTrackedMicronutrients={diaryState.setTrackedMicronutrientIds}
+          onResetTrackedMicronutrients={diaryState.resetTrackedMicronutrients}
           onSelectDate={diaryState.setSelectedDate}
           onToggleComplete={diaryState.toggleDayComplete}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}

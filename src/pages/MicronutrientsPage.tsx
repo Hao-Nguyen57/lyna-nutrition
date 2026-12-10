@@ -8,9 +8,11 @@ import {
   ChevronUp,
   Download,
   Eye,
+  Filter,
   History,
   Info,
   Plus,
+  RotateCcw,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
@@ -18,6 +20,7 @@ import { DateNavigator } from '../components/diary/DateNavigator';
 import {
   MICRONUTRIENT_DEFINITION_MAP,
   MICRONUTRIENT_DEFINITIONS,
+  PRIMARY_MICRONUTRIENT_IDS,
 } from '../data/micronutrientDefinitions';
 import { DATA_SOURCE_MAP_V3 } from '../data/sourcesV3';
 import { DIETARY_PREFERENCE_OPTIONS } from '../lib/diary/dietaryFilter';
@@ -27,7 +30,9 @@ import {
 import { buildMicronutrientPeriodReport } from '../lib/micronutrients/micronutrientHistoryEngine';
 import {
   generateMicronutrientFoodSuggestions,
+  generateMultiMicronutrientFoodSuggestions,
   getActiveMealsForSuggestion,
+  MultiMicronutrientFoodSuggestion,
   pickFallbackActiveMealType,
   previewSuggestionMealDelta,
 } from '../lib/micronutrients/micronutrientRecommendationEngine';
@@ -50,6 +55,10 @@ interface MicronutrientsPageProps {
   activeHydrationSummary: DailyHydrationSummary;
   allFoods: Food[];
   preferences: UserFoodPreferences;
+  trackedMicronutrientIds: MicronutrientId[];
+  onToggleTrackedMicronutrient: (id: MicronutrientId) => void;
+  onSetTrackedMicronutrients: (ids: MicronutrientId[]) => void;
+  onResetTrackedMicronutrients: () => void;
   onSelectDate: (date: string) => void;
   onToggleComplete: () => void;
   onAddFood: (params: {
@@ -93,6 +102,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   activeHydrationSummary,
   allFoods,
   preferences,
+  trackedMicronutrientIds,
+  onToggleTrackedMicronutrient,
+  onSetTrackedMicronutrients,
+  onResetTrackedMicronutrients,
   onSelectDate,
   onToggleComplete,
   onAddFood,
@@ -102,7 +115,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   onExportHydrationCsv,
 }) => {
   const [subView, setSubView] = useState<SubView>('daily');
-  const [showAllNutrients, setShowAllNutrients] = useState<boolean>(false);
+  const [filterPanelOpen, setFilterPanelOpen] = useState<boolean>(false);
   const [groupFilter, setGroupFilter] = useState<'all' | 'vitamin' | 'mineral'>('all');
   const [expandedNutrient, setExpandedNutrient] = useState<MicronutrientId | null>(null);
 
@@ -110,13 +123,32 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   const [periodWindow, setPeriodWindow] = useState<7 | 30>(7);
   const [selectedDayDetail, setSelectedDayDetail] = useState<string | null>(null);
 
-  // Suggestions state
-  const [selectedSuggestionNutrient, setSelectedSuggestionNutrient] =
-    useState<MicronutrientId>('calcium');
+  // Suggestions state ('ALL_TRACKED' = synthesize across the selected filter group, or a specific filtered nutrient)
+  const [selectedSuggestionNutrient, setSelectedSuggestionNutrient] = useState<
+    'ALL_TRACKED' | MicronutrientId
+  >('ALL_TRACKED');
   const [preferredMealType, setPreferredMealType] = useState<MealTypeId>('lunch');
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [replaceItemId, setReplaceItemId] = useState<string>('');
   const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const trackedSet = useMemo(() => new Set(trackedMicronutrientIds), [trackedMicronutrientIds]);
+  const allVitaminIds = useMemo(
+    () => MICRONUTRIENT_DEFINITIONS.filter((d) => d.group === 'vitamin').map((d) => d.id),
+    []
+  );
+  const allMineralIds = useMemo(
+    () => MICRONUTRIENT_DEFINITIONS.filter((d) => d.group === 'mineral').map((d) => d.id),
+    []
+  );
+  const trackedVitaminCount = useMemo(
+    () => allVitaminIds.filter((id) => trackedSet.has(id)).length,
+    [allVitaminIds, trackedSet]
+  );
+  const trackedMineralCount = useMemo(
+    () => allMineralIds.filter((id) => trackedSet.has(id)).length,
+    [allMineralIds, trackedSet]
+  );
 
   const isDayLocked = isSelectedDateFuture || activeDiary.isComplete;
 
@@ -135,15 +167,20 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
 
   const filteredDailyItems = useMemo(() => {
     return activeSummary.items.filter((it) => {
-      if (!showAllNutrients && it.nutrient.priority !== 'primary') return false;
+      if (!trackedSet.has(it.nutrient.id)) return false;
       if (groupFilter !== 'all' && it.nutrient.group !== groupFilter) return false;
       return true;
     });
-  }, [activeSummary.items, showAllNutrients, groupFilter]);
+  }, [activeSummary.items, trackedSet, groupFilter]);
 
   const periodReport = useMemo(
     () => buildMicronutrientPeriodReport(diaries, selectedDate, periodWindow, allFoods),
     [diaries, selectedDate, periodWindow, allFoods]
+  );
+
+  const filteredPeriodRows = useMemo(
+    () => periodReport.rows.filter((r) => trackedSet.has(r.nutrient.id)),
+    [periodReport.rows, trackedSet]
   );
 
   // Active (non-skipped) meals for food suggestions
@@ -159,12 +196,39 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     return na?.totalKnown ?? null;
   }, [activeSummary.items]);
 
-  // Nutrients trending below reference in the 7-day report (ONLY when eligible & sufficient days!)
+  // Selectable suggestion nutrients strictly follow the user's priority filter (excluding sodium WHO limit)
+  const selectableSuggestionNutrients = useMemo(
+    () =>
+      MICRONUTRIENT_DEFINITIONS.filter(
+        (d) => d.id !== 'sodium' && trackedSet.has(d.id)
+      ),
+    [trackedSet]
+  );
+
+  // Keep selectedSuggestionNutrient valid when user edits the filter
+  const effectiveSuggestionSelection: 'ALL_TRACKED' | MicronutrientId | null = useMemo(() => {
+    if (selectableSuggestionNutrients.length === 0) return null;
+    if (selectedSuggestionNutrient === 'ALL_TRACKED') {
+      return selectableSuggestionNutrients.length === 1
+        ? selectableSuggestionNutrients[0].id
+        : 'ALL_TRACKED';
+    }
+    if (selectableSuggestionNutrients.some((d) => d.id === selectedSuggestionNutrient)) {
+      return selectedSuggestionNutrient;
+    }
+    return selectableSuggestionNutrients.length > 1
+      ? 'ALL_TRACKED'
+      : selectableSuggestionNutrients[0].id;
+  }, [selectedSuggestionNutrient, selectableSuggestionNutrients]);
+
+  // Nutrients trending below reference in the 7-day report (filtered to user's selected tracked group!)
   const lowTrendingNutrients = useMemo(() => {
     if (!activeSummary.eligibleForReferences) return [];
     return periodReport.rows
       .filter(
         (r) =>
+          trackedSet.has(r.nutrient.id) &&
+          r.nutrient.id !== 'sodium' &&
           r.trendEligible &&
           !r.referenceChangedInPeriod &&
           r.referenceGroups.length === 1 &&
@@ -173,20 +237,39 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
           r.averageEligible < r.referenceGroups[0].value
       )
       .map((r) => r.nutrient.id);
-  }, [periodReport.rows, activeSummary.eligibleForReferences]);
+  }, [periodReport.rows, activeSummary.eligibleForReferences, trackedSet]);
 
-  const suggestions = useMemo(
-    () =>
-      generateMicronutrientFoodSuggestions({
-        nutrientId: selectedSuggestionNutrient,
+  const suggestions: Array<MicronutrientFoodSuggestion | MultiMicronutrientFoodSuggestion> =
+    useMemo(() => {
+      if (!effectiveSuggestionSelection) return [];
+      if (effectiveSuggestionSelection === 'ALL_TRACKED') {
+        return generateMultiMicronutrientFoodSuggestions({
+          nutrientIds: selectableSuggestionNutrients.map((d) => d.id),
+          dailySummary: activeSummary,
+          allFoods,
+          preferences,
+          targetMeal,
+          dailySodiumConsumedMg: dailySodiumConsumed,
+          limit: 6,
+        });
+      }
+      return generateMicronutrientFoodSuggestions({
+        nutrientId: effectiveSuggestionSelection,
         allFoods,
         preferences,
         targetMeal,
         dailySodiumConsumedMg: dailySodiumConsumed,
         limit: 6,
-      }),
-    [selectedSuggestionNutrient, allFoods, preferences, targetMeal, dailySodiumConsumed]
-  );
+      });
+    }, [
+      effectiveSuggestionSelection,
+      selectableSuggestionNutrients,
+      activeSummary,
+      allFoods,
+      preferences,
+      targetMeal,
+      dailySodiumConsumed,
+    ]);
 
   const handleConfirmSuggestion = (
     s: MicronutrientFoodSuggestion,
@@ -256,6 +339,169 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
           </button>
         </div>
       )}
+
+      {/* Interactive Priority Micronutrient Filter Panel (applies to Daily, Period, Suggestions, and Overview; all 24 ALWAYS recorded in background) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#176B57]/10 text-[#176B57] flex items-center justify-center shrink-0">
+              <Filter className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Bộ lọc vi chất ưu tiên theo dõi
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#176B57]/10 text-[#176B57]">
+                  Đang hiển thị {trackedMicronutrientIds.length}/{MICRONUTRIENT_DEFINITIONS.length}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Chọn các Vitamin và Khoáng chất bạn ưu tiên xem tại đây, mục Gợi ý thực phẩm và trang Tổng quan. Các vi chất đang ẩn vẫn được ghi nhận dữ liệu tự động đầy đủ trong nền.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setFilterPanelOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57]"
+            aria-expanded={filterPanelOpen}
+          >
+            {filterPanelOpen ? 'Thu gọn bộ lọc' : 'Tùy chỉnh bộ lọc'}
+            {filterPanelOpen ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Selected chips preview when collapsed */}
+        {!filterPanelOpen && trackedMicronutrientIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {trackedMicronutrientIds.slice(0, 12).map((id) => {
+              const def = MICRONUTRIENT_DEFINITION_MAP[id];
+              return (
+                <span
+                  key={id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F3F6F5] text-[11px] font-medium text-slate-700"
+                >
+                  {def.shortLabel}
+                </span>
+              );
+            })}
+            {trackedMicronutrientIds.length > 12 && (
+              <span className="text-[11px] font-semibold text-[#176B57]">
+                +{trackedMicronutrientIds.length - 12} chất khác
+              </span>
+            )}
+          </div>
+        )}
+
+        {filterPanelOpen && (
+          <div className="pt-2 border-t border-slate-100 space-y-3">
+            {/* Quick presets */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1">Chọn nhanh:</span>
+              <button
+                type="button"
+                onClick={onResetTrackedMicronutrients}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[11px] font-semibold text-slate-700"
+              >
+                <RotateCcw className="w-3 h-3" />
+                11 ưu tiên (Mặc định)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onSetTrackedMicronutrients(MICRONUTRIENT_DEFINITIONS.map((d) => d.id))
+                }
+                className="px-2.5 py-1 rounded-lg bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[11px] font-semibold text-slate-700"
+              >
+                Tất cả 24
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetTrackedMicronutrients(allVitaminIds)}
+                className="px-2.5 py-1 rounded-lg bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[11px] font-semibold text-slate-700"
+              >
+                Chỉ Vitamin (13)
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetTrackedMicronutrients(allMineralIds)}
+                className="px-2.5 py-1 rounded-lg bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[11px] font-semibold text-slate-700"
+              >
+                Chỉ Khoáng chất (11)
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetTrackedMicronutrients([])}
+                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-[11px] font-medium text-slate-600"
+              >
+                Bỏ chọn hết
+              </button>
+            </div>
+
+            {/* Vitamins multi-select */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                Vitamin ({trackedVitaminCount}/{allVitaminIds.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {MICRONUTRIENT_DEFINITIONS.filter((d) => d.group === 'vitamin').map((d) => {
+                  const selected = trackedSet.has(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => onToggleTrackedMicronutrient(d.id)}
+                      aria-pressed={selected}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                        selected
+                          ? 'bg-[#176B57] text-white border-[#176B57]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                      }`}
+                    >
+                      {selected && <Check className="w-3 h-3" />}
+                      {d.labelVi}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Minerals multi-select */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                Khoáng chất ({trackedMineralCount}/{allMineralIds.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {MICRONUTRIENT_DEFINITIONS.filter((d) => d.group === 'mineral').map((d) => {
+                  const selected = trackedSet.has(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => onToggleTrackedMicronutrient(d.id)}
+                      aria-pressed={selected}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                        selected
+                          ? 'bg-[#176B57] text-white border-[#176B57]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                      }`}
+                    >
+                      {selected && <Check className="w-3 h-3" />}
+                      {d.labelVi}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Sub-navigation & CSV export buttons */}
       <div className="flex flex-wrap items-center justify-between gap-3 no-print">
@@ -351,14 +597,14 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
             </div>
           </div>
 
-          {/* Filter bar */}
+          {/* Group Filter bar (operates within user's selected priority micronutrients) */}
           <div className="flex flex-wrap items-center justify-between gap-2 no-print">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'all', label: 'Tất cả nhóm' },
-                  { id: 'vitamin', label: 'Vitamin (13)' },
-                  { id: 'mineral', label: 'Khoáng chất (11)' },
+                  { id: 'all', label: `Đang chọn (${trackedMicronutrientIds.length})` },
+                  { id: 'vitamin', label: `Vitamin (${trackedVitaminCount})` },
+                  { id: 'mineral', label: `Khoáng chất (${trackedMineralCount})` },
                 ] as const
               ).map((g) => (
                 <button
@@ -376,15 +622,25 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowAllNutrients((v) => !v)}
-              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              {showAllNutrients
-                ? 'Thu gọn về 11 vi chất ưu tiên'
-                : 'Hiển thị đầy đủ 24 vi chất'}
-            </button>
+            {trackedMicronutrientIds.length < MICRONUTRIENT_DEFINITIONS.length ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onSetTrackedMicronutrients(MICRONUTRIENT_DEFINITIONS.map((d) => d.id))
+                }
+                className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Hiện đủ 24 vi chất
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onResetTrackedMicronutrients}
+                className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Thu gọn về {PRIMARY_MICRONUTRIENT_IDS.length} vi chất ưu tiên
+              </button>
+            )}
           </div>
 
           {activeSummary.totalFoodItems === 0 ? (
@@ -393,6 +649,25 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
               <p className="text-xs text-slate-500">
                 Ngày {selectedDate} chưa ghi nhận món ăn nào (hệ thống không quy đổi ngày trống thành 0).
               </p>
+            </div>
+          ) : filteredDailyItems.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 text-center space-y-2">
+              <p className="text-sm font-semibold text-slate-800">
+                Không có vi chất nào đang được hiển thị theo bộ lọc
+              </p>
+              <p className="text-xs text-slate-500">
+                Dữ liệu của tất cả 24 vi chất trong ngày {selectedDate} vẫn được lưu đầy đủ. Mở bộ lọc phía trên để chọn thêm vi chất muốn xem.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setGroupFilter('all');
+                  setFilterPanelOpen(true);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-[#176B57] text-white text-xs font-semibold"
+              >
+                Mở bộ lọc vi chất
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -640,7 +915,14 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {periodReport.rows.map((row) => (
+                  {filteredPeriodRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-5 px-3 text-center text-slate-500">
+                        Chưa chọn vi chất nào trong bộ lọc ưu tiên. Dữ liệu cả 24 vi chất vẫn được lưu đầy đủ.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredPeriodRows.map((row) => (
                     <tr key={row.nutrient.id}>
                       <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
                         {row.nutrient.labelVi}
@@ -676,7 +958,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                         )}
                       </td>
                     </tr>
-                  ))}
+                  ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -742,7 +1025,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {found.summary.items
-                          .filter((x) => x.nutrient.priority === 'primary')
+                          .filter((x) => trackedSet.has(x.nutrient.id))
                           .map((x) => (
                             <div
                               key={x.nutrient.id}
@@ -828,56 +1111,82 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   </div>
                 )}
 
-                {/* Nutrient & Active Meal Picker */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Chọn vi chất muốn tham khảo thực phẩm
-                    </label>
-                    <select
-                      value={selectedSuggestionNutrient}
-                      onChange={(e) => {
-                        setSelectedSuggestionNutrient(e.target.value as MicronutrientId);
-                        setPreviewKey(null);
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                      aria-label="Chọn vi chất cần gợi ý thực phẩm"
+                {/* Nutrient & Active Meal Picker (filtered to user's selected tracked micronutrients!) */}
+                {selectableSuggestionNutrients.length === 0 ? (
+                  <div className="rounded-xl bg-[#F3F6F5] p-5 text-center space-y-2">
+                    <AlertCircle className="w-5 h-5 text-slate-400 mx-auto" />
+                    <p className="text-xs font-semibold text-slate-700">
+                      Chưa có vi chất phù hợp để gợi ý món trong bộ lọc hiện tại
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Hãy bật ít nhất một Vitamin hoặc Khoáng chất (ngoài Natri — vốn là giới hạn trên WHO) trong Bộ lọc vi chất ưu tiên phía trên.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setFilterPanelOpen(true)}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#176B57] text-white text-xs font-semibold"
                     >
-                      {MICRONUTRIENT_DEFINITIONS.filter((d) => d.id !== 'sodium').map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.labelVi} ({d.unit}){d.lowDatabaseCoverage ? ' — Chưa đủ DL nguồn' : ''}
-                        </option>
-                      ))}
-                    </select>
+                      Mở bộ lọc vi chất
+                    </button>
                   </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Bữa ăn áp dụng (chỉ hiển thị bữa đang hoạt động, không thêm vào bữa đã bỏ)
-                    </label>
-                    {activeMeals.length === 0 ? (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                        Không còn bữa ăn nào đang mở trong ngày {selectedDate}.
-                      </div>
-                    ) : (
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Vi chất theo bộ lọc đang chọn ({selectableSuggestionNutrients.length} vi chất)
+                      </label>
                       <select
-                        value={targetMealType ?? ''}
+                        value={effectiveSuggestionSelection ?? ''}
                         onChange={(e) => {
-                          setPreferredMealType(e.target.value as MealTypeId);
-                          setReplaceItemId('');
+                          setSelectedSuggestionNutrient(
+                            e.target.value as 'ALL_TRACKED' | MicronutrientId
+                          );
+                          setPreviewKey(null);
                         }}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                        aria-label="Chọn bữa ăn áp dụng gợi ý"
+                        aria-label="Chọn vi chất cần gợi ý thực phẩm"
                       >
-                        {activeMeals.map((m) => (
-                          <option key={m.mealType} value={m.mealType}>
-                            {m.label} ({m.items.length} món)
+                        {selectableSuggestionNutrients.length > 1 && (
+                          <option value="ALL_TRACKED">
+                            Tổng hợp theo nhóm đang lọc ({selectableSuggestionNutrients.length} vi chất)
+                          </option>
+                        )}
+                        {selectableSuggestionNutrients.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.labelVi} ({d.unit}){d.lowDatabaseCoverage ? ' — Chưa đủ DL nguồn' : ''}
                           </option>
                         ))}
                       </select>
-                    )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Bữa ăn áp dụng (chỉ hiển thị bữa đang hoạt động, không thêm vào bữa đã bỏ)
+                      </label>
+                      {activeMeals.length === 0 ? (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                          Không còn bữa ăn nào đang mở trong ngày {selectedDate}.
+                        </div>
+                      ) : (
+                        <select
+                          value={targetMealType ?? ''}
+                          onChange={(e) => {
+                            setPreferredMealType(e.target.value as MealTypeId);
+                            setReplaceItemId('');
+                          }}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          aria-label="Chọn bữa ăn áp dụng gợi ý"
+                        >
+                          {activeMeals.map((m) => (
+                            <option key={m.mealType} value={m.mealType}>
+                              {m.label} ({m.items.length} món)
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {actionToast && (
                   <div className="rounded-xl bg-[#54A987]/15 text-[#176B57] px-3.5 py-2 text-xs font-medium flex items-center gap-2">
@@ -924,9 +1233,23 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                               </p>
                             </div>
                             <span className="px-2.5 py-1 rounded-xl bg-[#176B57]/10 text-[#176B57] text-xs font-bold shrink-0">
-                              +{formatMicronutrientAmount(s.nutrientAmount, s.nutrientUnit)}
+                              +{formatMicronutrientAmount(s.nutrientAmount, s.nutrientUnit)}{' '}
+                              {MICRONUTRIENT_DEFINITION_MAP[s.nutrientId].shortLabel}
                             </span>
                           </div>
+
+                          {'matchedNutrients' in s && s.matchedNutrients.length > 1 && (
+                            <div className="flex flex-wrap gap-1">
+                              {s.matchedNutrients.slice(0, 4).map((m) => (
+                                <span
+                                  key={m.nutrientId}
+                                  className="px-2 py-0.5 rounded-lg bg-[#F3F6F5] text-[10px] font-semibold text-[#176B57]"
+                                >
+                                  {m.shortLabel}: +{formatMicronutrientAmount(m.amount, m.unit)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
 
                           <div className="flex flex-wrap gap-2 text-[11px] text-slate-600">
                             <span>

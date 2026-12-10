@@ -4,6 +4,7 @@ import { MICRONUTRIENT_DEFINITION_MAP } from '../../data/micronutrientDefinition
 import { DailyDiary, Meal, MealItem, MealTypeId, UserFoodPreferences } from '../../types/diary';
 import { Food } from '../../types/food';
 import {
+  DailyMicronutrientSummary,
   MicronutrientFoodSuggestion,
   MicronutrientId,
 } from '../../types/micronutrients';
@@ -202,6 +203,192 @@ export function generateMicronutrientFoodSuggestions(
       fitsMealBudget,
       reason: reasonParts.join(' · '),
       score,
+    });
+  }
+
+  return candidates.sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+export interface MultiMicronutrientFoodSuggestion extends MicronutrientFoodSuggestion {
+  matchedNutrients: Array<{
+    nutrientId: MicronutrientId;
+    labelVi: string;
+    shortLabel: string;
+    amount: number;
+    unit: string;
+    percentOfRef: number | null;
+  }>;
+}
+
+/**
+ * Generates everyday food suggestions optimized across a user-selected filter group of micronutrients.
+ * Strictly honors the same allergy, low-sodium, everyday-food, and non-skipped-meal guards.
+ */
+export function generateMultiMicronutrientFoodSuggestions(params: {
+  nutrientIds: MicronutrientId[];
+  dailySummary?: DailyMicronutrientSummary;
+  allFoods: Food[];
+  preferences: UserFoodPreferences;
+  targetMeal: Meal | null;
+  dailySodiumConsumedMg: number | null;
+  limit?: number;
+}): MultiMicronutrientFoodSuggestion[] {
+  const {
+    nutrientIds,
+    dailySummary,
+    allFoods,
+    preferences,
+    targetMeal,
+    dailySodiumConsumedMg,
+    limit = 6,
+  } = params;
+
+  const activeIds = nutrientIds.filter((id) => id !== 'sodium');
+  if (activeIds.length === 0) return [];
+  if (targetMeal && targetMeal.status === 'SKIPPED') return [];
+
+  let mealRemainingKcal: number | null = null;
+  if (targetMeal) {
+    const activeTarget = targetMeal.adjustedTarget ?? targetMeal.originalTarget;
+    const consumedMeal = sumNutrients(targetMeal.items.map((it) => it.nutrientsSnapshot)).totals;
+    mealRemainingKcal = Math.max(0, activeTarget.targetEnergyKcal - consumedMeal.energyKcal);
+  }
+
+  const refMap = new Map<MicronutrientId, { refValue: number; gapMultiplier: number }>();
+  for (const id of activeIds) {
+    const summaryItem = dailySummary?.items.find((x) => x.nutrient.id === id);
+    const refVal = summaryItem?.targetRef?.value ?? null;
+    // Give slightly higher weight to tracked nutrients that are still below 100% of reference
+    const pct = summaryItem?.percentOfRef ?? null;
+    const gapMultiplier = pct !== null && pct < 100 ? 1.35 : 1.0;
+    if (refVal && refVal > 0) {
+      refMap.set(id, { refValue: refVal, gapMultiplier });
+    }
+  }
+
+  const sodiumTight = (dailySodiumConsumedMg ?? 0) >= 1400;
+  const candidates: MultiMicronutrientFoodSuggestion[] = [];
+
+  for (const food of allFoods) {
+    if (food.preparationState === 'raw' && food.category !== 'vegetables' && food.category !== 'fruits') {
+      continue;
+    }
+    if (food.category === 'seasonings' || food.category === 'fats_oils') continue;
+    if (food.id === 'whey-protein-powder' || food.id === 'nuoc-loc') continue;
+    if (!passesStrictAllergyCheck(food, preferences)) continue;
+
+    const profile = getFoodMicronutrientProfile(food.id);
+    if (!profile) continue;
+
+    const preferredPortion = food.portions[0];
+    const suggestedWeightG = preferredPortion
+      ? Math.min(250, Math.max(25, preferredPortion.weightG))
+      : 100;
+    const portionLabel = preferredPortion ? preferredPortion.label : `${suggestedWeightG} g`;
+    const suggestedVolumeMl =
+      food.densityGPerMl && food.densityGPerMl > 0
+        ? Math.round(suggestedWeightG / food.densityGPerMl)
+        : null;
+
+    const macros = calculateNutrientsForWeight(food.nutrientsPer100g, suggestedWeightG);
+    const sodiumPer100 = profile.nutrients.sodium ?? food.nutrientsPer100g.sodiumMg;
+    const sodiumMg =
+      sodiumPer100 !== null && sodiumPer100 !== undefined
+        ? (sodiumPer100 * suggestedWeightG) / 100
+        : null;
+
+    if (sodiumMg !== null && sodiumMg > (sodiumTight ? 250 : 450)) {
+      continue;
+    }
+
+    const matched: MultiMicronutrientFoodSuggestion['matchedNutrients'] = [];
+    let combinedScore = 0;
+
+    for (const id of activeIds) {
+      const per100 = profile.nutrients[id];
+      if (typeof per100 !== 'number' || !Number.isFinite(per100) || per100 <= 0) continue;
+      const amount = (per100 * suggestedWeightG) / 100;
+      const def = MICRONUTRIENT_DEFINITION_MAP[id];
+      const refInfo = refMap.get(id);
+      const pctOfRef = refInfo ? Math.round((amount / refInfo.refValue) * 100) : null;
+      const normalizedContribution = refInfo
+        ? Math.min(1.5, amount / refInfo.refValue) * 100 * refInfo.gapMultiplier
+        : Math.min(25, Math.log10(1 + amount) * 12);
+
+      // Require at least a meaningful contribution (>= 3% of reference when ref is known)
+      if (pctOfRef !== null && pctOfRef < 3) continue;
+
+      combinedScore += normalizedContribution;
+      matched.push({
+        nutrientId: id,
+        labelVi: def.labelVi,
+        shortLabel: def.shortLabel,
+        amount,
+        unit: def.unit,
+        percentOfRef: pctOfRef,
+      });
+    }
+
+    if (matched.length === 0) continue;
+
+    // Sort matched nutrients by percentOfRef desc so the strongest filtered nutrient leads
+    matched.sort((a, b) => (b.percentOfRef ?? 0) - (a.percentOfRef ?? 0));
+    const primaryMatch = matched[0];
+
+    // Multi-nutrient synergy bonus when a food covers multiple filtered nutrients simultaneously
+    if (matched.length >= 2) {
+      combinedScore *= 1 + Math.min(0.45, (matched.length - 1) * 0.15);
+    }
+
+    const fitsMealBudget =
+      mealRemainingKcal !== null ? macros.energyKcal <= mealRemainingKcal + 40 : null;
+
+    if (profile.status === 'verified') combinedScore *= 1.25;
+    if (preferences.favoriteFoodIds.includes(food.id)) combinedScore *= 1.1;
+    if (fitsMealBudget === false) combinedScore *= 0.6;
+    if (sodiumMg !== null && sodiumMg > 180) combinedScore *= 0.8;
+
+    const topNames = matched
+      .slice(0, 3)
+      .map((m) => (m.percentOfRef !== null ? `${m.shortLabel} (~${m.percentOfRef}%)` : m.shortLabel))
+      .join(', ');
+
+    const reasonParts: string[] = [
+      `Hỗ trợ ${matched.length}/${activeIds.length} vi chất đang lọc: ${topNames}`,
+      profile.status === 'verified' ? 'dữ liệu USDA trực tiếp' : 'ước tính từ thực phẩm tương đương',
+    ];
+    if (sodiumMg !== null && sodiumMg <= 80) {
+      reasonParts.push('ít natri');
+    }
+    if (fitsMealBudget === true) {
+      reasonParts.push('phù hợp ngân sách calo bữa');
+    } else if (fitsMealBudget === false) {
+      reasonParts.push('sẽ vượt nhẹ ngân sách calo bữa hiện tại');
+    }
+
+    candidates.push({
+      foodId: food.id,
+      foodName: food.name,
+      categoryLabel: getCategoryLabelV2(food.category),
+      preparationState: food.preparationState,
+      suggestedWeightG,
+      suggestedVolumeMl,
+      portionLabel,
+      nutrientId: primaryMatch.nutrientId,
+      nutrientAmount: primaryMatch.amount,
+      nutrientUnit: primaryMatch.unit,
+      nutrientStatus: profile.status,
+      sourceId: profile.sourceId,
+      recordId: profile.recordId,
+      energyKcal: macros.energyKcal,
+      proteinG: macros.proteinG,
+      carbohydrateG: macros.carbohydrateG,
+      fatG: macros.fatG,
+      sodiumMg,
+      fitsMealBudget,
+      reason: reasonParts.join(' · '),
+      score: combinedScore,
+      matchedNutrients: matched,
     });
   }
 

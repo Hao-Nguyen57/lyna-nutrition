@@ -48,6 +48,10 @@ import {
 } from '../lib/micronutrients/micronutrientEngine';
 import { buildDailyMicronutrientReferenceSnapshot } from '../lib/micronutrients/referenceResolver';
 import {
+  MICRONUTRIENT_DEFINITIONS,
+  PRIMARY_MICRONUTRIENT_IDS,
+} from '../data/micronutrientDefinitions';
+import {
   AppSettingsV2,
   ensureV2StorageMigration,
   exportAllDataJson,
@@ -61,6 +65,7 @@ import {
   loadFoodPreferences,
   loadHydrationLogs,
   loadHydrationSettings,
+  normalizeTrackedMicronutrientIds,
   saveAppSettingsV2,
   saveCustomFoods,
   saveCustomRecipes,
@@ -84,6 +89,7 @@ import {
   DailyHydrationLog,
   HydrationGoalSettings,
 } from '../types/hydration';
+import { MicronutrientId } from '../types/micronutrients';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { UserProfile } from '../types/user';
 
@@ -973,6 +979,38 @@ export function useFoodDiary(
     [selectedDate, appSettings.timezone, diaries, mutateSelectedDiary]
   );
 
+  const trackedMicronutrientIds = useMemo(
+    () => normalizeTrackedMicronutrientIds(appSettings.trackedMicronutrientIds),
+    [appSettings.trackedMicronutrientIds]
+  );
+
+  const toggleTrackedMicronutrient = useCallback((id: MicronutrientId) => {
+    setAppSettings((prev) => {
+      const current = normalizeTrackedMicronutrientIds(prev.trackedMicronutrientIds);
+      const exists = current.includes(id);
+      const next = exists
+        ? current.filter((x) => x !== id)
+        : MICRONUTRIENT_DEFINITIONS.map((d) => d.id).filter(
+            (x) => x === id || current.includes(x)
+          );
+      return { ...prev, trackedMicronutrientIds: next };
+    });
+  }, []);
+
+  const setTrackedMicronutrientIds = useCallback((ids: MicronutrientId[]) => {
+    setAppSettings((prev) => ({
+      ...prev,
+      trackedMicronutrientIds: normalizeTrackedMicronutrientIds(ids),
+    }));
+  }, []);
+
+  const resetTrackedMicronutrients = useCallback(() => {
+    setAppSettings((prev) => ({
+      ...prev,
+      trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
+    }));
+  }, []);
+
   const toggleFavoriteFood = useCallback((foodId: string) => {
     setPreferences((prev) => {
       const exists = prev.favoriteFoodIds.includes(foodId);
@@ -1079,6 +1117,10 @@ export function useFoodDiary(
     preferences,
     appSettings,
     setAppSettings,
+    trackedMicronutrientIds,
+    toggleTrackedMicronutrient,
+    setTrackedMicronutrientIds,
+    resetTrackedMicronutrients,
     storageWarning,
     activeDiary,
     activeRedistribution,

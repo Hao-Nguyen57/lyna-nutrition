@@ -388,8 +388,13 @@ export function addMealItemToDiary(
   mealType: MealTypeId,
   newItem: MealItem
 ): DailyDiary {
+  // If adding directly to an on-demand snack meal not yet in diary.meals, create it atomically
+  const workingDiary = diary.meals.some((m) => m.mealType === mealType)
+    ? diary
+    : addSnackMealToDiary(diary, mealType);
+
   const nowMs = Date.now();
-  const nextMeals = diary.meals.map((meal) => {
+  const nextMeals = workingDiary.meals.map((meal) => {
     if (meal.mealType !== mealType) return meal;
 
     const isRapidDuplicate = meal.items.some((existing) => {

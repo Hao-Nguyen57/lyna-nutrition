@@ -1,7 +1,12 @@
 import { CustomRecipe, DailyDiary, Meal, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { DailyHydrationLog, HydrationEntry, HydrationGoalSettings } from '../types/hydration';
+import { MicronutrientId } from '../types/micronutrients';
 import { UserProfile } from '../types/user';
+import {
+  MICRONUTRIENT_DEFINITION_MAP,
+  PRIMARY_MICRONUTRIENT_IDS,
+} from '../data/micronutrientDefinitions';
 import { summarizeDailyMicronutrients } from '../lib/micronutrients/micronutrientEngine';
 import { BEVERAGE_TYPE_MAP_V3 } from '../lib/hydration/hydrationEngine';
 import { loadUserProfile, saveUserProfile } from './storage';
@@ -27,12 +32,38 @@ export const DEFAULT_HYDRATION_SETTINGS: HydrationGoalSettings = {
 export interface AppSettingsV2 {
   timezone: string;
   macroDisplayMode: 'grams' | 'kcal' | 'percent';
+  /** User-selected micronutrients to display in UI (all 24 are ALWAYS recorded in background) */
+  trackedMicronutrientIds?: MicronutrientId[];
 }
 
 export const DEFAULT_APP_SETTINGS_V2: AppSettingsV2 = {
   timezone: 'Asia/Ho_Chi_Minh',
   macroDisplayMode: 'grams',
+  trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
 };
+
+export function normalizeTrackedMicronutrientIds(
+  raw?: unknown
+): MicronutrientId[] {
+  if (!Array.isArray(raw)) {
+    return [...PRIMARY_MICRONUTRIENT_IDS];
+  }
+  const seen = new Set<MicronutrientId>();
+  const valid: MicronutrientId[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === 'string' &&
+      Object.prototype.hasOwnProperty.call(MICRONUTRIENT_DEFINITION_MAP, item)
+    ) {
+      const id = item as MicronutrientId;
+      if (!seen.has(id)) {
+        seen.add(id);
+        valid.push(id);
+      }
+    }
+  }
+  return valid;
+}
 
 export const DEFAULT_FOOD_PREFERENCES: UserFoodPreferences = {
   favoriteFoodIds: [],
@@ -358,10 +389,23 @@ export function saveFoodPreferences(prefs: UserFoodPreferences) {
 }
 
 export function loadAppSettingsV2(): AppSettingsV2 {
-  return safeGetJson<AppSettingsV2>(
+  const raw = safeGetJson<Partial<AppSettingsV2>>(
     STORAGE_KEYS_V2.APP_SETTINGS,
     DEFAULT_APP_SETTINGS_V2
   );
+  return {
+    timezone:
+      typeof raw.timezone === 'string' && raw.timezone.trim()
+        ? raw.timezone
+        : DEFAULT_APP_SETTINGS_V2.timezone,
+    macroDisplayMode:
+      raw.macroDisplayMode === 'grams' ||
+      raw.macroDisplayMode === 'kcal' ||
+      raw.macroDisplayMode === 'percent'
+        ? raw.macroDisplayMode
+        : DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
+    trackedMicronutrientIds: normalizeTrackedMicronutrientIds(raw.trackedMicronutrientIds),
+  };
 }
 
 export function saveAppSettingsV2(settings: AppSettingsV2) {
@@ -470,7 +514,14 @@ export function validateAndImportDataJson(rawJson: string): {
       customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
       customRecipes: Array.isArray(parsed.customRecipes) ? parsed.customRecipes : [],
       preferences: parsed.preferences ?? DEFAULT_FOOD_PREFERENCES,
-      appSettings: parsed.appSettings ?? DEFAULT_APP_SETTINGS_V2,
+      appSettings: {
+        timezone: parsed.appSettings?.timezone ?? DEFAULT_APP_SETTINGS_V2.timezone,
+        macroDisplayMode:
+          parsed.appSettings?.macroDisplayMode ?? DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
+        trackedMicronutrientIds: normalizeTrackedMicronutrientIds(
+          parsed.appSettings?.trackedMicronutrientIds
+        ),
+      },
       hydrationLogs: sanitized.hydrationLogs,
       hydrationSettings: normalizedHydrationSettings,
     };
