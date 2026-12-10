@@ -331,47 +331,120 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {todayDiary.meals.map((meal) => {
-              const mealAgg = sumNutrients(meal.items.map((i) => i.nutrientsSnapshot));
-              const isSkipped = meal.status === 'SKIPPED';
-              const activeMealTarget = meal.adjustedTarget ?? meal.originalTarget ?? meal.targetSnapshot;
+          {/* 3 columns × 2 rows: Main meals prominently on row 1, corresponding snacks directly underneath on row 2 */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {(
+              [
+                { mainType: 'breakfast', snackType: 'morning_snack' },
+                { mainType: 'lunch', snackType: 'afternoon_snack' },
+                { mainType: 'dinner', snackType: 'evening_snack' },
+              ] as const
+            ).map(({ mainType, snackType }) => {
+              const mainMeal = todayDiary.meals.find((m) => m.mealType === mainType);
+              const snackMeal = todayDiary.meals.find((m) => m.mealType === snackType);
+
+              const renderMealCard = (
+                meal: (typeof todayDiary.meals)[number],
+                isMain: boolean
+              ) => {
+                const mealAgg = sumNutrients(meal.items.map((i) => i.nutrientsSnapshot));
+                const isSkipped = meal.status === 'SKIPPED';
+                const activeMealTarget =
+                  meal.adjustedTarget ?? meal.originalTarget ?? meal.targetSnapshot;
+                const pct =
+                  activeMealTarget.targetEnergyKcal > 0
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          (mealAgg.totals.energyKcal / activeMealTarget.targetEnergyKcal) * 100
+                        )
+                      )
+                    : 0;
+
+                return (
+                  <button
+                    key={meal.mealType}
+                    type="button"
+                    onClick={() => onNavigate('diary')}
+                    className={`w-full text-left rounded-xl border transition-colors ${
+                      isSkipped
+                        ? 'bg-slate-50 border-slate-200 text-slate-500 p-3'
+                        : isMain
+                        ? 'bg-white border-[#72B5A0]/80 border-l-4 border-l-[#176B57] hover:border-[#176B57] p-3.5 shadow-[0_1px_2px_rgba(23,107,87,0.06)]'
+                        : 'bg-[#F3F6F5]/80 border-slate-200/80 hover:border-[#72B5A0] p-3'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <p
+                          className={`truncate ${
+                            isMain
+                              ? 'text-sm font-bold text-slate-900'
+                              : 'text-xs font-semibold text-slate-700'
+                          }`}
+                        >
+                          {meal.label}
+                        </p>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0 ${
+                            isMain
+                              ? 'bg-[#176B57]/10 text-[#176B57]'
+                              : 'bg-slate-200/70 text-slate-600'
+                          }`}
+                        >
+                          {isMain ? 'Bữa chính' : 'Bữa phụ'}
+                        </span>
+                      </div>
+                      {isSkipped && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-medium shrink-0">
+                          Đã bỏ
+                        </span>
+                      )}
+                      {meal.status === 'COMPLETED' && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#54A987]/20 text-[#176B57] font-medium shrink-0">
+                          Xong
+                        </span>
+                      )}
+                    </div>
+
+                    <p
+                      className={`mt-1.5 ${
+                        isMain
+                          ? 'text-base font-bold text-[#176B57]'
+                          : 'text-sm font-semibold text-slate-800'
+                      }`}
+                    >
+                      {isSkipped
+                        ? mealAgg.totals.energyKcal > 0
+                          ? `${mealAgg.totals.energyKcal} kcal (Đã ăn)`
+                          : 'Đã bỏ bữa'
+                        : `${mealAgg.totals.energyKcal} / ${activeMealTarget.targetEnergyKcal} kcal`}
+                    </p>
+
+                    {!isSkipped && (
+                      <div className="mt-1.5 h-1.5 rounded-full bg-slate-200/70 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            isMain ? 'bg-[#176B57]' : 'bg-[#72B5A0]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      {meal.items.length} món đã ghi nhận
+                      {meal.adjustedTarget && !isSkipped ? ' · Đã điều chỉnh' : ''}
+                    </p>
+                  </button>
+                );
+              };
+
               return (
-                <button
-                  key={meal.mealType}
-                  type="button"
-                  onClick={() => onNavigate('diary')}
-                  className={`text-left rounded-xl border p-3 transition-colors ${
-                    isSkipped
-                      ? 'bg-slate-50 border-slate-200 text-slate-500'
-                      : 'bg-white border-slate-200/80 hover:border-[#176B57]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <p className="text-xs font-semibold text-slate-900">{meal.label}</p>
-                    {isSkipped && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-medium">
-                        Đã bỏ
-                      </span>
-                    )}
-                    {meal.status === 'COMPLETED' && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#54A987]/20 text-[#176B57] font-medium">
-                        Xong
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm font-bold text-[#176B57] mt-1">
-                    {isSkipped
-                      ? mealAgg.totals.energyKcal > 0
-                        ? `${mealAgg.totals.energyKcal} kcal (Đã ăn)`
-                        : 'Đã bỏ bữa'
-                      : `${mealAgg.totals.energyKcal} / ${activeMealTarget.targetEnergyKcal} kcal`}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {meal.items.length} món đã ghi nhận
-                    {meal.adjustedTarget && !isSkipped ? ' · Đã điều chỉnh' : ''}
-                  </p>
-                </button>
+                <div key={mainType} className="flex flex-col gap-2.5">
+                  {mainMeal && renderMealCard(mainMeal, true)}
+                  {snackMeal && renderMealCard(snackMeal, false)}
+                </div>
               );
             })}
           </div>

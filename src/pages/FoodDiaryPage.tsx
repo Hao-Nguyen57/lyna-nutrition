@@ -6,6 +6,7 @@ import {
   Coffee,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 import { shiftDateString } from '../lib/diary/dateUtils';
@@ -61,6 +62,7 @@ interface FoodDiaryPageProps {
   onSelectDate: (date: string) => void;
   onToggleComplete: () => void;
   onChangeMacroDisplayMode: (mode: 'grams' | 'kcal' | 'percent') => void;
+  onOpenMacroAdjust?: () => void;
   onAddFood: (params: {
     mealType: MealTypeId;
     food: Food;
@@ -159,6 +161,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onSelectDate,
   onToggleComplete,
   onChangeMacroDisplayMode,
+  onOpenMacroAdjust,
   onAddFood,
   onUpdateItemWeight,
   onRemoveItem,
@@ -419,8 +422,21 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
             statusLabel={activeSummary.statusLabel}
           />
 
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-700">Tiến độ Macro</span>
+          <div id="macro-progress-section" className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-700">Tiến độ Macro</span>
+              {onOpenMacroAdjust && (
+                <button
+                  type="button"
+                  onClick={onOpenMacroAdjust}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#176B57] text-[11px] font-semibold text-[#176B57] transition-colors"
+                  title="Chuyển sang Điều chỉnh tỷ lệ Macro"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  Điều chỉnh tỷ lệ Macro
+                </button>
+              )}
+            </div>
             <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5 text-[11px]">
               {(
                 [

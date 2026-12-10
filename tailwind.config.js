@@ -16,6 +16,16 @@ export default {
       fontFamily: {
         sans: ['"Be Vietnam Pro"', 'system-ui', '-apple-system', 'sans-serif'],
       },
+      // Balanced +1pt (+1.33px) typography scale across all responsive variants
+      fontSize: {
+        xs: ['13.33px', { lineHeight: '1.42' }],
+        sm: ['15.33px', { lineHeight: '1.45' }],
+        base: ['17.33px', { lineHeight: '1.5' }],
+        lg: ['19.33px', { lineHeight: '1.45' }],
+        xl: ['21.33px', { lineHeight: '1.4' }],
+        '2xl': ['25.33px', { lineHeight: '1.35' }],
+        '3xl': ['31.33px', { lineHeight: '1.25' }],
+      },
     },
   },
   plugins: [],

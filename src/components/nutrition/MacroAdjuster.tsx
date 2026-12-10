@@ -1,5 +1,5 @@
 import React from 'react';
-import { RotateCcw } from 'lucide-react';
+import { ArrowLeftRight, RotateCcw } from 'lucide-react';
 import { rebalanceMacroPercentages } from '../../lib/nutrition';
 import { MacroTargets } from '../../types/nutrition';
 import { MacroRatioOverride } from '../../types/user';
@@ -8,12 +8,14 @@ interface MacroAdjusterProps {
   macros: MacroTargets;
   hasOverride: boolean;
   onChangeOverride: (override: MacroRatioOverride | null) => void;
+  onOpenMacroProgress?: () => void;
 }
 
 export const MacroAdjuster: React.FC<MacroAdjusterProps> = ({
   macros,
   hasOverride,
   onChangeOverride,
+  onOpenMacroProgress,
 }) => {
   const currentOverride: MacroRatioOverride = {
     proteinPercent: Math.round(macros.proteinPercent),
@@ -73,16 +75,29 @@ export const MacroAdjuster: React.FC<MacroAdjusterProps> = ({
             Khi thay đổi một chất, hai chất còn lại tự động cân bằng về tổng 100% (hệ số 4–4–9).
           </p>
         </div>
-        {hasOverride && (
-          <button
-            type="button"
-            onClick={() => onChangeOverride(null)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Khôi phục tỷ lệ đề xuất
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenMacroProgress && (
+            <button
+              type="button"
+              onClick={onOpenMacroProgress}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 border border-slate-200 text-xs font-semibold text-[#176B57] transition-colors"
+              title="Chuyển sang Tiến độ Macro trong Nhật ký ăn uống"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              Tiến độ Macro
+            </button>
+          )}
+          {hasOverride && (
+            <button
+              type="button"
+              onClick={() => onChangeOverride(null)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Khôi phục tỷ lệ đề xuất
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="space-y-4">

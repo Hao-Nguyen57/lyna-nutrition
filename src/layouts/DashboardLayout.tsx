@@ -9,22 +9,21 @@ import {
   FileText,
   History,
   LayoutDashboard,
+  MoreHorizontal,
   Printer,
   RotateCcw,
   Sparkles,
   User,
-  UtensilsCrossed,
 } from 'lucide-react';
 
 export type NavTabId =
   | 'overview'
   | 'diary'
-  | 'micronutrients'
-  | 'history'
   | 'profile'
+  | 'history'
+  | 'micronutrients'
   | 'needs'
   | 'portions'
-  | 'meals'
   | 'knowledge'
   | 'sources';
 
@@ -38,15 +37,17 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard },
   { id: 'diary', label: 'Nhật ký ăn uống', shortLabel: 'Nhật ký', icon: CalendarDays },
-  { id: 'micronutrients', label: 'Vitamin & khoáng chất', shortLabel: 'Vi chất', icon: Sparkles },
+  { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Cá nhân', icon: User },
   { id: 'history', label: 'Lịch sử dinh dưỡng', shortLabel: 'Lịch sử', icon: History },
-  { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Hồ sơ', icon: User },
+  { id: 'micronutrients', label: 'Vitamin & khoáng chất', shortLabel: 'Vi chất', icon: Sparkles },
   { id: 'needs', label: 'Nhu cầu dinh dưỡng', shortLabel: 'Nhu cầu', icon: Calculator },
-  { id: 'portions', label: 'Khẩu phần ăn', shortLabel: 'Khẩu phần', icon: Apple },
-  { id: 'meals', label: 'Phân bổ bữa ăn', shortLabel: 'Bữa ăn', icon: UtensilsCrossed },
+  { id: 'portions', label: 'Khẩu phần & Bữa ăn', shortLabel: 'Khẩu phần', icon: Apple },
   { id: 'knowledge', label: 'Kiến thức dinh dưỡng', shortLabel: 'Kiến thức', icon: BookOpen },
   { id: 'sources', label: 'Nguồn dữ liệu', shortLabel: 'Nguồn', icon: FileText },
 ];
+
+const MOBILE_PRIMARY_TABS: NavItem[] = NAV_ITEMS.slice(0, 4);
+const MOBILE_MORE_TABS: NavItem[] = NAV_ITEMS.slice(4);
 
 interface DashboardLayoutProps {
   activeTab: NavTabId;
@@ -83,7 +84,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   return (
     <div className="min-h-screen bg-[#F3F6F5] flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/80 no-print">
+      <aside className="hidden lg:flex lg:w-[272px] lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/80 no-print">
         <div className="p-5 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[#176B57] text-white flex items-center justify-center font-bold text-base">
@@ -143,7 +144,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       </aside>
 
       {/* Main Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-20 lg:pb-8">
+      <div className="flex-1 lg:pl-[272px] flex flex-col min-w-0 pb-20 lg:pb-8">
         {/* Top Header */}
         <header className="sticky top-0 z-20 bg-[#F3F6F5]/95 backdrop-blur border-b border-slate-200/70 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -194,7 +195,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </main>
       </div>
 
-      {/* Mobile More Menu Drawer */}
+      {/* Mobile More Menu Drawer (remaining tabs outside the 4 primary bottom icons) */}
       {mobileMoreOpen && (
         <div
           className="lg:hidden fixed inset-0 z-40 bg-slate-900/40 flex items-end no-print"
@@ -205,9 +206,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 px-3 py-1">
-              Danh mục chức năng
+              Mục mở rộng
             </p>
-            {NAV_ITEMS.map((item) => {
+            {MOBILE_MORE_TABS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -231,11 +232,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </div>
       )}
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1 py-1.5 flex items-center justify-around no-print">
-        {NAV_ITEMS.slice(0, 4).map((item) => {
+      {/* Mobile Bottom Navigation: 5 icons — Tổng quan, Nhật ký, Cá nhân, Lịch sử, Thêm */}
+      <nav
+        aria-label="Điều hướng di động"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-0.5 py-1.5 grid grid-cols-5 items-center no-print"
+      >
+        {MOBILE_PRIMARY_TABS.map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active = activeTab === item.id && !mobileMoreOpen;
           return (
             <button
               key={item.id}
@@ -244,27 +248,28 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 onSelectTab(item.id);
                 setMobileMoreOpen(false);
               }}
-              className={`flex flex-col items-center justify-center px-2 py-1 rounded-xl text-[10px] font-medium min-w-0 ${
+              className={`flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] leading-tight tracking-tight font-medium min-w-0 ${
                 active ? 'text-[#176B57] font-semibold' : 'text-slate-500'
               }`}
             >
-              <Icon className="w-4 h-4 mb-0.5" />
-              <span className="truncate">{item.shortLabel}</span>
+              <Icon className="w-4 h-4 mb-0.5 shrink-0" />
+              <span className="truncate max-w-full">{item.shortLabel}</span>
             </button>
           );
         })}
         <button
           type="button"
           onClick={() => setMobileMoreOpen(!mobileMoreOpen)}
-          className={`flex flex-col items-center justify-center px-2 py-1 rounded-xl text-[10px] font-medium min-w-0 ${
+          aria-expanded={mobileMoreOpen}
+          className={`flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] leading-tight tracking-tight font-medium min-w-0 ${
             mobileMoreOpen ||
-            !NAV_ITEMS.slice(0, 4).some((n) => n.id === activeTab)
+            MOBILE_MORE_TABS.some((n) => n.id === activeTab)
               ? 'text-[#176B57] font-semibold'
               : 'text-slate-500'
           }`}
         >
-          <BookOpen className="w-4 h-4 mb-0.5" />
-          <span className="truncate">Thêm</span>
+          <MoreHorizontal className="w-4 h-4 mb-0.5 shrink-0" />
+          <span className="truncate max-w-full">Thêm</span>
         </button>
       </nav>
     </div>

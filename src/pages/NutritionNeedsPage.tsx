@@ -11,12 +11,14 @@ interface NutritionNeedsPageProps {
   profile: UserProfile;
   plan: NutritionPlanSummary;
   onChangeMacroOverride: (override: MacroRatioOverride | null) => void;
+  onOpenMacroProgress?: () => void;
 }
 
 export const NutritionNeedsPage: React.FC<NutritionNeedsPageProps> = ({
   profile,
   plan,
   onChangeMacroOverride,
+  onOpenMacroProgress,
 }) => {
   return (
     <div className="space-y-6">
@@ -55,11 +57,12 @@ export const NutritionNeedsPage: React.FC<NutritionNeedsPageProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        <div className="lg:col-span-3">
+        <div id="macro-adjuster-section" className="lg:col-span-3">
           <MacroAdjuster
             macros={plan.macros}
             hasOverride={Boolean(profile.macroOverride)}
             onChangeOverride={onChangeMacroOverride}
+            onOpenMacroProgress={onOpenMacroProgress}
           />
         </div>
         <div className="lg:col-span-2">
