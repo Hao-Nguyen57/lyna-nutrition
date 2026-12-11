@@ -349,8 +349,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {item.weightG} g
-                    {item.portionLabelSnapshot ? ` (${item.portionLabelSnapshot})` : ''} ·{' '}
+                    {item.weightG} g ·{' '}
                     <strong className="text-slate-700">
                       {item.nutrientsSnapshot.energyKcal} kcal
                     </strong>{' '}

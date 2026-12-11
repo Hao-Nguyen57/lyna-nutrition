@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FileDown,
   Info,
   Lock,
   Plus,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { FoodSearchDialog } from '../components/diary/FoodSearchDialog';
 import { ConfirmEatenModal } from '../components/planner/ConfirmEatenModal';
+import { MealPlanPdfPreviewModal } from '../components/planner/MealPlanPdfPreviewModal';
 import { MealPlannerSetupCard } from '../components/planner/MealPlannerSetupCard';
 import { SkipPlannedMealModal } from '../components/planner/SkipPlannedMealModal';
 import { SwapPlannedItemModal } from '../components/planner/SwapPlannedItemModal';
@@ -79,6 +81,7 @@ interface MealPlannerPageProps {
   }) => { ok: boolean; error?: string };
   onRegenerateAll: () => { ok: boolean; error?: string };
   onRegenerateDay: (date: string) => void;
+  onRegenerateMeal: (date: string, mealType: MealTypeId) => void;
   onSwapItem: (params: {
     date: string;
     mealType: MealTypeId;
@@ -134,6 +137,7 @@ interface MealPlannerPageProps {
   onDeleteRecipe: (recipeId: string) => void;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
   initialFocusDate?: string | null;
+  onConsumeFocusDate?: () => void;
   onOpenDiaryDate: (date: string) => void;
   onNavigateProfile: () => void;
   onNavigateMacroAdjust: () => void;
@@ -176,6 +180,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
   onCreatePlan,
   onRegenerateAll,
   onRegenerateDay,
+  onRegenerateMeal,
   onSwapItem,
   onToggleLockItem,
   onAddFoodToPlanMeal,
@@ -191,6 +196,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
   onDeleteRecipe,
   onUpdateProfile,
   initialFocusDate,
+  onConsumeFocusDate,
   onOpenDiaryDate,
   onNavigateProfile,
   onNavigateMacroAdjust,
@@ -204,15 +210,21 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
     }
     return 0;
   });
+  const lastConsumedFocusRef = useRef<string | null>(null);
+  const [showPdfPreview, setShowPdfPreview] = useState<boolean>(false);
 
+  // Consume initialFocusDate strictly ONCE when explicitly navigated from Diary (NEVER reset on mealPlan edits!)
   useEffect(() => {
-    if (!mealPlan || !initialFocusDate) return;
+    if (!initialFocusDate || !mealPlan) return;
+    if (lastConsumedFocusRef.current === initialFocusDate) return;
     const idx = mealPlan.days.findIndex((d) => d.date === initialFocusDate);
+    lastConsumedFocusRef.current = initialFocusDate;
     if (idx >= 0) {
       setSelectedDayIdx(idx);
       setShowSetup(false);
     }
-  }, [mealPlan, initialFocusDate]);
+    onConsumeFocusDate?.();
+  }, [initialFocusDate, mealPlan, onConsumeFocusDate]);
   const [showMicroDetails, setShowMicroDetails] = useState<boolean>(false);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -247,16 +259,13 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
     }
   }, [mealPlan]);
 
-  // Default to today if today is inside the 7-day plan
+  // Keep selectedDayIdx strictly within valid bounds (never snapping back to today during edits!)
   useEffect(() => {
     if (!mealPlan) return;
-    const todayIdx = mealPlan.days.findIndex((d) => d.date === todayStr);
-    if (todayIdx >= 0 && selectedDayIdx >= mealPlan.days.length) {
-      setSelectedDayIdx(todayIdx);
-    } else if (selectedDayIdx >= mealPlan.days.length) {
+    if (selectedDayIdx >= mealPlan.days.length) {
       setSelectedDayIdx(0);
     }
-  }, [mealPlan, todayStr, selectedDayIdx]);
+  }, [mealPlan, selectedDayIdx]);
 
   const showToastMsg = (tone: 'ok' | 'err', text: string) => {
     setToast({ tone, text });
@@ -296,6 +305,8 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
   }) => {
     const res = onCreatePlan({ ...params, preserveLockedFromCurrent: false });
     if (res.ok) {
+      lastConsumedFocusRef.current = null;
+      onConsumeFocusDate?.();
       setShowSetup(false);
       setSelectedDayIdx(0);
       showToastMsg('ok', 'Đã tạo thực đơn 7 ngày thành công (chưa ghi vào nhật ký).');
@@ -440,6 +451,15 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 no-print">
+          <button
+            type="button"
+            onClick={() => setShowPdfPreview(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-xs font-semibold text-white transition-colors"
+            title="Xem trước và xuất PDF bảng thực đơn 7 ngày"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            Xuất PDF 7 ngày
+          </button>
           <button
             type="button"
             onClick={() =>
@@ -916,6 +936,13 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                           </span>
                           ) · P {mealSum.totals.proteinG ?? '—'}g / C{' '}
                           {mealSum.totals.carbohydrateG ?? '—'}g / L {mealSum.totals.fatG ?? '—'}g
+                          {meal.adjustedTarget && (
+                            <span className="block text-[11px] text-[#376ba6] mt-0.5">
+                              Mục tiêu sau phân bổ: <strong>{activeTarget.targetEnergyKcal} kcal</strong> · P{' '}
+                              {activeTarget.proteinTargetG}g / C {activeTarget.carbohydrateTargetG}g / L{' '}
+                              {activeTarget.fatTargetG}g
+                            </span>
+                          )}
                         </>
                       )}
                     </p>
@@ -938,6 +965,23 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                     </button>
                   ) : (
                     <>
+                      {(Boolean(meal.adjustedTarget) || Math.abs(kcalDiff) >= 60) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRegenerateMeal(selectedDay.date, meal.mealType);
+                            showToastMsg(
+                              'ok',
+                              `Đã cập nhật món ăn cho ${meal.label} khớp mục tiêu ${activeTarget.targetEnergyKcal} kcal (giữ nguyên món đã khóa).`
+                            );
+                          }}
+                          title="Cập nhật món ăn và khẩu phần bữa này theo mục tiêu kcal & Macro hiện tại"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#4D86C5]/15 hover:bg-[#4D86C5]/25 border border-[#4D86C5]/35 text-[#2d629b] text-xs font-semibold transition-colors"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Cập nhật món ăn
+                        </button>
+                      )}
                       {unloggedItems.length > 0 && (
                         <button
                           type="button"
@@ -1043,8 +1087,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                               </div>
 
                               <p className="text-xs text-slate-600">
-                                <strong>{item.portion.weightG} g</strong>
-                                {item.portion.portionLabel ? ` (${item.portion.portionLabel})` : ''} ·{' '}
+                                <strong>{item.portion.weightG} g</strong> ·{' '}
                                 <strong className="text-slate-900">
                                   {item.nutritionSnapshot.energyKcal} kcal
                                 </strong>{' '}
@@ -1239,6 +1282,14 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           return res;
         }}
       />
+
+      {showPdfPreview && (
+        <MealPlanPdfPreviewModal
+          mealPlan={mealPlan}
+          profile={profile}
+          onClose={() => setShowPdfPreview(false)}
+        />
+      )}
 
       {addFoodMealType && (
         <FoodSearchDialog

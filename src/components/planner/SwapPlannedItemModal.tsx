@@ -186,11 +186,6 @@ export const SwapPlannedItemModal: React.FC<SwapPlannedItemModalProps> = ({
                           {cand.newNutrients.carbohydrateG ?? '—'}g · L{' '}
                           {cand.newNutrients.fatG ?? '—'}g
                         </p>
-                        {cand.suggestedPortion.portionLabel && (
-                          <p className="text-[10px] text-slate-500 mt-0.5">
-                            {cand.suggestedPortion.portionLabel}
-                          </p>
-                        )}
                       </button>
                     );
                   })}

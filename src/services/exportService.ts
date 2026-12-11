@@ -35,7 +35,7 @@ export function buildNutritionSummaryText(
     '--- KHẨU PHẦN THỰC PHẨM THAM KHẢO ---',
     ...portions.items.map(
       (it) =>
-        `- ${it.food.name}: ${it.grams} g${it.householdUnitText ? ` (${it.householdUnitText})` : ''} | ${it.kcal} kcal`
+        `- ${it.food.name}: ${it.grams} g | ${it.kcal} kcal`
     ),
     '',
     '--- PHÂN BỔ THEO BỮA ĂN ---',

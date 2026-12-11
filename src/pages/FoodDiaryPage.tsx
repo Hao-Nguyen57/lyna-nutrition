@@ -434,11 +434,6 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                             <span className="text-xs font-bold text-[#176B57] block">
                               {rec.suggestedWeightG} g
                             </span>
-                            {rec.suggestedPortionLabel && (
-                              <span className="text-[10px] text-slate-500 block">
-                                {rec.suggestedPortionLabel}
-                              </span>
-                            )}
                           </div>
                         </div>
 

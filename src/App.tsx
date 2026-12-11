@@ -223,6 +223,7 @@ export function App() {
           onCreatePlan={diaryState.createOrGenerateMealPlan}
           onRegenerateAll={diaryState.regenerateAllMealPlanDays}
           onRegenerateDay={diaryState.regenerateSingleMealPlanDay}
+          onRegenerateMeal={diaryState.regenerateSingleMealInMealPlan}
           onSwapItem={diaryState.swapMealPlanItem}
           onToggleLockItem={diaryState.toggleLockMealPlanItem}
           onAddFoodToPlanMeal={diaryState.addFoodToMealPlanMeal}
@@ -238,6 +239,7 @@ export function App() {
           onDeleteRecipe={diaryState.deleteRecipe}
           onUpdateProfile={updateProfile}
           initialFocusDate={plannerFocusDate}
+          onConsumeFocusDate={() => setPlannerFocusDate(null)}
           onOpenDiaryDate={(date) => {
             diaryState.setSelectedDate(date);
             setActiveTab('diary');

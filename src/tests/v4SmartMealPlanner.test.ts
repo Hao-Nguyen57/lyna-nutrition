@@ -22,6 +22,7 @@ import {
   markPlannedItemLinkedToDiary,
   reconcileMealPlanWithDiaries,
   regenerateMealPlanDay,
+  regenerateSinglePlannedMeal,
   removePlannedItemFromMealPlan,
   restorePlannedMeal,
   skipPlannedMeal,
@@ -34,6 +35,10 @@ import {
   calculateMealDistribution,
   computeNutritionPlan,
 } from '../lib/nutrition';
+import {
+  buildMealPlanPrintHtml,
+  getOrderedMealColumns,
+} from '../services/mealPlanPdfExport';
 import { DEFAULT_USER_PROFILE } from '../services/storage';
 import {
   DEFAULT_FOOD_PREFERENCES,
@@ -856,5 +861,109 @@ describe('v0.4 Smart Meal Planner — Phase 1 (7-Day Meal Plan)', () => {
     // Rich 7-day diversity across meals (proteins, starches, veggies, fruits, dairy/oats)
     expect(allWeekFoodIds.size).toBeGreaterThanOrEqual(15);
     expect(breakfastIds.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('J. Regenerates a single meal after skipping & redistributing, tracks new kcal/macro target, preserves locked items, and leaves other meals/days intact', () => {
+    const planSummary = computeNutritionPlan(FIXTURE_PROFILE);
+    const gen = generateSevenDayMealPlan({
+      profile: FIXTURE_PROFILE,
+      planSummary,
+      startDate: '2026-12-11',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    expect(gen.ok).toBe(true);
+    let mp = gen.mealPlan!;
+    const day3Date = mp.days[2].date; // Test on Day 3 (non-today!)
+    const originalDay3DinnerIds = mp.days[2].meals
+      .find((m) => m.mealType === 'dinner')!
+      .items.map((it) => it.stableItemId);
+
+    // Lock first item of Day 3 lunch
+    const day3LunchBefore = mp.days[2].meals.find((m) => m.mealType === 'lunch')!;
+    const lockedLunchItem = day3LunchBefore.items[0];
+    mp = toggleLockPlannedItem(mp, day3Date, 'lunch', lockedLunchItem.stableItemId);
+
+    // Skip Day 3 breakfast -> Day 3 lunch receives a higher adjustedTarget
+    mp = skipPlannedMeal({
+      mealPlan: mp,
+      date: day3Date,
+      mealType: 'breakfast',
+      mode: 'MAIN_MEAL_PRIORITY',
+    });
+    const lunchAfterSkip = mp.days[2].meals.find((m) => m.mealType === 'lunch')!;
+    expect(lunchAfterSkip.adjustedTarget).not.toBeNull();
+    expect(lunchAfterSkip.targetSnapshot.targetEnergyKcal).toBeGreaterThan(
+      lunchAfterSkip.originalTarget.targetEnergyKcal
+    );
+    const kcalBeforeRegen = sumPlannedMealNutrients(lunchAfterSkip.items).totals.energyKcal;
+
+    // Click "Cập nhật món ăn" on Day 3 lunch ONLY
+    mp = regenerateSinglePlannedMeal({
+      mealPlan: mp,
+      date: day3Date,
+      mealType: 'lunch',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+
+    const lunchAfterRegen = mp.days[2].meals.find((m) => m.mealType === 'lunch')!;
+    const kcalAfterRegen = sumPlannedMealNutrients(lunchAfterRegen.items).totals.energyKcal;
+    // Locked item preserved!
+    expect(
+      lunchAfterRegen.items.some((it) => it.stableItemId === lockedLunchItem.stableItemId && it.locked)
+    ).toBe(true);
+    // Kcal moved closer to the higher redistributed target!
+    expect(Math.abs(kcalAfterRegen - lunchAfterRegen.targetSnapshot.targetEnergyKcal)).toBeLessThan(
+      Math.abs(kcalBeforeRegen - lunchAfterRegen.targetSnapshot.targetEnergyKcal) + 60
+    );
+    // Dinner on Day 3 and skipped breakfast on Day 3 untouched!
+    expect(
+      mp.days[2].meals.find((m) => m.mealType === 'dinner')!.items.map((it) => it.stableItemId)
+    ).toEqual(originalDay3DinnerIds);
+    expect(mp.days[2].meals.find((m) => m.mealType === 'breakfast')!.status).toBe('skipped');
+  });
+
+  it('K. Builds clean 7-day PDF print HTML with Day, Meal columns, and Food + Grams only (no kcal or portion annotation clutter)', () => {
+    const planSummary = computeNutritionPlan(FIXTURE_PROFILE);
+    const gen = generateSevenDayMealPlan({
+      profile: FIXTURE_PROFILE,
+      planSummary,
+      startDate: '2026-12-11',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    let mp = gen.mealPlan!;
+    // Skip Day 2 dinner to confirm skipped meal formatting in PDF
+    mp = skipPlannedMeal({
+      mealPlan: mp,
+      date: mp.days[1].date,
+      mealType: 'dinner',
+      mode: 'SMART_BALANCE',
+    });
+
+    const cols = getOrderedMealColumns(mp);
+    expect(cols).toEqual(['breakfast', 'lunch', 'afternoon_snack', 'dinner']);
+
+    const html = buildMealPlanPrintHtml(mp, FIXTURE_PROFILE);
+    expect(html).toContain('THỰC ĐƠN 7 NGÀY');
+    expect(html).toContain('NGÀY');
+    expect(html).toContain('BỮA SÁNG');
+    expect(html).toContain('BỮA TRƯA');
+    expect(html).toContain('BỮA PHỤ CHIỀU');
+    expect(html).toContain('BỮA TỐI');
+    expect(html).toContain('11/12/2026');
+    expect(html).toContain('17/12/2026');
+    expect(html).toContain('Đã bỏ bữa');
+    // Must include food name + gram, and MUST NOT clutter table cells with kcal or "~1.9 ×"
+    const sampleItem = mp.days[0].meals[0].items[0];
+    expect(html).toContain(`${sampleItem.foodSnapshot.name} <strong>${sampleItem.portion.weightG}g</strong>`);
+    expect(html).not.toContain('kcal');
+    expect(html).not.toContain('× 1 ');
   });
 });

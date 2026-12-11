@@ -200,7 +200,6 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                     </h4>
                     <p className="text-[11px] text-slate-500">
                       Kế hoạch: {it.portion.weightG} g
-                      {it.portion.portionLabel ? ` (${it.portion.portionLabel})` : ''}
                     </p>
                   </div>
                   {isDone && (

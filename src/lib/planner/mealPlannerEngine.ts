@@ -1531,6 +1531,115 @@ export function regenerateMealPlanDay(params: {
 }
 
 /**
+ * Regenerates dishes & portions for a SINGLE active meal to match its current `targetSnapshot`
+ * (for example after skipping another meal or changing the redistribution mode/ratios).
+ * - Preserves all locked items in this meal.
+ * - Leaves all other meals in the day, other days, and DailyDiary completely untouched.
+ */
+export function regenerateSinglePlannedMeal(params: {
+  mealPlan: MealPlan;
+  date: string;
+  mealType: MealTypeId;
+  allFoods: Food[];
+  customRecipes: CustomRecipe[];
+  preferences?: UserFoodPreferences;
+}): MealPlan {
+  const { mealPlan, date, mealType, allFoods, customRecipes } = params;
+  const targetIdx = mealPlan.days.findIndex((d) => d.date === date);
+  if (targetIdx < 0) return mealPlan;
+
+  const targetDay = mealPlan.days[targetIdx];
+  const targetMeal = targetDay.meals.find((m) => m.mealType === mealType);
+  if (!targetMeal || targetMeal.status === 'skipped') return mealPlan;
+
+  const prefs = params.preferences ?? {
+    dietaryPreferences: mealPlan.preferencesSnapshot.dietaryPreferences,
+    excludedFoodIds: mealPlan.preferencesSnapshot.excludedFoodIds,
+    favoriteFoodIds: mealPlan.preferencesSnapshot.favoriteFoodIds,
+    recentFoodIds: [],
+  };
+
+  const { foods: safeFoods, recipeByFoodId } = collectSafePlannerCatalog(
+    allFoods,
+    customRecipes,
+    prefs
+  );
+
+  const usageCounts = new Map<string, number>();
+  const recentDayFoodIds = new Set<string>();
+  mealPlan.days.forEach((d, idx) => {
+    if (idx === targetIdx) return;
+    for (const m of d.meals) {
+      if (m.status === 'skipped') continue;
+      for (const it of m.items) {
+        usageCounts.set(it.foodId, (usageCounts.get(it.foodId) ?? 0) + 1);
+        if (Math.abs(idx - targetIdx) === 1) recentDayFoodIds.add(it.foodId);
+      }
+    }
+  });
+
+  // Penalize currently unlocked items in this meal slightly so clicking "Cập nhật món ăn" refreshes cleanly
+  const sameDayFoodIds = new Set<string>();
+  for (const m of targetDay.meals) {
+    if (m.status === 'skipped') continue;
+    if (m.mealType === mealType) {
+      for (const it of m.items) {
+        if (it.locked) {
+          sameDayFoodIds.add(it.foodId);
+        } else {
+          recentDayFoodIds.add(it.foodId);
+        }
+      }
+    } else {
+      for (const it of m.items) {
+        sameDayFoodIds.add(it.foodId);
+      }
+    }
+  }
+
+  const lockedOnlyMeal: PlannedMeal = {
+    ...targetMeal,
+    items: targetMeal.items.filter((it) => it.locked),
+  };
+
+  const built = buildItemsForActiveMeal({
+    meal: lockedOnlyMeal,
+    goalType: mealPlan.targetSnapshot.goalType,
+    safeFoods,
+    recipeByFoodId,
+    preferences: prefs,
+    repetitionMode: mealPlan.preferencesSnapshot.repetitionMode,
+    usageCounts,
+    recentDayFoodIds,
+    sameDayFoodIds,
+    dayIndex: targetDay.dayIndex,
+  });
+
+  const nextDays = mealPlan.days.map((d, idx) => {
+    if (idx !== targetIdx) return d;
+    return {
+      ...d,
+      meals: d.meals.map((m) =>
+        m.mealType === mealType
+          ? {
+              ...m,
+              items: built.items,
+              needsMoreFoods: built.needsMoreFoods,
+              emptyReason: built.emptyReason,
+            }
+          : m
+      ),
+    };
+  });
+
+  return {
+    ...mealPlan,
+    days: nextDays,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
  * Computes swap candidates with exact before/after meal & day diffs and micronutrient highlights.
  */
 export function getSwapCandidatesForPlannedItem(params: {

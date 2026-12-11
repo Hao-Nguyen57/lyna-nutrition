@@ -61,6 +61,7 @@ import {
   markPlannedItemLinkedToDiary,
   reconcileMealPlanWithDiaries,
   regenerateMealPlanDay as regenerateMealPlanDayEngine,
+  regenerateSinglePlannedMeal as regenerateSinglePlannedMealEngine,
   removePlannedItemFromMealPlan,
   restorePlannedMeal as restorePlannedMealEngine,
   skipPlannedMeal as skipPlannedMealEngine,
@@ -1256,6 +1257,26 @@ export function useFoodDiary(
     [allFoods, customRecipes, preferences]
   );
 
+  const regenerateSingleMealInMealPlan = useCallback(
+    (date: string, mealType: MealTypeId) => {
+      setMealPlan((prev) => {
+        if (!prev) return prev;
+        const next = regenerateSinglePlannedMealEngine({
+          mealPlan: prev,
+          date,
+          mealType,
+          allFoods,
+          customRecipes,
+          preferences,
+        });
+        const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
+        mealPlanRef.current = reconciled;
+        return reconciled;
+      });
+    },
+    [allFoods, customRecipes, preferences]
+  );
+
   const swapMealPlanItem = useCallback(
     (params: {
       date: string;
@@ -1728,6 +1749,7 @@ export function useFoodDiary(
     createOrGenerateMealPlan,
     regenerateAllMealPlanDays,
     regenerateSingleMealPlanDay,
+    regenerateSingleMealInMealPlan,
     swapMealPlanItem,
     toggleLockMealPlanItem,
     addFoodToMealPlanMeal,
