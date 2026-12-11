@@ -62,11 +62,34 @@ export function getOrderedMealColumns(mealPlan: MealPlan): MealTypeId[] {
   return ALL_MEAL_ORDER.filter((mt) => present.has(mt));
 }
 
+export type MealPdfCellState =
+  | { kind: 'skipped'; label: 'Đã bỏ bữa' }
+  | { kind: 'empty'; label: 'Chưa có món' }
+  | { kind: 'items'; items: Array<{ id: string; name: string; weightG: number }> };
+
+/**
+ * Single source of truth for both PDF preview modal and printable HTML:
+ * Always evaluates `status === 'skipped'` BEFORE `items.length === 0` so an empty skipped meal
+ * consistently renders as "Đã bỏ bữa", while an active meal with no items renders as "Chưa có món".
+ */
+export function resolveMealPdfCell(meal: PlannedMeal | undefined): MealPdfCellState {
+  if (!meal) return { kind: 'empty', label: 'Chưa có món' };
+  if (meal.status === 'skipped') return { kind: 'skipped', label: 'Đã bỏ bữa' };
+  if (meal.items.length === 0) return { kind: 'empty', label: 'Chưa có món' };
+  return {
+    kind: 'items',
+    items: meal.items.map((it) => ({
+      id: it.stableItemId,
+      name: it.foodSnapshot.name,
+      weightG: it.portion.weightG,
+    })),
+  };
+}
+
 export function formatMealCellLines(meal: PlannedMeal | undefined): string[] {
-  if (!meal) return [];
-  if (meal.status === 'skipped') return ['Đã bỏ bữa'];
-  if (meal.items.length === 0) return ['Chưa có món'];
-  return meal.items.map((it) => `${it.foodSnapshot.name} ${it.portion.weightG}g`);
+  const cell = resolveMealPdfCell(meal);
+  if (cell.kind === 'skipped' || cell.kind === 'empty') return [cell.label];
+  return cell.items.map((it) => `${it.name} ${it.weightG}g`);
 }
 
 /**
@@ -94,16 +117,17 @@ export function buildMealPlanPrintHtml(
         .map((mt) => {
           const meal = day.meals.find((m) => m.mealType === mt);
           const bg = MEAL_COLUMN_BG[mt] ?? '#FFFFFF';
-          if (!meal || meal.items.length === 0) {
-            return `<td style="background:${bg};color:#64748b;font-style:italic;">Chưa có món</td>`;
+          const cell = resolveMealPdfCell(meal);
+          if (cell.kind === 'skipped') {
+            return `<td style="background:#f8fafc;color:#64748b;font-style:italic;">${cell.label}</td>`;
           }
-          if (meal.status === 'skipped') {
-            return `<td style="background:#f8fafc;color:#64748b;font-style:italic;">Đã bỏ bữa</td>`;
+          if (cell.kind === 'empty') {
+            return `<td style="background:${bg};color:#64748b;font-style:italic;">${cell.label}</td>`;
           }
-          const itemsHtml = meal.items
+          const itemsHtml = cell.items
             .map(
               (it) =>
-                `<div class="dish-line">${escapeHtml(it.foodSnapshot.name)} <strong>${it.portion.weightG}g</strong></div>`
+                `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong></div>`
             )
             .join('');
           return `<td style="background:${bg};">${itemsHtml}</td>`;
@@ -133,7 +157,7 @@ export function buildMealPlanPrintHtml(
   <style>
     @page {
       size: A4 landscape;
-      margin: 10mm 11mm;
+      margin: 8mm 10mm;
     }
     * {
       box-sizing: border-box;
@@ -149,40 +173,40 @@ export function buildMealPlanPrintHtml(
     }
     .sheet-header {
       text-align: center;
-      margin-bottom: 12px;
+      margin-bottom: 8px;
     }
     .sheet-title {
       margin: 0;
-      font-size: 20px;
+      font-size: 18px;
       font-weight: 700;
       letter-spacing: 0.04em;
       color: #176B57;
       text-transform: uppercase;
     }
     .sheet-sub {
-      margin: 4px 0 0;
-      font-size: 11px;
+      margin: 3px 0 0;
+      font-size: 10.5px;
       color: #475569;
     }
     table {
       width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
-      font-size: 11px;
-      line-height: 1.42;
+      font-size: 10.5px;
+      line-height: 1.36;
     }
     thead th {
       background: #176B57;
       color: #ffffff;
       font-weight: 700;
       text-align: center;
-      padding: 8px 6px;
+      padding: 6.5px 6px;
       border: 1px solid #cbd5e1;
-      font-size: 11px;
+      font-size: 10.5px;
       letter-spacing: 0.03em;
     }
     thead th.day-head {
-      width: 82px;
+      width: 80px;
     }
     tbody tr {
       break-inside: avoid;
@@ -190,7 +214,7 @@ export function buildMealPlanPrintHtml(
     }
     tbody td {
       vertical-align: top;
-      padding: 7px 8px;
+      padding: 5px 7px;
       border: 1px solid #cbd5e1;
       word-wrap: break-word;
     }
@@ -198,27 +222,27 @@ export function buildMealPlanPrintHtml(
       background: #f8fafc;
       text-align: center;
       vertical-align: middle;
-      width: 82px;
+      width: 80px;
     }
     .day-name {
       font-weight: 700;
-      font-size: 11.5px;
+      font-size: 11px;
       color: #0f172a;
     }
     .day-date {
-      font-size: 10px;
+      font-size: 9.5px;
       color: #64748b;
       margin-top: 2px;
     }
     .dish-line {
-      margin-bottom: 3px;
+      margin-bottom: 2px;
     }
     .dish-line:last-child {
       margin-bottom: 0;
     }
     .sheet-footer {
-      margin-top: 10px;
-      font-size: 9.5px;
+      margin-top: 6px;
+      font-size: 9px;
       color: #64748b;
       text-align: center;
     }

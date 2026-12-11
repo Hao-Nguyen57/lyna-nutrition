@@ -6,6 +6,7 @@ import {
   getOrderedMealColumns,
   MEAL_COLUMN_BG,
   printMealPlanPdf,
+  resolveMealPdfCell,
 } from '../../services/mealPlanPdfExport';
 import { MealPlan } from '../../types/mealPlan';
 import { UserProfile } from '../../types/user';
@@ -115,24 +116,25 @@ export const MealPlanPdfPreviewModal: React.FC<MealPlanPdfPreviewModalProps> = (
                         {columns.map((mt) => {
                           const meal = day.meals.find((m) => m.mealType === mt);
                           const bg = MEAL_COLUMN_BG[mt] ?? '#FFFFFF';
-                          if (!meal || meal.items.length === 0) {
+                          const cell = resolveMealPdfCell(meal);
+                          if (cell.kind === 'skipped') {
+                            return (
+                              <td
+                                key={mt}
+                                className="bg-slate-50 align-top py-2.5 px-3 border border-slate-300 text-slate-400 italic"
+                              >
+                                {cell.label}
+                              </td>
+                            );
+                          }
+                          if (cell.kind === 'empty') {
                             return (
                               <td
                                 key={mt}
                                 style={{ backgroundColor: bg }}
                                 className="align-top py-2.5 px-3 border border-slate-300 text-slate-400 italic"
                               >
-                                Chưa có món
-                              </td>
-                            );
-                          }
-                          if (meal.status === 'skipped') {
-                            return (
-                              <td
-                                key={mt}
-                                className="bg-slate-50 align-top py-2.5 px-3 border border-slate-300 text-slate-400 italic"
-                              >
-                                Đã bỏ bữa
+                                {cell.label}
                               </td>
                             );
                           }
@@ -142,10 +144,10 @@ export const MealPlanPdfPreviewModal: React.FC<MealPlanPdfPreviewModalProps> = (
                               style={{ backgroundColor: bg }}
                               className="align-top py-2.5 px-3 border border-slate-300 space-y-1 text-slate-800"
                             >
-                              {meal.items.map((it) => (
-                                <div key={it.stableItemId} className="leading-snug">
-                                  {it.foodSnapshot.name}{' '}
-                                  <strong className="text-slate-900">{it.portion.weightG}g</strong>
+                              {cell.items.map((it) => (
+                                <div key={it.id} className="leading-snug">
+                                  {it.name}{' '}
+                                  <strong className="text-slate-900">{it.weightG}g</strong>
                                 </div>
                               ))}
                             </td>

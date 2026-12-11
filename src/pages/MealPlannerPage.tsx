@@ -39,6 +39,7 @@ import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEn
 import {
   getSwapCandidatesForPlannedItem,
   isMealPlanOutdatedVsProfile,
+  MealRegenerationFeedback,
   summarizeMealPlanDay,
   sumPlannedMealNutrients,
 } from '../lib/planner/mealPlannerEngine';
@@ -81,7 +82,7 @@ interface MealPlannerPageProps {
   }) => { ok: boolean; error?: string };
   onRegenerateAll: () => { ok: boolean; error?: string };
   onRegenerateDay: (date: string) => void;
-  onRegenerateMeal: (date: string, mealType: MealTypeId) => void;
+  onRegenerateMeal: (date: string, mealType: MealTypeId) => MealRegenerationFeedback | null;
   onSwapItem: (params: {
     date: string;
     mealType: MealTypeId;
@@ -226,7 +227,8 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
     onConsumeFocusDate?.();
   }, [initialFocusDate, mealPlan, onConsumeFocusDate]);
   const [showMicroDetails, setShowMicroDetails] = useState<boolean>(false);
-  const [toast, setToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [toast, setToast] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   // Swap modal state
@@ -267,9 +269,15 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
     }
   }, [mealPlan, selectedDayIdx]);
 
-  const showToastMsg = (tone: 'ok' | 'err', text: string) => {
+  const showToastMsg = (tone: 'ok' | 'warn' | 'err', text: string, durationMs = 4500) => {
     setToast({ tone, text });
-    window.setTimeout(() => setToast(null), 3200);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
   };
 
   const selectedDay = mealPlan?.days[selectedDayIdx] ?? mealPlan?.days[0] ?? null;
@@ -380,11 +388,15 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           className={`rounded-2xl px-4 py-3 text-xs font-semibold flex items-center gap-2 ${
             toast.tone === 'ok'
               ? 'bg-[#54A987]/15 text-[#176B57] border border-[#54A987]/40'
+              : toast.tone === 'warn'
+              ? 'bg-[#E5AD52]/15 text-[#8c5d12] border border-[#E5AD52]/50'
               : 'bg-[#C76C58]/10 text-[#9a4635] border border-[#C76C58]/40'
           }`}
         >
           {toast.tone === 'ok' ? (
             <Check className="w-4 h-4 shrink-0" />
+          ) : toast.tone === 'warn' ? (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
           ) : (
             <AlertCircle className="w-4 h-4 shrink-0" />
           )}
@@ -969,11 +981,15 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            onRegenerateMeal(selectedDay.date, meal.mealType);
-                            showToastMsg(
-                              'ok',
-                              `Đã cập nhật món ăn cho ${meal.label} khớp mục tiêu ${activeTarget.targetEnergyKcal} kcal (giữ nguyên món đã khóa).`
-                            );
+                            const fb = onRegenerateMeal(selectedDay.date, meal.mealType);
+                            if (!fb) return;
+                            const tone =
+                              fb.status === 'matched'
+                                ? 'ok'
+                                : fb.status === 'deviated'
+                                ? 'warn'
+                                : 'err';
+                            showToastMsg(tone, fb.message, fb.status === 'matched' ? 4500 : 7000);
                           }}
                           title="Cập nhật món ăn và khẩu phần bữa này theo mục tiêu kcal & Macro hiện tại"
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#4D86C5]/15 hover:bg-[#4D86C5]/25 border border-[#4D86C5]/35 text-[#2d629b] text-xs font-semibold transition-colors"

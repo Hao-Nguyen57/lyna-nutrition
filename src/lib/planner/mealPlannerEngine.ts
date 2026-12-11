@@ -702,6 +702,196 @@ function scoreCandidateForSlot(params: {
   return { weightG, score };
 }
 
+function isPreservedPlannedItem(item: PlannedMealItem): boolean {
+  return item.locked || Boolean(item.diaryEntryId);
+}
+
+/**
+ * Sai số cho phép để đánh giá một bữa ăn sau khi cập nhật là "khớp mục tiêu".
+ * - Năng lượng: ±6% mục tiêu bữa (tối thiểu ±40 kcal, tối đa ±80 kcal).
+ * - Macro: Protein ±max(8 g, 15%), Carbohydrate ±max(12 g, 15%), Lipid ±max(6 g, 15%).
+ */
+export const MEAL_TARGET_MATCH_TOLERANCE = {
+  kcalPctMax: 0.06,
+  kcalAbsMin: 40,
+  kcalAbsMax: 80,
+  proteinAbsMin: 8,
+  proteinPctMax: 0.15,
+  carbAbsMin: 12,
+  carbPctMax: 0.15,
+  fatAbsMin: 6,
+  fatPctMax: 0.15,
+} as const;
+
+export interface MealRegenerationFeedback {
+  status: 'matched' | 'deviated' | 'no_suitable_foods';
+  mealType: MealTypeId;
+  mealLabel: string;
+  actualKcal: number;
+  targetKcal: number;
+  actualProteinG: number;
+  targetProteinG: number;
+  actualCarbG: number;
+  targetCarbG: number;
+  actualFatG: number;
+  targetFatG: number;
+  diffKcal: number;
+  diffProteinG: number;
+  diffCarbG: number;
+  diffFatG: number;
+  preservedLockedCount: number;
+  preservedLoggedCount: number;
+  addedCount: number;
+  deviations: string[];
+  message: string;
+}
+
+export function evaluateMealRegenerationOutcome(
+  meal: PlannedMeal,
+  addedCount: number
+): MealRegenerationFeedback {
+  const actual = sumPlannedMealNutrients(meal.items).totals;
+  const target = meal.targetSnapshot;
+
+  const actualKcal = r0(actual.energyKcal);
+  const targetKcal = r0(target.targetEnergyKcal);
+  const actualProteinG = r1(actual.proteinG ?? 0);
+  const targetProteinG = r1(target.proteinTargetG);
+  const actualCarbG = r1(actual.carbohydrateG ?? 0);
+  const targetCarbG = r1(target.carbohydrateTargetG);
+  const actualFatG = r1(actual.fatG ?? 0);
+  const targetFatG = r1(target.fatTargetG);
+
+  const diffKcal = r0(actualKcal - targetKcal);
+  const diffProteinG = r1(actualProteinG - targetProteinG);
+  const diffCarbG = r1(actualCarbG - targetCarbG);
+  const diffFatG = r1(actualFatG - targetFatG);
+
+  const preservedLockedCount = meal.items.filter((it) => it.locked).length;
+  const preservedLoggedCount = meal.items.filter((it) => Boolean(it.diaryEntryId)).length;
+
+  const preservedParts: string[] = [];
+  if (preservedLoggedCount > 0) preservedParts.push(`${preservedLoggedCount} món đã ghi Nhật ký`);
+  if (preservedLockedCount > 0) preservedParts.push(`${preservedLockedCount} món đã khóa`);
+  const preservedNote =
+    preservedParts.length > 0 ? ` · đã giữ nguyên ${preservedParts.join(' & ')}` : '';
+
+  if (meal.items.length === 0) {
+    return {
+      status: 'no_suitable_foods',
+      mealType: meal.mealType,
+      mealLabel: meal.label,
+      actualKcal,
+      targetKcal,
+      actualProteinG,
+      targetProteinG,
+      actualCarbG,
+      targetCarbG,
+      actualFatG,
+      targetFatG,
+      diffKcal,
+      diffProteinG,
+      diffCarbG,
+      diffFatG,
+      preservedLockedCount,
+      preservedLoggedCount,
+      addedCount,
+      deviations: [`thiếu ${targetKcal} kcal`],
+      message: `Không tìm thấy món phù hợp cho ${meal.label} với bộ lọc hiện tại (0/${targetKcal} kcal). Bạn có thể bấm "Thêm món" để tự chọn.`,
+    };
+  }
+
+  const kcalTol = Math.min(
+    MEAL_TARGET_MATCH_TOLERANCE.kcalAbsMax,
+    Math.max(
+      MEAL_TARGET_MATCH_TOLERANCE.kcalAbsMin,
+      Math.round(targetKcal * MEAL_TARGET_MATCH_TOLERANCE.kcalPctMax)
+    )
+  );
+  const proteinTol = Math.max(
+    MEAL_TARGET_MATCH_TOLERANCE.proteinAbsMin,
+    r1(targetProteinG * MEAL_TARGET_MATCH_TOLERANCE.proteinPctMax)
+  );
+  const carbTol = Math.max(
+    MEAL_TARGET_MATCH_TOLERANCE.carbAbsMin,
+    r1(targetCarbG * MEAL_TARGET_MATCH_TOLERANCE.carbPctMax)
+  );
+  const fatTol = Math.max(
+    MEAL_TARGET_MATCH_TOLERANCE.fatAbsMin,
+    r1(targetFatG * MEAL_TARGET_MATCH_TOLERANCE.fatPctMax)
+  );
+
+  const deviations: string[] = [];
+  if (Math.abs(diffKcal) > kcalTol) {
+    deviations.push(
+      diffKcal < 0 ? `thiếu ${Math.abs(diffKcal)} kcal` : `vượt ${diffKcal} kcal`
+    );
+  }
+  if (Math.abs(diffProteinG) > proteinTol) {
+    deviations.push(
+      diffProteinG < 0 ? `thiếu ${Math.abs(diffProteinG)}g Protein` : `vượt ${diffProteinG}g Protein`
+    );
+  }
+  if (Math.abs(diffCarbG) > carbTol) {
+    deviations.push(
+      diffCarbG < 0 ? `thiếu ${Math.abs(diffCarbG)}g Carb` : `vượt ${diffCarbG}g Carb`
+    );
+  }
+  if (Math.abs(diffFatG) > fatTol) {
+    deviations.push(
+      diffFatG < 0 ? `thiếu ${Math.abs(diffFatG)}g Lipid` : `vượt ${diffFatG}g Lipid`
+    );
+  }
+
+  if (deviations.length === 0) {
+    return {
+      status: 'matched',
+      mealType: meal.mealType,
+      mealLabel: meal.label,
+      actualKcal,
+      targetKcal,
+      actualProteinG,
+      targetProteinG,
+      actualCarbG,
+      targetCarbG,
+      actualFatG,
+      targetFatG,
+      diffKcal,
+      diffProteinG,
+      diffCarbG,
+      diffFatG,
+      preservedLockedCount,
+      preservedLoggedCount,
+      addedCount,
+      deviations,
+      message: `Đã cập nhật ${meal.label}: ${actualKcal}/${targetKcal} kcal — khớp mục tiêu trong sai số cho phép${preservedNote}.`,
+    };
+  }
+
+  return {
+    status: 'deviated',
+    mealType: meal.mealType,
+    mealLabel: meal.label,
+    actualKcal,
+    targetKcal,
+    actualProteinG,
+    targetProteinG,
+    actualCarbG,
+    targetCarbG,
+    actualFatG,
+    targetFatG,
+    diffKcal,
+    diffProteinG,
+    diffCarbG,
+    diffFatG,
+    preservedLockedCount,
+    preservedLoggedCount,
+    addedCount,
+    deviations,
+    message: `Đã cập nhật ${meal.label} (${actualKcal}/${targetKcal} kcal${preservedNote}), nhưng còn lệch: ${deviations.join(', ')}. Bạn có thể đổi món hoặc thêm/bớt món để tinh chỉnh.`,
+  };
+}
+
 function buildItemsForActiveMeal(params: {
   meal: PlannedMeal;
   goalType?: NutritionTargetSnapshot['goalType'];
@@ -731,19 +921,19 @@ function buildItemsForActiveMeal(params: {
     dayIndex,
   } = params;
 
-  const lockedItems = meal.items.filter((it) => it.locked);
-  const lockedTotals = sumPlannedMealNutrients(lockedItems).totals;
+  const preservedItems = meal.items.filter(isPreservedPlannedItem);
+  const preservedTotals = sumPlannedMealNutrients(preservedItems).totals;
   const target = meal.targetSnapshot;
 
-  const remKcal = target.targetEnergyKcal - lockedTotals.energyKcal;
-  const remP = Math.max(0, target.proteinTargetG - (lockedTotals.proteinG ?? 0));
-  const remC = Math.max(0, target.carbohydrateTargetG - (lockedTotals.carbohydrateG ?? 0));
-  const remF = Math.max(0, target.fatTargetG - (lockedTotals.fatG ?? 0));
+  const remKcal = target.targetEnergyKcal - preservedTotals.energyKcal;
+  const remP = Math.max(0, target.proteinTargetG - (preservedTotals.proteinG ?? 0));
+  const remC = Math.max(0, target.carbohydrateTargetG - (preservedTotals.carbohydrateG ?? 0));
+  const remF = Math.max(0, target.fatTargetG - (preservedTotals.fatG ?? 0));
 
-  // If locked items already fill or exceed the meal target, keep locked items only!
-  if (lockedItems.length > 0 && remKcal < 70) {
+  // If preserved (locked or already diary-logged) items already fill or exceed the meal target, keep them intact!
+  if (preservedItems.length > 0 && remKcal < 70) {
     return {
-      items: lockedItems,
+      items: preservedItems,
       needsMoreFoods: false,
       emptyReason: null,
     };
@@ -757,7 +947,7 @@ function buildItemsForActiveMeal(params: {
   if (suitable.length === 0) {
     const hasPrefs = (preferences.dietaryPreferences?.length ?? 0) > 0;
     return {
-      items: lockedItems,
+      items: preservedItems,
       needsMoreFoods: true,
       emptyReason: hasPrefs
         ? `Không tìm thấy thực phẩm phù hợp cho ${meal.label} sau khi áp dụng bộ lọc dị ứng/chế độ ăn hiện tại. Bạn có thể chủ động thêm món từ thư viện hoặc điều chỉnh bộ lọc.`
@@ -766,7 +956,7 @@ function buildItemsForActiveMeal(params: {
   }
 
   const addedItems: PlannedMealItem[] = [];
-  const usedInThisMeal = new Set<string>(lockedItems.map((it) => it.foodId));
+  const usedInThisMeal = new Set<string>(preservedItems.map((it) => it.foodId));
 
   const pickBest = (
     pool: Food[],
@@ -1179,6 +1369,18 @@ function buildItemsForActiveMeal(params: {
           pickBest(starchPool, leftKcal, leftP, leftC, leftF);
         if (starch) subtractItem(commitPick(starch));
       }
+
+      // 6) If a large redistributed meal target still has significant leftover energy (>= 140 kcal),
+      // add one clean complementary carb/protein side so the meal approaches the target more closely
+      if (leftKcal >= 140) {
+        const extraPool = leftC >= leftP * 1.4 && starchPool.length > 0
+          ? starchPool
+          : proteinPool.length > 0
+          ? [...starchPool, ...proteinPool]
+          : suitable;
+        const extra = pickBest(extraPool, leftKcal, leftP, leftC, leftF);
+        if (extra) subtractItem(commitPick(extra));
+      }
     } else {
       // Fallback if strict dietary filter left only a narrow subset (e.g., strict vegan/allergy combo)
       const first = pickBest(suitable, remKcal * 0.6, remP * 0.6, remC * 0.6, remF * 0.6);
@@ -1199,7 +1401,7 @@ function buildItemsForActiveMeal(params: {
     }
   }
 
-  const finalItems = [...lockedItems, ...addedItems];
+  const finalItems = [...preservedItems, ...addedItems];
   const finalTotals = sumPlannedMealNutrients(finalItems).totals;
   const deficitRatio =
     target.targetEnergyKcal > 0
@@ -1327,12 +1529,12 @@ export function generateSevenDayMealPlan(
     const initialMeals: PlannedMeal[] = mealTypes.map((mealType, idx) => {
       const existingMeal = existingDay?.meals.find((m) => m.mealType === mealType) ?? null;
       const origTarget = reconciledTargets[idx];
-      const preservedLocked = existingMeal
-        ? existingMeal.items.filter((it) => it.locked)
+      const preservedItems = existingMeal
+        ? existingMeal.items.filter(isPreservedPlannedItem)
         : [];
-      for (const li of preservedLocked) {
-        sameDayFoodIds.add(li.foodId);
-        usageCounts.set(li.foodId, (usageCounts.get(li.foodId) ?? 0) + 1);
+      for (const pi of preservedItems) {
+        sameDayFoodIds.add(pi.foodId);
+        usageCounts.set(pi.foodId, (usageCounts.get(pi.foodId) ?? 0) + 1);
       }
 
       return {
@@ -1346,7 +1548,7 @@ export function generateSevenDayMealPlan(
         items:
           existingMeal?.status === 'skipped'
             ? existingMeal.items
-            : preservedLocked,
+            : preservedItems,
         skippedAt: existingMeal?.skippedAt ?? null,
         needsMoreFoods: false,
         emptyReason: null,
@@ -1491,9 +1693,9 @@ export function regenerateMealPlanDay(params: {
     ...oldDay,
     meals: oldDay.meals.map((m) => {
       if (m.status === 'skipped') return m;
-      const locked = m.items.filter((it) => it.locked);
-      locked.forEach((li) => sameDayFoodIds.add(li.foodId));
-      return { ...m, items: locked };
+      const preserved = m.items.filter(isPreservedPlannedItem);
+      preserved.forEach((pi) => sameDayFoodIds.add(pi.foodId));
+      return { ...m, items: preserved };
     }),
   });
 
@@ -1532,25 +1734,29 @@ export function regenerateMealPlanDay(params: {
 
 /**
  * Regenerates dishes & portions for a SINGLE active meal to match its current `targetSnapshot`
- * (for example after skipping another meal or changing the redistribution mode/ratios).
- * - Preserves all locked items in this meal.
+ * (for example after skipping another meal or changing the redistribution mode/ratios),
+ * returning both the updated MealPlan and honest outcome feedback evaluated on actual resulting totals.
+ * - Preserves all locked items AND all items already logged to DailyDiary (`diaryEntryId`).
  * - Leaves all other meals in the day, other days, and DailyDiary completely untouched.
  */
-export function regenerateSinglePlannedMeal(params: {
+export function regenerateSinglePlannedMealWithFeedback(params: {
   mealPlan: MealPlan;
   date: string;
   mealType: MealTypeId;
   allFoods: Food[];
   customRecipes: CustomRecipe[];
   preferences?: UserFoodPreferences;
-}): MealPlan {
+}): {
+  mealPlan: MealPlan;
+  feedback: MealRegenerationFeedback | null;
+} {
   const { mealPlan, date, mealType, allFoods, customRecipes } = params;
   const targetIdx = mealPlan.days.findIndex((d) => d.date === date);
-  if (targetIdx < 0) return mealPlan;
+  if (targetIdx < 0) return { mealPlan, feedback: null };
 
   const targetDay = mealPlan.days[targetIdx];
   const targetMeal = targetDay.meals.find((m) => m.mealType === mealType);
-  if (!targetMeal || targetMeal.status === 'skipped') return mealPlan;
+  if (!targetMeal || targetMeal.status === 'skipped') return { mealPlan, feedback: null };
 
   const prefs = params.preferences ?? {
     dietaryPreferences: mealPlan.preferencesSnapshot.dietaryPreferences,
@@ -1578,13 +1784,13 @@ export function regenerateSinglePlannedMeal(params: {
     }
   });
 
-  // Penalize currently unlocked items in this meal slightly so clicking "Cập nhật món ăn" refreshes cleanly
+  // Preserve locked AND diary-logged items; penalize replaceable unlocked/unlogged items so refresh brings variety
   const sameDayFoodIds = new Set<string>();
   for (const m of targetDay.meals) {
     if (m.status === 'skipped') continue;
     if (m.mealType === mealType) {
       for (const it of m.items) {
-        if (it.locked) {
+        if (isPreservedPlannedItem(it)) {
           sameDayFoodIds.add(it.foodId);
         } else {
           recentDayFoodIds.add(it.foodId);
@@ -1597,13 +1803,14 @@ export function regenerateSinglePlannedMeal(params: {
     }
   }
 
-  const lockedOnlyMeal: PlannedMeal = {
+  const preservedItems = targetMeal.items.filter(isPreservedPlannedItem);
+  const preservedOnlyMeal: PlannedMeal = {
     ...targetMeal,
-    items: targetMeal.items.filter((it) => it.locked),
+    items: preservedItems,
   };
 
   const built = buildItemsForActiveMeal({
-    meal: lockedOnlyMeal,
+    meal: preservedOnlyMeal,
     goalType: mealPlan.targetSnapshot.goalType,
     safeFoods,
     recipeByFoodId,
@@ -1615,28 +1822,43 @@ export function regenerateSinglePlannedMeal(params: {
     dayIndex: targetDay.dayIndex,
   });
 
+  const updatedMeal: PlannedMeal = {
+    ...targetMeal,
+    items: built.items,
+    needsMoreFoods: built.needsMoreFoods,
+    emptyReason: built.emptyReason,
+  };
+
+  const addedCount = Math.max(0, built.items.length - preservedItems.length);
+  const feedback = evaluateMealRegenerationOutcome(updatedMeal, addedCount);
+
   const nextDays = mealPlan.days.map((d, idx) => {
     if (idx !== targetIdx) return d;
     return {
       ...d,
-      meals: d.meals.map((m) =>
-        m.mealType === mealType
-          ? {
-              ...m,
-              items: built.items,
-              needsMoreFoods: built.needsMoreFoods,
-              emptyReason: built.emptyReason,
-            }
-          : m
-      ),
+      meals: d.meals.map((m) => (m.mealType === mealType ? updatedMeal : m)),
     };
   });
 
   return {
-    ...mealPlan,
-    days: nextDays,
-    updatedAt: new Date().toISOString(),
+    mealPlan: {
+      ...mealPlan,
+      days: nextDays,
+      updatedAt: new Date().toISOString(),
+    },
+    feedback,
   };
+}
+
+export function regenerateSinglePlannedMeal(params: {
+  mealPlan: MealPlan;
+  date: string;
+  mealType: MealTypeId;
+  allFoods: Food[];
+  customRecipes: CustomRecipe[];
+  preferences?: UserFoodPreferences;
+}): MealPlan {
+  return regenerateSinglePlannedMealWithFeedback(params).mealPlan;
 }
 
 /**

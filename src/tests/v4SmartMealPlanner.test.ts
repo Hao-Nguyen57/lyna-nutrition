@@ -15,14 +15,17 @@ import {
   addFoodToPlannedMeal,
   applySwapPlannedItem,
   changePlanDayRedistributionMode,
+  evaluateMealRegenerationOutcome,
   findMatchingManualDiaryItems,
   generateSevenDayMealPlan,
   getSwapCandidatesForPlannedItem,
   isMealPlanOutdatedVsProfile,
   markPlannedItemLinkedToDiary,
+  MEAL_TARGET_MATCH_TOLERANCE,
   reconcileMealPlanWithDiaries,
   regenerateMealPlanDay,
   regenerateSinglePlannedMeal,
+  regenerateSinglePlannedMealWithFeedback,
   removePlannedItemFromMealPlan,
   restorePlannedMeal,
   skipPlannedMeal,
@@ -37,7 +40,9 @@ import {
 } from '../lib/nutrition';
 import {
   buildMealPlanPrintHtml,
+  formatMealCellLines,
   getOrderedMealColumns,
+  resolveMealPdfCell,
 } from '../services/mealPlanPdfExport';
 import { DEFAULT_USER_PROFILE } from '../services/storage';
 import {
@@ -965,5 +970,341 @@ describe('v0.4 Smart Meal Planner — Phase 1 (7-Day Meal Plan)', () => {
     expect(html).toContain(`${sampleItem.foodSnapshot.name} <strong>${sampleItem.portion.weightG}g</strong>`);
     expect(html).not.toContain('kcal');
     expect(html).not.toContain('× 1 ');
+  });
+
+  it('L. [Bug 1] Preserves diary-logged items (full & partial meals, even unlocked) when updating meal or day, and prevents duplicate logging', () => {
+    const planSummary = computeNutritionPlan(FIXTURE_PROFILE);
+    const gen = generateSevenDayMealPlan({
+      profile: FIXTURE_PROFILE,
+      planSummary,
+      startDate: '2026-12-11',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    expect(gen.ok).toBe(true);
+    let mp = gen.mealPlan!;
+    const today = mp.days[0].date;
+
+    // 1) Full meal logged: log ALL items in Day 1 lunch to diary WITHOUT locking them manually
+    const origLunch = mp.days[0].meals.find((m) => m.mealType === 'lunch')!;
+    expect(origLunch.items.length).toBeGreaterThanOrEqual(2);
+    let diary = createDailyDiary(today, FIXTURE_PROFILE, planSummary);
+    const loggedItemIds = new Map<string, string>();
+    for (const pi of origLunch.items) {
+      expect(pi.locked).toBe(false);
+      const food = FOOD_DATABASE_V2.find((f) => f.id === pi.foodId)!;
+      const entry = createMealItemFromFood({
+        food,
+        weightG: pi.portion.weightG,
+        quantity: pi.portion.weightG,
+        portionId: null,
+        entryMethod: 'planned_confirmed',
+        plannedItemId: pi.stableItemId,
+        mealPlanId: mp.id,
+      });
+      diary = addMealItemToDiary(diary, 'lunch', entry, { allowRapidDuplicate: true });
+      loggedItemIds.set(pi.stableItemId, entry.id);
+      mp = markPlannedItemLinkedToDiary({
+        mealPlan: mp,
+        date: today,
+        mealType: 'lunch',
+        stableItemId: pi.stableItemId,
+        diaryEntryId: entry.id,
+      });
+    }
+
+    const diaryLunchBeforeCount = diary.meals.find((m) => m.mealType === 'lunch')!.items.length;
+    const diaryLunchBeforeKcal = summarizeDailyDiary(diary).consumed.energyKcal;
+
+    // 2) Skip Day 1 breakfast (MAIN_MEAL_PRIORITY) and click "Cập nhật món ăn" on Day 1 lunch
+    mp = skipPlannedMeal({
+      mealPlan: mp,
+      date: today,
+      mealType: 'breakfast',
+      mode: 'MAIN_MEAL_PRIORITY',
+    });
+    const regenRes = regenerateSinglePlannedMealWithFeedback({
+      mealPlan: mp,
+      date: today,
+      mealType: 'lunch',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    mp = regenRes.mealPlan;
+    const updatedLunch = mp.days[0].meals.find((m) => m.mealType === 'lunch')!;
+
+    // ALL original logged items MUST still exist with EXACT stableItemId and diaryEntryId!
+    for (const [stableId, entryId] of loggedItemIds.entries()) {
+      const kept = updatedLunch.items.find((it) => it.stableItemId === stableId);
+      expect(kept).toBeTruthy();
+      expect(kept?.diaryEntryId).toBe(entryId);
+    }
+
+    // "Đã ăn cả bữa" only targets unlogged items -> confirming them adds ONLY new items, never duplicating old ones!
+    const unloggedAfterRegen = updatedLunch.items.filter((it) => !it.diaryEntryId);
+    for (const newPi of unloggedAfterRegen) {
+      const food = FOOD_DATABASE_V2.find((f) => f.id === newPi.foodId)!;
+      const entry = createMealItemFromFood({
+        food,
+        weightG: newPi.portion.weightG,
+        quantity: newPi.portion.weightG,
+        portionId: null,
+        entryMethod: 'planned_confirmed',
+        plannedItemId: newPi.stableItemId,
+        mealPlanId: mp.id,
+      });
+      diary = addMealItemToDiary(diary, 'lunch', entry, { allowRapidDuplicate: true });
+      // Attempting a duplicate confirm of the SAME stableItemId is idempotently ignored!
+      diary = addMealItemToDiary(diary, 'lunch', entry, { allowRapidDuplicate: true });
+      mp = markPlannedItemLinkedToDiary({
+        mealPlan: mp,
+        date: today,
+        mealType: 'lunch',
+        stableItemId: newPi.stableItemId,
+        diaryEntryId: entry.id,
+      });
+    }
+
+    const diaryLunchAfter = diary.meals.find((m) => m.mealType === 'lunch')!;
+    expect(diaryLunchAfter.items.length).toBe(diaryLunchBeforeCount + unloggedAfterRegen.length);
+    const addedKcal = unloggedAfterRegen.reduce((s, it) => s + it.nutritionSnapshot.energyKcal, 0);
+    expect(summarizeDailyDiary(diary).consumed.energyKcal).toBe(diaryLunchBeforeKcal + addedKcal);
+
+    // 3) Partial meal logged + 1 locked item: regenerateMealPlanDay preserves BOTH logged and locked items!
+    const day1Dinner = mp.days[0].meals.find((m) => m.mealType === 'dinner')!;
+    expect(day1Dinner.items.length).toBeGreaterThanOrEqual(2);
+    const partialLoggedItem = day1Dinner.items[0];
+    const lockedDinnerItem = day1Dinner.items[1];
+    const foodPartial = FOOD_DATABASE_V2.find((f) => f.id === partialLoggedItem.foodId)!;
+    const partialEntry = createMealItemFromFood({
+      food: foodPartial,
+      weightG: partialLoggedItem.portion.weightG,
+      quantity: partialLoggedItem.portion.weightG,
+      portionId: null,
+      entryMethod: 'planned_confirmed',
+      plannedItemId: partialLoggedItem.stableItemId,
+      mealPlanId: mp.id,
+    });
+    diary = addMealItemToDiary(diary, 'dinner', partialEntry, { allowRapidDuplicate: true });
+    mp = markPlannedItemLinkedToDiary({
+      mealPlan: mp,
+      date: today,
+      mealType: 'dinner',
+      stableItemId: partialLoggedItem.stableItemId,
+      diaryEntryId: partialEntry.id,
+    });
+    mp = toggleLockPlannedItem(mp, today, 'dinner', lockedDinnerItem.stableItemId);
+
+    mp = regenerateMealPlanDay({
+      mealPlan: mp,
+      date: today,
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    const dinnerAfterDayRegen = mp.days[0].meals.find((m) => m.mealType === 'dinner')!;
+    expect(
+      dinnerAfterDayRegen.items.find((it) => it.stableItemId === partialLoggedItem.stableItemId)
+        ?.diaryEntryId
+    ).toBe(partialEntry.id);
+    expect(
+      dinnerAfterDayRegen.items.find((it) => it.stableItemId === lockedDinnerItem.stableItemId)
+        ?.locked
+    ).toBe(true);
+  });
+
+  it('M. [Bug 2] Regeneration feedback reports actual kcal/macro deviations honestly and never claims matched when off target', () => {
+    const planSummary = computeNutritionPlan(FIXTURE_PROFILE);
+    const gen = generateSevenDayMealPlan({
+      profile: FIXTURE_PROFILE,
+      planSummary,
+      startDate: '2026-12-11',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    let mp = gen.mealPlan!;
+    const day1 = mp.days[0].date;
+
+    // Case 1: Meal with huge locked deficit / overshoot that CANNOT meet target
+    const lunch = mp.days[0].meals.find((m) => m.mealType === 'lunch')!;
+    const syntheticDeviatedMeal = {
+      ...lunch,
+      targetSnapshot: {
+        targetEnergyKcal: 1307,
+        proteinTargetG: 46,
+        carbohydrateTargetG: 202.6,
+        fatTargetG: 34.7,
+        percentageOfDay: 53,
+      },
+      items: [
+        {
+          ...lunch.items[0],
+          nutritionSnapshot: {
+            energyKcal: 1009,
+            proteinG: 50,
+            carbohydrateG: 98.8,
+            fatG: 45.5,
+            fiberG: null,
+            totalSugarG: null,
+            sodiumMg: null,
+          },
+        },
+      ],
+    };
+    const fbDeviated = evaluateMealRegenerationOutcome(syntheticDeviatedMeal, 1);
+    expect(fbDeviated.status).toBe('deviated');
+    expect(fbDeviated.message).not.toContain('khớp mục tiêu');
+    expect(fbDeviated.message).toContain('1009/1307 kcal');
+    expect(fbDeviated.deviations.some((d) => d.includes('thiếu 298 kcal'))).toBe(true);
+    expect(fbDeviated.deviations.some((d) => d.includes('thiếu 103.8g Carb'))).toBe(true);
+    expect(fbDeviated.deviations.some((d) => d.includes('vượt 10.8g Lipid'))).toBe(true);
+
+    // Case 2: Meal strictly within MEAL_TARGET_MATCH_TOLERANCE -> reports matched!
+    const syntheticMatchedMeal = {
+      ...lunch,
+      targetSnapshot: {
+        targetEnergyKcal: 850,
+        proteinTargetG: 30,
+        carbohydrateTargetG: 132,
+        fatTargetG: 22.5,
+        percentageOfDay: 35,
+      },
+      items: [
+        {
+          ...lunch.items[0],
+          nutritionSnapshot: {
+            energyKcal: 862,
+            proteinG: 33,
+            carbohydrateG: 136,
+            fatG: 21,
+            fiberG: null,
+            totalSugarG: null,
+            sodiumMg: null,
+          },
+        },
+      ],
+    };
+    const fbMatched = evaluateMealRegenerationOutcome(syntheticMatchedMeal, 1);
+    expect(MEAL_TARGET_MATCH_TOLERANCE.kcalPctMax).toBe(0.06);
+    expect(fbMatched.status).toBe('matched');
+    expect(fbMatched.message).toContain('khớp mục tiêu');
+
+    // Case 3: Empty catalog -> reports no_suitable_foods honestly
+    const noFoodRes = regenerateSinglePlannedMealWithFeedback({
+      mealPlan: mp,
+      date: day1,
+      mealType: 'lunch',
+      allFoods: [],
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    expect(noFoodRes.feedback?.status).toBe('no_suitable_foods');
+    expect(noFoodRes.feedback?.message).toContain('Không tìm thấy món phù hợp');
+
+    // Case 4: Locked heavy food exceeding meal target -> feedback reports exact excess, never claims matched
+    const heavyLunch = addFoodToPlannedMeal({
+      mealPlan: mp,
+      date: day1,
+      mealType: 'lunch',
+      food: FOOD_DATABASE_V2.find((f) => f.id === 'com-tam-suon-bi-cha')!,
+      weightG: 900,
+    }).mealPlan;
+    const addedHeavyItem = heavyLunch.days[0].meals
+      .find((m) => m.mealType === 'lunch')!
+      .items.slice(-1)[0];
+    const lockedHeavyPlan = toggleLockPlannedItem(
+      heavyLunch,
+      day1,
+      'lunch',
+      addedHeavyItem.stableItemId
+    );
+    const heavyRes = regenerateSinglePlannedMealWithFeedback({
+      mealPlan: lockedHeavyPlan,
+      date: day1,
+      mealType: 'lunch',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+    });
+    expect(heavyRes.feedback?.status).toBe('deviated');
+    expect(heavyRes.feedback?.message).toContain('vượt');
+    expect(heavyRes.feedback?.message).not.toContain('khớp mục tiêu');
+  });
+
+  it('N. [Bug 3] PDF preview resolver and print HTML share exact logic for skipped-with-items, skipped-empty, and active-empty meals', () => {
+    const planSummary = computeNutritionPlan(FIXTURE_PROFILE);
+    const gen = generateSevenDayMealPlan({
+      profile: FIXTURE_PROFILE,
+      planSummary,
+      startDate: '2026-12-11',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    let mp = gen.mealPlan!;
+
+    // Case 1: Day 1 Breakfast = skipped WITH preserved items
+    mp = skipPlannedMeal({
+      mealPlan: mp,
+      date: mp.days[0].date,
+      mealType: 'breakfast',
+      mode: 'SMART_BALANCE',
+    });
+
+    // Case 2: Day 2 Breakfast = EMPTY items list, THEN marked skipped!
+    const day2Date = mp.days[1].date;
+    const day2BreakfastItems = mp.days[1].meals.find((m) => m.mealType === 'breakfast')!.items;
+    for (const it of day2BreakfastItems) {
+      mp = removePlannedItemFromMealPlan({
+        mealPlan: mp,
+        date: day2Date,
+        mealType: 'breakfast',
+        stableItemId: it.stableItemId,
+      }).mealPlan;
+    }
+    expect(mp.days[1].meals.find((m) => m.mealType === 'breakfast')!.items.length).toBe(0);
+    mp = skipPlannedMeal({
+      mealPlan: mp,
+      date: day2Date,
+      mealType: 'breakfast',
+      mode: 'SMART_BALANCE',
+    });
+
+    // Case 3: Day 3 Breakfast = active with EMPTY items list!
+    const day3Date = mp.days[2].date;
+    const day3BreakfastItems = mp.days[2].meals.find((m) => m.mealType === 'breakfast')!.items;
+    for (const it of day3BreakfastItems) {
+      mp = removePlannedItemFromMealPlan({
+        mealPlan: mp,
+        date: day3Date,
+        mealType: 'breakfast',
+        stableItemId: it.stableItemId,
+      }).mealPlan;
+    }
+
+    const m1 = mp.days[0].meals.find((m) => m.mealType === 'breakfast')!;
+    const m2 = mp.days[1].meals.find((m) => m.mealType === 'breakfast')!;
+    const m3 = mp.days[2].meals.find((m) => m.mealType === 'breakfast')!;
+
+    expect(resolveMealPdfCell(m1)).toEqual({ kind: 'skipped', label: 'Đã bỏ bữa' });
+    expect(resolveMealPdfCell(m2)).toEqual({ kind: 'skipped', label: 'Đã bỏ bữa' });
+    expect(resolveMealPdfCell(m3)).toEqual({ kind: 'empty', label: 'Chưa có món' });
+
+    expect(formatMealCellLines(m1)).toEqual(['Đã bỏ bữa']);
+    expect(formatMealCellLines(m2)).toEqual(['Đã bỏ bữa']);
+    expect(formatMealCellLines(m3)).toEqual(['Chưa có món']);
+
+    const html = buildMealPlanPrintHtml(mp, FIXTURE_PROFILE);
+    // Count exact occurrences in printable HTML: 2 skipped meals ("Đã bỏ bữa") & 1 active empty meal ("Chưa có món")!
+    const skippedMatches = html.match(/Đã bỏ bữa/g) ?? [];
+    const emptyMatches = html.match(/Chưa có món/g) ?? [];
+    expect(skippedMatches.length).toBe(2);
+    expect(emptyMatches.length).toBe(1);
   });
 });

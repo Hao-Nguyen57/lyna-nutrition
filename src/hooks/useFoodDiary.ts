@@ -59,9 +59,10 @@ import {
   changePlanDayRedistributionMode as changePlanDayRedistEngine,
   generateSevenDayMealPlan,
   markPlannedItemLinkedToDiary,
+  MealRegenerationFeedback,
   reconcileMealPlanWithDiaries,
   regenerateMealPlanDay as regenerateMealPlanDayEngine,
-  regenerateSinglePlannedMeal as regenerateSinglePlannedMealEngine,
+  regenerateSinglePlannedMealWithFeedback as regenerateSinglePlannedMealWithFeedbackEngine,
   removePlannedItemFromMealPlan,
   restorePlannedMeal as restorePlannedMealEngine,
   skipPlannedMeal as skipPlannedMealEngine,
@@ -1258,21 +1259,24 @@ export function useFoodDiary(
   );
 
   const regenerateSingleMealInMealPlan = useCallback(
-    (date: string, mealType: MealTypeId) => {
-      setMealPlan((prev) => {
-        if (!prev) return prev;
-        const next = regenerateSinglePlannedMealEngine({
-          mealPlan: prev,
-          date,
-          mealType,
-          allFoods,
-          customRecipes,
-          preferences,
-        });
-        const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
-        mealPlanRef.current = reconciled;
-        return reconciled;
+    (date: string, mealType: MealTypeId): MealRegenerationFeedback | null => {
+      const prev = mealPlanRef.current;
+      if (!prev) return null;
+      const { mealPlan: next, feedback } = regenerateSinglePlannedMealWithFeedbackEngine({
+        mealPlan: prev,
+        date,
+        mealType,
+        allFoods,
+        customRecipes,
+        preferences,
       });
+      const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
+      if (reconciled) {
+        saveMealPlan(reconciled);
+        mealPlanRef.current = reconciled;
+        setMealPlan(reconciled);
+      }
+      return feedback;
     },
     [allFoods, customRecipes, preferences]
   );
