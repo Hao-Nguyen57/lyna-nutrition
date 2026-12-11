@@ -40,6 +40,7 @@ import {
 } from '../lib/nutrition';
 import {
   buildMealPlanPrintHtml,
+  chunkMealPlanByWeeks,
   formatMealCellLines,
   getOrderedMealColumns,
   resolveMealPdfCell,
@@ -1306,5 +1307,70 @@ describe('v0.4 Smart Meal Planner — Phase 1 (7-Day Meal Plan)', () => {
     const emptyMatches = html.match(/Chưa có món/g) ?? [];
     expect(skippedMatches.length).toBe(2);
     expect(emptyMatches.length).toBe(1);
+  });
+
+  it('O. Supports 14-day and 30-day meal plan generation, multi-week PDF chunking, and LocalStorage persistence', () => {
+    const mockStorage = createMemoryLocalStorage();
+    (globalThis as unknown as { window: { localStorage: ReturnType<typeof createMemoryLocalStorage> } }).window = {
+      localStorage: mockStorage,
+    };
+
+    const planSummary = computeNutritionPlan(FIXTURE_PROFILE);
+
+    // 14-day plan
+    const gen14 = generateSevenDayMealPlan({
+      profile: FIXTURE_PROFILE,
+      planSummary,
+      startDate: '2026-12-11',
+      durationDays: 14,
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    expect(gen14.ok).toBe(true);
+    const mp14 = gen14.mealPlan!;
+    expect(mp14.durationDays).toBe(14);
+    expect(mp14.days.length).toBe(14);
+    expect(mp14.startDate).toBe('2026-12-11');
+    expect(mp14.endDate).toBe('2026-12-24');
+
+    const weeks14 = chunkMealPlanByWeeks(mp14);
+    expect(weeks14.length).toBe(2);
+    expect(weeks14.map((w) => w.days.length)).toEqual([7, 7]);
+    const html14 = buildMealPlanPrintHtml(mp14, FIXTURE_PROFILE);
+    expect(html14).toContain('THỰC ĐƠN 14 NGÀY — TUẦN 1/2');
+    expect(html14).toContain('THỰC ĐƠN 14 NGÀY — TUẦN 2/2');
+
+    // 30-day plan
+    const gen30 = generateSevenDayMealPlan({
+      profile: FIXTURE_PROFILE,
+      planSummary,
+      startDate: '2026-12-11',
+      durationDays: 30,
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    expect(gen30.ok).toBe(true);
+    const mp30 = gen30.mealPlan!;
+    expect(mp30.durationDays).toBe(30);
+    expect(mp30.days.length).toBe(30);
+    expect(mp30.startDate).toBe('2026-12-11');
+    expect(mp30.endDate).toBe('2027-01-09');
+
+    const weeks30 = chunkMealPlanByWeeks(mp30);
+    expect(weeks30.length).toBe(5);
+    expect(weeks30.map((w) => w.days.length)).toEqual([7, 7, 7, 7, 2]);
+    const html30 = buildMealPlanPrintHtml(mp30, FIXTURE_PROFILE);
+    expect(html30).toContain('THỰC ĐƠN 30 NGÀY — TUẦN 1/5');
+    expect(html30).toContain('THỰC ĐƠN 30 NGÀY — TUẦN 5/5');
+
+    // Verify LocalStorage save & reload works smoothly for 30-day plan!
+    expect(saveMealPlan(mp30).ok).toBe(true);
+    const loaded30 = loadMealPlan();
+    expect(loaded30?.durationDays).toBe(30);
+    expect(loaded30?.days.length).toBe(30);
   });
 });

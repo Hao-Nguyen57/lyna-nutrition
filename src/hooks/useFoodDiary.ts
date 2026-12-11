@@ -1194,19 +1194,21 @@ export function useFoodDiary(
     [hydrationLogs]
   );
 
-  // --- v0.4 Smart Meal Planner (7-day) Actions ---
+  // --- v0.4 Smart Meal Planner (7 / 14 / 30 days) Actions ---
   const createOrGenerateMealPlan = useCallback(
     (params: {
       startDate: string;
+      durationDays?: 7 | 14 | 30;
       repetitionMode: MealPlanRepetitionMode;
       preserveLockedFromCurrent?: boolean;
     }): { ok: boolean; error?: string } => {
+      const durationDays = params.durationDays ?? 7;
       const res = generateSevenDayMealPlan({
         profile,
         planSummary: plan,
         startDate: params.startDate,
         timezone: appSettings.timezone,
-        durationDays: 7,
+        durationDays,
         allFoods,
         customRecipes,
         preferences,
@@ -1231,9 +1233,12 @@ export function useFoodDiary(
 
   const regenerateAllMealPlanDays = useCallback((): { ok: boolean; error?: string } => {
     const cur = mealPlanRef.current;
-    if (!cur) return { ok: false, error: 'Chưa có thực đơn 7 ngày.' };
+    if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
+    const safeDuration: 7 | 14 | 30 =
+      cur.durationDays === 30 ? 30 : cur.durationDays === 14 ? 14 : 7;
     return createOrGenerateMealPlan({
       startDate: cur.startDate,
+      durationDays: safeDuration,
       repetitionMode: cur.preferencesSnapshot.repetitionMode,
       preserveLockedFromCurrent: true,
     });

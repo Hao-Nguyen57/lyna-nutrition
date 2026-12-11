@@ -175,6 +175,7 @@ export function App() {
           }
           onOpenMacroAdjust={handleSwitchToMacroAdjust}
           hasMealPlan={Boolean(diaryState.mealPlan)}
+          mealPlanDurationDays={diaryState.mealPlan?.durationDays ?? null}
           onOpenMealPlanner={handleOpenMealPlanner}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
           onUpdateItemWeight={diaryState.updateItemWeight}

@@ -92,16 +92,39 @@ export function formatMealCellLines(meal: PlannedMeal | undefined): string[] {
   return cell.items.map((it) => `${it.name} ${it.weightG}g`);
 }
 
+export interface MealPlanWeekChunk {
+  weekNumber: number;
+  startDate: string;
+  endDate: string;
+  days: MealPlanDay[];
+}
+
+export function chunkMealPlanByWeeks(mealPlan: MealPlan): MealPlanWeekChunk[] {
+  const weeks: MealPlanWeekChunk[] = [];
+  for (let i = 0; i < mealPlan.days.length; i += 7) {
+    const slice = mealPlan.days.slice(i, i + 7);
+    if (slice.length === 0) continue;
+    weeks.push({
+      weekNumber: Math.floor(i / 7) + 1,
+      startDate: slice[0].date,
+      endDate: slice[slice.length - 1].date,
+      days: slice,
+    });
+  }
+  return weeks;
+}
+
 /**
- * Builds a clean A4-landscape printable HTML document for the 7-day meal plan,
- * inspired by the reference Vietnamese weekly menu table.
- * Contains strictly: Day, Meal columns, and Food + Portion (g) per meal.
+ * Builds a clean A4-landscape printable HTML document for a 7-, 14-, or 30-day meal plan,
+ * chunked cleanly by week (1 week per A4 landscape page) with strictly:
+ * Day, Meal columns, and Food + Portion (g) per meal.
  */
 export function buildMealPlanPrintHtml(
   mealPlan: MealPlan,
   profile?: Pick<UserProfile, 'name'>
 ): string {
   const columns = getOrderedMealColumns(mealPlan);
+  const weeks = chunkMealPlanByWeeks(mealPlan);
   const startFmt = formatVietnameseDayLabel(mealPlan.startDate).dateFormatted;
   const endFmt = formatVietnameseDayLabel(mealPlan.endDate).dateFormatted;
   const ownerPart = profile?.name?.trim() ? `${escapeHtml(profile.name.trim())} · ` : '';
@@ -110,38 +133,77 @@ export function buildMealPlanPrintHtml(
     .map((mt) => `<th>${escapeHtml(MEAL_TYPE_LABELS[mt].toUpperCase())}</th>`)
     .join('');
 
-  const bodyRows = mealPlan.days
-    .map((day: MealPlanDay) => {
-      const { weekday, dateFormatted } = formatVietnameseDayLabel(day.date);
-      const mealCells = columns
-        .map((mt) => {
-          const meal = day.meals.find((m) => m.mealType === mt);
-          const bg = MEAL_COLUMN_BG[mt] ?? '#FFFFFF';
-          const cell = resolveMealPdfCell(meal);
-          if (cell.kind === 'skipped') {
-            return `<td style="background:#f8fafc;color:#64748b;font-style:italic;">${cell.label}</td>`;
-          }
-          if (cell.kind === 'empty') {
-            return `<td style="background:${bg};color:#64748b;font-style:italic;">${cell.label}</td>`;
-          }
-          const itemsHtml = cell.items
-            .map(
-              (it) =>
-                `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong></div>`
-            )
+  const weekSectionsHtml = weeks
+    .map((week, wIdx) => {
+      const weekStartFmt = formatVietnameseDayLabel(week.startDate).dateFormatted;
+      const weekEndFmt = formatVietnameseDayLabel(week.endDate).dateFormatted;
+      const isLastWeek = wIdx === weeks.length - 1;
+      const weekTitle =
+        weeks.length > 1
+          ? `THỰC ĐƠN ${mealPlan.durationDays} NGÀY — TUẦN ${week.weekNumber}/${weeks.length}`
+          : `THỰC ĐƠN ${mealPlan.durationDays} NGÀY`;
+      const weekSub =
+        weeks.length > 1
+          ? `${ownerPart}Tuần ${week.weekNumber} (${escapeHtml(weekStartFmt)} – ${escapeHtml(weekEndFmt)}) · Toàn lộ trình: ${escapeHtml(startFmt)} – ${escapeHtml(endFmt)} · LYNA NUTRITION`
+          : `${ownerPart}Thời gian áp dụng: ${escapeHtml(startFmt)} – ${escapeHtml(endFmt)} · LYNA NUTRITION`;
+
+      const bodyRows = week.days
+        .map((day: MealPlanDay) => {
+          const { weekday, dateFormatted } = formatVietnameseDayLabel(day.date);
+          const mealCells = columns
+            .map((mt) => {
+              const meal = day.meals.find((m) => m.mealType === mt);
+              const bg = MEAL_COLUMN_BG[mt] ?? '#FFFFFF';
+              const cell = resolveMealPdfCell(meal);
+              if (cell.kind === 'skipped') {
+                return `<td style="background:#f8fafc;color:#64748b;font-style:italic;">${cell.label}</td>`;
+              }
+              if (cell.kind === 'empty') {
+                return `<td style="background:${bg};color:#64748b;font-style:italic;">${cell.label}</td>`;
+              }
+              const itemsHtml = cell.items
+                .map(
+                  (it) =>
+                    `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong></div>`
+                )
+                .join('');
+              return `<td style="background:${bg};">${itemsHtml}</td>`;
+            })
             .join('');
-          return `<td style="background:${bg};">${itemsHtml}</td>`;
+
+          return `
+            <tr>
+              <td class="day-col">
+                <div class="day-name">${escapeHtml(weekday)}</div>
+                <div class="day-date">${escapeHtml(dateFormatted)}</div>
+              </td>
+              ${mealCells}
+            </tr>
+          `;
         })
         .join('');
 
       return `
-        <tr>
-          <td class="day-col">
-            <div class="day-name">${escapeHtml(weekday)}</div>
-            <div class="day-date">${escapeHtml(dateFormatted)}</div>
-          </td>
-          ${mealCells}
-        </tr>
+        <section class="week-page${isLastWeek ? ' last-page' : ''}">
+          <div class="sheet-header">
+            <h1 class="sheet-title">${weekTitle}</h1>
+            <p class="sheet-sub">${weekSub}</p>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th class="day-head">NGÀY</th>
+                ${headerCells}
+              </tr>
+            </thead>
+            <tbody>
+              ${bodyRows}
+            </tbody>
+          </table>
+          <p class="sheet-footer">
+            Khẩu phần tính theo gram thực phẩm theo trạng thái hiển thị trong thực đơn · Xuất từ LYNA NUTRITION (Lyna Pharmtech).
+          </p>
+        </section>
       `;
     })
     .join('');
@@ -246,27 +308,18 @@ export function buildMealPlanPrintHtml(
       color: #64748b;
       text-align: center;
     }
+    .week-page {
+      break-after: page;
+      page-break-after: always;
+    }
+    .week-page.last-page {
+      break-after: auto;
+      page-break-after: auto;
+    }
   </style>
 </head>
 <body>
-  <div class="sheet-header">
-    <h1 class="sheet-title">THỰC ĐƠN ${mealPlan.durationDays} NGÀY</h1>
-    <p class="sheet-sub">${ownerPart}Thời gian áp dụng: ${escapeHtml(startFmt)} – ${escapeHtml(endFmt)} · LYNA NUTRITION</p>
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th class="day-head">NGÀY</th>
-        ${headerCells}
-      </tr>
-    </thead>
-    <tbody>
-      ${bodyRows}
-    </tbody>
-  </table>
-  <p class="sheet-footer">
-    Khẩu phần tính theo gram thực phẩm theo trạng thái hiển thị trong thực đơn · Xuất từ LYNA NUTRITION (Lyna Pharmtech).
-  </p>
+  ${weekSectionsHtml}
 </body>
 </html>`;
 }

@@ -9,6 +9,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   FileDown,
   Info,
@@ -53,6 +55,7 @@ import {
 import { Food } from '../types/food';
 import {
   MealPlan,
+  MealPlanDurationDays,
   MealPlanRepetitionMode,
   PlannedMeal,
   PlannedMealItem,
@@ -77,6 +80,7 @@ interface MealPlannerPageProps {
   storageWarning: string | null;
   onCreatePlan: (params: {
     startDate: string;
+    durationDays?: MealPlanDurationDays;
     repetitionMode: MealPlanRepetitionMode;
     preserveLockedFromCurrent?: boolean;
   }) => { ok: boolean; error?: string };
@@ -309,6 +313,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
 
   const handleGenerate = (params: {
     startDate: string;
+    durationDays: MealPlanDurationDays;
     repetitionMode: MealPlanRepetitionMode;
   }) => {
     const res = onCreatePlan({ ...params, preserveLockedFromCurrent: false });
@@ -317,10 +322,16 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
       onConsumeFocusDate?.();
       setShowSetup(false);
       setSelectedDayIdx(0);
-      showToastMsg('ok', 'Đã tạo thực đơn 7 ngày thành công (chưa ghi vào nhật ký).');
+      showToastMsg(
+        'ok',
+        `Đã tạo thực đơn ${params.durationDays} ngày thành công (chưa ghi vào nhật ký).`
+      );
     }
     return res;
   };
+
+  const currentPlanDuration: MealPlanDurationDays =
+    mealPlan?.durationDays === 30 ? 30 : mealPlan?.durationDays === 14 ? 14 : 7;
 
   if (showSetup || !mealPlan || !selectedDay || !daySummary) {
     return (
@@ -337,6 +348,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           preferences={preferences}
           todayStr={todayStr}
           initialStartDate={mealPlan?.startDate ?? todayStr}
+          initialDurationDays={currentPlanDuration}
           initialRepetitionMode={mealPlan?.preferencesSnapshot.repetitionMode ?? 'variety'}
           hasExistingPlan={Boolean(mealPlan)}
           onGenerate={handleGenerate}
@@ -410,7 +422,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           <div className="space-y-1">
             <p className="font-bold flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              Thực đơn 7 ngày đang dùng snapshot mục tiêu cũ
+              Thực đơn {mealPlan.durationDays} ngày đang dùng snapshot mục tiêu cũ
             </p>
             <p>
               {outdatedStatus.reasons.join(' · ')}. Hệ thống giữ nguyên kế hoạch đã tạo và nhật ký lịch sử; bạn có thể chủ động cập nhật thực đơn theo mục tiêu mới.
@@ -421,11 +433,12 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             onClick={() => {
               const res = onCreatePlan({
                 startDate: mealPlan.startDate,
+                durationDays: currentPlanDuration,
                 repetitionMode: mealPlan.preferencesSnapshot.repetitionMode,
                 preserveLockedFromCurrent: true,
               });
               if (res.ok) {
-                showToastMsg('ok', 'Đã cập nhật thực đơn theo mục tiêu mới (giữ nguyên các món đã khóa).');
+                showToastMsg('ok', 'Đã cập nhật thực đơn theo mục tiêu mới (giữ nguyên các món đã khóa và đã ghi Nhật ký).');
               } else if (res.error) {
                 showToastMsg('err', res.error);
               }
@@ -467,10 +480,10 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             type="button"
             onClick={() => setShowPdfPreview(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-xs font-semibold text-white transition-colors"
-            title="Xem trước và xuất PDF bảng thực đơn 7 ngày"
+            title={`Xem trước và xuất PDF bảng thực đơn ${mealPlan.durationDays} ngày`}
           >
             <FileDown className="w-3.5 h-3.5" />
-            Xuất PDF 7 ngày
+            Xuất PDF {mealPlan.durationDays} ngày
           </button>
           <button
             type="button"
@@ -488,7 +501,10 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             onClick={() => {
               const res = onRegenerateAll();
               if (res.ok) {
-                showToastMsg('ok', 'Đã tạo lại thực đơn 7 ngày (đã giữ nguyên các món đã khóa).');
+                showToastMsg(
+                  'ok',
+                  `Đã tạo lại thực đơn ${mealPlan.durationDays} ngày (đã giữ nguyên các món đã khóa và đã ghi Nhật ký).`
+                );
               } else if (res.error) {
                 showToastMsg('err', res.error);
               }
@@ -496,7 +512,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57]"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Tạo lại 7 ngày
+            Tạo lại {mealPlan.durationDays} ngày
           </button>
           <button
             type="button"
@@ -540,60 +556,134 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
         </div>
       </div>
 
-      {/* 7-Day Selector Bar */}
-      <div
-        role="tablist"
-        aria-label="Chọn ngày trong thực đơn 7 ngày"
-        className="flex lg:grid lg:grid-cols-7 gap-2 overflow-x-auto pb-1"
-      >
-        {mealPlan.days.map((day, idx) => {
-          const active = idx === selectedDayIdx;
-          const { weekday, ddmm } = formatShortDay(day.date);
-          const dSum = summarizeMealPlanDay(day, trackedMicronutrientIds);
-          const isToday = day.date === todayStr;
+      {/* Week Switcher (for 14-day & 30-day plans) + Day Selector Bar */}
+      {(() => {
+        const totalWeeks = Math.ceil(mealPlan.days.length / 7);
+        const activeWeekIdx = Math.floor(selectedDayIdx / 7);
+        const weekStartIdx = activeWeekIdx * 7;
+        const visibleDays = mealPlan.days.slice(weekStartIdx, weekStartIdx + 7);
+        const todayIdx = mealPlan.days.findIndex((d) => d.date === todayStr);
 
-          return (
-            <button
-              key={day.date}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setSelectedDayIdx(idx)}
-              className={`min-w-[104px] lg:min-w-0 flex-shrink-0 text-left rounded-2xl border p-3 transition-colors ${
-                active
-                  ? 'bg-[#176B57] text-white border-[#176B57]'
-                  : 'bg-white text-slate-800 border-slate-200/80 hover:border-[#72B5A0]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className={`text-xs font-bold ${active ? 'text-white' : 'text-slate-900'}`}>
-                  {weekday} · {ddmm}
-                </span>
-                {isToday && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
-                      active ? 'bg-white/20 text-white' : 'bg-[#176B57]/10 text-[#176B57]'
-                    }`}
+        return (
+          <div className="space-y-2.5">
+            {totalWeeks > 1 && (
+              <div className="bg-white rounded-2xl border border-slate-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={activeWeekIdx === 0}
+                    onClick={() => setSelectedDayIdx(Math.max(0, (activeWeekIdx - 1) * 7))}
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+                    aria-label="Tuần trước"
                   >
-                    Hôm nay
-                  </span>
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  {Array.from({ length: totalWeeks }, (_, wIdx) => {
+                    const wStart = mealPlan.days[wIdx * 7];
+                    const wEnd = mealPlan.days[Math.min(mealPlan.days.length - 1, wIdx * 7 + 6)];
+                    const isCurrentW = wIdx === activeWeekIdx;
+                    return (
+                      <button
+                        key={wIdx}
+                        type="button"
+                        onClick={() => setSelectedDayIdx(wIdx * 7)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                          isCurrentW
+                            ? 'bg-[#176B57] text-white border-[#176B57]'
+                            : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
+                        }`}
+                      >
+                        Tuần {wIdx + 1}{' '}
+                        <span className={isCurrentW ? 'text-white/80 font-normal' : 'text-slate-500 font-normal'}>
+                          ({formatShortDay(wStart.date).ddmm}–{formatShortDay(wEnd.date).ddmm})
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    disabled={activeWeekIdx >= totalWeeks - 1}
+                    onClick={() =>
+                      setSelectedDayIdx(
+                        Math.min(mealPlan.days.length - 1, (activeWeekIdx + 1) * 7)
+                      )
+                    }
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+                    aria-label="Tuần sau"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {todayIdx >= 0 && selectedDayIdx !== todayIdx && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDayIdx(todayIdx)}
+                    className="px-2.5 py-1 rounded-lg bg-[#176B57]/10 text-[#176B57] text-[11px] font-semibold hover:bg-[#176B57]/15"
+                  >
+                    Về hôm nay
+                  </button>
                 )}
               </div>
-              <p
-                className={`text-xs font-semibold mt-1 ${
-                  active ? 'text-white/95' : 'text-[#176B57]'
-                }`}
-              >
-                {formatNumber(dSum.plannedTotals.energyKcal)} kcal
-              </p>
-              <p className={`text-[10px] mt-0.5 ${active ? 'text-white/80' : 'text-slate-500'}`}>
-                {dSum.loggedItemsCount > 0 ? `Đã ghi ${dSum.loggedItemsCount} món` : `${dSum.activeMealCount} bữa`}
-                {dSum.skippedMealCount > 0 ? ` · Bỏ ${dSum.skippedMealCount}` : ''}
-              </p>
-            </button>
-          );
-        })}
-      </div>
+            )}
+
+            <div
+              role="tablist"
+              aria-label={`Chọn ngày trong thực đơn ${mealPlan.durationDays} ngày`}
+              className="flex lg:grid lg:grid-cols-7 gap-2 overflow-x-auto pb-1"
+            >
+              {visibleDays.map((day, offset) => {
+                const idx = weekStartIdx + offset;
+                const active = idx === selectedDayIdx;
+                const { weekday, ddmm } = formatShortDay(day.date);
+                const dSum = summarizeMealPlanDay(day, trackedMicronutrientIds);
+                const isToday = day.date === todayStr;
+
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setSelectedDayIdx(idx)}
+                    className={`min-w-[104px] lg:min-w-0 flex-shrink-0 text-left rounded-2xl border p-3 transition-colors ${
+                      active
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-white text-slate-800 border-slate-200/80 hover:border-[#72B5A0]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-xs font-bold ${active ? 'text-white' : 'text-slate-900'}`}>
+                        {weekday} · {ddmm}
+                      </span>
+                      {isToday && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            active ? 'bg-white/20 text-white' : 'bg-[#176B57]/10 text-[#176B57]'
+                          }`}
+                        >
+                          Hôm nay
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`text-xs font-semibold mt-1 ${
+                        active ? 'text-white/95' : 'text-[#176B57]'
+                      }`}
+                    >
+                      {formatNumber(dSum.plannedTotals.energyKcal)} kcal
+                    </p>
+                    <p className={`text-[10px] mt-0.5 ${active ? 'text-white/80' : 'text-slate-500'}`}>
+                      {dSum.loggedItemsCount > 0 ? `Đã ghi ${dSum.loggedItemsCount} món` : `${dSum.activeMealCount} bữa`}
+                      {dSum.skippedMealCount > 0 ? ` · Bỏ ${dSum.skippedMealCount}` : ''}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Selected Day Nutrition Overview Card */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-4">

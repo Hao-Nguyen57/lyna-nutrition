@@ -97,7 +97,7 @@ export const PortionsPage: React.FC<PortionsPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57] transition-colors"
           >
             <CalendarRange className="w-3.5 h-3.5" />
-            Thực đơn 7 ngày →
+            Thực đơn thông minh →
           </button>
         )}
       </div>

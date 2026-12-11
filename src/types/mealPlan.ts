@@ -14,6 +14,7 @@ import {
 } from './micronutrients';
 import { ActivityLevelId, BiologicalSex, NutritionGoalId } from './user';
 
+export type MealPlanDurationDays = 7 | 14 | 30;
 export type MealPlanRepetitionMode = 'variety' | 'allow_repeat';
 export type PlannedItemKind = 'single_food' | 'vietnamese_dish' | 'custom_recipe';
 export type PlannedMealStatus = 'active' | 'skipped';

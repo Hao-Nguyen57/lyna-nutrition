@@ -65,6 +65,7 @@ interface FoodDiaryPageProps {
   onChangeMacroDisplayMode: (mode: 'grams' | 'kcal' | 'percent') => void;
   onOpenMacroAdjust?: () => void;
   hasMealPlan?: boolean;
+  mealPlanDurationDays?: number | null;
   onOpenMealPlanner?: (date?: string) => void;
   onAddFood: (params: {
     mealType: MealTypeId;
@@ -166,6 +167,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onChangeMacroDisplayMode,
   onOpenMacroAdjust,
   hasMealPlan = false,
+  mealPlanDurationDays = null,
   onOpenMealPlanner,
   onAddFood,
   onUpdateItemWeight,
@@ -269,8 +271,8 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
             <CalendarRange className="w-4 h-4 text-[#176B57] shrink-0" />
             <span>
               {hasMealPlan
-                ? 'Đang có thực đơn 7 ngày. Bạn có thể chuyển nhanh để xem kế hoạch bữa ăn hoặc xác nhận món đã ăn.'
-                : 'Chưa có thực đơn 7 ngày? Tạo kế hoạch ăn uống cá nhân hóa theo mục tiêu calo & Macro hiện tại.'}
+                ? `Đang có thực đơn ${mealPlanDurationDays ?? 7} ngày. Bạn có thể chuyển nhanh để xem kế hoạch bữa ăn hoặc xác nhận món đã ăn.`
+                : 'Chưa có thực đơn? Tạo kế hoạch ăn uống 7, 14 hoặc 30 ngày cá nhân hóa theo mục tiêu calo & Macro hiện tại.'}
             </span>
           </div>
           <button
@@ -279,7 +281,9 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57] transition-colors shrink-0"
           >
             <CalendarRange className="w-3.5 h-3.5" />
-            {hasMealPlan ? 'Mở Thực đơn 7 ngày →' : 'Tạo Thực đơn 7 ngày →'}
+            {hasMealPlan
+              ? `Mở Thực đơn ${mealPlanDurationDays ?? 7} ngày →`
+              : 'Tạo Thực đơn (7/14/30 ngày) →'}
           </button>
         </div>
       )}

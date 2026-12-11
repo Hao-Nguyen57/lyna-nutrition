@@ -94,10 +94,10 @@ export const MacroAdjuster: React.FC<MacroAdjusterProps> = ({
               type="button"
               onClick={onOpenMealPlanner}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57] transition-colors"
-              title="Mở Thực đơn 7 ngày"
+              title="Mở Thực đơn thông minh (7 / 14 / 30 ngày)"
             >
               <CalendarRange className="w-3.5 h-3.5" />
-              Thực đơn 7 ngày
+              Thực đơn thông minh
             </button>
           )}
           {hasOverride && (

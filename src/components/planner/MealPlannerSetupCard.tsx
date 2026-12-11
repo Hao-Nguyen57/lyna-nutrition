@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   CalendarDays,
+  CalendarRange,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -24,7 +25,7 @@ import {
   rebalanceMealPercentages,
 } from '../../lib/nutrition';
 import { UserFoodPreferences } from '../../types/diary';
-import { MealPlanRepetitionMode } from '../../types/mealPlan';
+import { MealPlanDurationDays, MealPlanRepetitionMode } from '../../types/mealPlan';
 import { NutritionPlanSummary } from '../../types/nutrition';
 import {
   MacroRatioOverride,
@@ -40,10 +41,12 @@ interface MealPlannerSetupCardProps {
   preferences: UserFoodPreferences;
   todayStr: string;
   initialStartDate?: string;
+  initialDurationDays?: MealPlanDurationDays;
   initialRepetitionMode?: MealPlanRepetitionMode;
   hasExistingPlan?: boolean;
   onGenerate: (params: {
     startDate: string;
+    durationDays: MealPlanDurationDays;
     repetitionMode: MealPlanRepetitionMode;
   }) => { ok: boolean; error?: string };
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
@@ -60,6 +63,7 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
   preferences,
   todayStr,
   initialStartDate,
+  initialDurationDays = 7,
   initialRepetitionMode = 'variety',
   hasExistingPlan = false,
   onGenerate,
@@ -71,13 +75,15 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
   onNavigateDiary,
 }) => {
   const [startDate, setStartDate] = useState<string>(initialStartDate || todayStr);
+  const [durationDays, setDurationDays] =
+    useState<MealPlanDurationDays>(initialDurationDays);
   const [repetitionMode, setRepetitionMode] =
     useState<MealPlanRepetitionMode>(initialRepetitionMode);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showMacroEditor, setShowMacroEditor] = useState(false);
   const [showMealEditor, setShowMealEditor] = useState(false);
 
-  const endDate = shiftDateString(startDate, 6);
+  const endDate = shiftDateString(startDate, durationDays - 1);
   const mealTypes = MEAL_ORDER_BY_COUNT[profile.mealsPerDay] ?? MEAL_ORDER_BY_COUNT[4];
   const pcts =
     profile.mealEnergyPercentages && profile.mealEnergyPercentages.length === mealTypes.length
@@ -112,9 +118,9 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const res = onGenerate({ startDate, repetitionMode });
+    const res = onGenerate({ startDate, durationDays, repetitionMode });
     if (!res.ok) {
-      setErrorMsg(res.error ?? 'Không thể tạo thực đơn 7 ngày.');
+      setErrorMsg(res.error ?? `Không thể tạo thực đơn ${durationDays} ngày.`);
     }
   };
 
@@ -130,10 +136,12 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              {hasExistingPlan ? 'Tạo thực đơn 7 ngày mới' : 'Khởi tạo thực đơn 7 ngày thông minh'}
+              {hasExistingPlan
+                ? `Tạo thực đơn ${durationDays} ngày mới`
+                : 'Khởi tạo thực đơn thông minh (7 / 14 / 30 ngày)'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Xác nhận hoặc điều chỉnh trực tiếp mục tiêu dinh dưỡng, tỷ lệ bữa ăn và bộ lọc dị ứng trước khi lập kế hoạch 7 ngày liên tiếp.
+              Xác nhận hoặc điều chỉnh trực tiếp mục tiêu dinh dưỡng, tỷ lệ bữa ăn và bộ lọc dị ứng trước khi lập kế hoạch {durationDays} ngày liên tiếp.
             </p>
           </div>
         </div>
@@ -532,6 +540,70 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
         </div>
       </div>
 
+      {/* Duration Selector: 7 / 14 / 30 days */}
+      <div className="rounded-xl border border-slate-200/80 p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+            <CalendarRange className="w-4 h-4 text-[#176B57]" />
+            Đề xuất thời lượng thực đơn (7 / 14 / 30 ngày)
+          </span>
+          <span className="text-[11px] text-slate-500">
+            Khoảng dự kiến: <strong className="text-slate-800">{startDate}</strong> →{' '}
+            <strong className="text-slate-800">{endDate}</strong>
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {(
+            [
+              {
+                days: 7 as MealPlanDurationDays,
+                title: '7 ngày (1 tuần)',
+                badge: 'Tiêu chuẩn',
+                desc: 'Dễ theo dõi và điều chỉnh khẩu phần theo từng tuần.',
+              },
+              {
+                days: 14 as MealPlanDurationDays,
+                title: '14 ngày (2 tuần)',
+                badge: 'Đề xuất 2 tuần',
+                desc: 'Phù hợp duy trì nhịp độ tăng/giảm cân và xoay vòng món theo chu kỳ 2 tuần.',
+              },
+              {
+                days: 30 as MealPlanDurationDays,
+                title: '30 ngày (1 tháng)',
+                badge: 'Đề xuất 1 tháng',
+                desc: 'Lộ trình trọn tháng chia sẵn theo từng tuần (Tuần 1–5) và xuất PDF theo tuần.',
+              },
+            ] as const
+          ).map((opt) => {
+            const active = durationDays === opt.days;
+            return (
+              <button
+                key={opt.days}
+                type="button"
+                onClick={() => setDurationDays(opt.days)}
+                className={`text-left rounded-xl border p-3.5 transition-colors ${
+                  active
+                    ? 'border-[#176B57] bg-[#176B57]/5 ring-1 ring-[#176B57]'
+                    : 'border-slate-200 bg-white hover:border-[#72B5A0]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900">{opt.title}</span>
+                  {active ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#176B57] shrink-0" />
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-[#F3F6F5] text-[10px] font-semibold text-[#176B57]">
+                      {opt.badge}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{opt.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Start Date & Repetition Preference */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="rounded-xl border border-slate-200/80 p-4 space-y-2">
@@ -540,7 +612,7 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
             className="text-xs font-semibold text-slate-800 flex items-center gap-1.5"
           >
             <CalendarDays className="w-4 h-4 text-[#176B57]" />
-            Ngày bắt đầu thực đơn (7 ngày liên tiếp)
+            Ngày bắt đầu thực đơn ({durationDays} ngày liên tiếp)
           </label>
           <input
             id="meal-plan-start-date"
@@ -560,7 +632,7 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
         <div className="rounded-xl border border-slate-200/80 p-4 space-y-2">
           <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
             <Repeat className="w-4 h-4 text-[#176B57]" />
-            Mức độ lặp món trong 7 ngày
+            Mức độ lặp món trong {durationDays} ngày
           </span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {(
@@ -623,7 +695,9 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#176B57] hover:bg-[#135948] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
         >
           <Sparkles className="w-4 h-4" />
-          {hasExistingPlan ? 'Tạo thực đơn 7 ngày mới' : 'Tạo thực đơn 7 ngày'}
+          {hasExistingPlan
+            ? `Tạo thực đơn ${durationDays} ngày mới`
+            : `Tạo thực đơn ${durationDays} ngày`}
         </button>
       </div>
     </form>

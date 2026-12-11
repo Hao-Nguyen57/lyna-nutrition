@@ -39,7 +39,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard },
   { id: 'diary', label: 'Nhật ký ăn uống', shortLabel: 'Nhật ký', icon: CalendarDays },
-  { id: 'planner', label: 'Thực đơn 7 ngày', shortLabel: 'Thực đơn', icon: CalendarRange },
+  { id: 'planner', label: 'Thực đơn thông minh', shortLabel: 'Thực đơn', icon: CalendarRange },
   { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Cá nhân', icon: User },
   { id: 'history', label: 'Lịch sử dinh dưỡng', shortLabel: 'Lịch sử', icon: History },
   { id: 'micronutrients', label: 'Vitamin & khoáng chất', shortLabel: 'Vi chất', icon: Sparkles },
