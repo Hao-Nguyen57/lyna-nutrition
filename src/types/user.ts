@@ -14,6 +14,9 @@ export type NutritionGoalId =
   | 'gain_muscle'
   | 'lose_fat';
 
+/** Tốc độ tăng/giảm cân tham khảo theo tuần (0,25 / 0,5 / 0,75 kg/tuần — tham chiếu Calculator.net TDEE). */
+export type WeightChangeRateKgPerWeek = 0.25 | 0.5 | 0.75;
+
 export type SpecialConditionId =
   | 'none'
   | 'pregnant'
@@ -41,6 +44,8 @@ export interface UserProfile {
   workoutsPerWeek: number;
   mealsPerDay: 3 | 4 | 5 | 6;
   goal: NutritionGoalId;
+  /** Tùy chọn tốc độ tăng/giảm cân (kg/tuần); null/undefined dùng tỷ lệ % TDEE mặc định của mục tiêu */
+  weightChangeRateKgPerWeek?: WeightChangeRateKgPerWeek | null;
   specialCondition: SpecialConditionId;
   /** Optional clinical flag for fluid or electrolyte (sodium/potassium) restriction (v0.3) */
   fluidOrElectrolyteRestriction?: boolean;
@@ -63,4 +68,14 @@ export interface NutritionGoalOption {
   label: string;
   shortDesc: string;
   detail: string;
+}
+
+export interface WeightChangeRateOption {
+  rateKgPerWeek: WeightChangeRateKgPerWeek;
+  direction: 'loss' | 'gain';
+  label: string;
+  shortLabel: string;
+  deltaKcalPerDay: number;
+  description: string;
+  cautionNote?: string;
 }

@@ -1,24 +1,29 @@
 import React from 'react';
 import { NutritionPlanSummary } from '../types/nutrition';
-import { MacroRatioOverride, UserProfile } from '../types/user';
+import { MacroRatioOverride, UserProfile, WeightChangeRateKgPerWeek } from '../types/user';
 import { formatNumber, formatSignedKcal } from '../utils/format';
 import { SafetyBanner } from '../components/common/SafetyBanner';
 import { MacroDonutChart } from '../components/dashboard/MacroDonutChart';
 import { MacroAdjuster } from '../components/nutrition/MacroAdjuster';
 import { MicronutrientLimits } from '../components/nutrition/MicronutrientLimits';
+import { WeightChangeRateSelector } from '../components/nutrition/WeightChangeRateSelector';
 
 interface NutritionNeedsPageProps {
   profile: UserProfile;
   plan: NutritionPlanSummary;
   onChangeMacroOverride: (override: MacroRatioOverride | null) => void;
+  onChangeWeightRate?: (rate: WeightChangeRateKgPerWeek | null) => void;
   onOpenMacroProgress?: () => void;
+  onOpenMealPlanner?: () => void;
 }
 
 export const NutritionNeedsPage: React.FC<NutritionNeedsPageProps> = ({
   profile,
   plan,
   onChangeMacroOverride,
+  onChangeWeightRate,
   onOpenMacroProgress,
+  onOpenMealPlanner,
 }) => {
   return (
     <div className="space-y-6">
@@ -54,6 +59,19 @@ export const NutritionNeedsPage: React.FC<NutritionNeedsPageProps> = ({
             </p>
           </div>
         </div>
+
+        {profile.goal !== 'maintain' && onChangeWeightRate && (
+          <div className="mt-4 pt-3.5 border-t border-slate-100 no-print">
+            <WeightChangeRateSelector
+              goal={profile.goal}
+              selectedRate={profile.weightChangeRateKgPerWeek}
+              tdeeKcal={plan.tdee.kcal}
+              energyResult={plan.energy}
+              onChangeRate={onChangeWeightRate}
+              compact
+            />
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
@@ -63,6 +81,7 @@ export const NutritionNeedsPage: React.FC<NutritionNeedsPageProps> = ({
             hasOverride={Boolean(profile.macroOverride)}
             onChangeOverride={onChangeMacroOverride}
             onOpenMacroProgress={onOpenMacroProgress}
+            onOpenMealPlanner={onOpenMealPlanner}
           />
         </div>
         <div className="lg:col-span-2">

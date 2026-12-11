@@ -9,15 +9,19 @@ import {
   SpecialConditionId,
   UserProfile,
 } from '../../types/user';
+import { NutritionPlanSummary } from '../../types/nutrition';
+import { WeightChangeRateSelector } from '../nutrition/WeightChangeRateSelector';
 
 interface ProfileFormProps {
   profile: UserProfile;
+  plan?: NutritionPlanSummary;
   onChange: (patch: Partial<UserProfile>) => void;
   onReset: () => void;
 }
 
 export const ProfileForm: React.FC<ProfileFormProps> = ({
   profile,
+  plan,
   onChange,
   onReset,
 }) => {
@@ -314,7 +318,11 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
                 key={g.id}
                 type="button"
                 onClick={() =>
-                  onChange({ goal: g.id as NutritionGoalId, macroOverride: null })
+                  onChange({
+                    goal: g.id as NutritionGoalId,
+                    macroOverride: null,
+                    ...(g.id === 'maintain' ? { weightChangeRateKgPerWeek: null } : {}),
+                  })
                 }
                 className={`text-left rounded-2xl border p-4 transition-all ${
                   active
@@ -332,6 +340,19 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
             );
           })}
         </div>
+
+        {/* Weight-change pace selector (0.25 / 0.5 / 0.75 kg/week) */}
+        {profile.goal !== 'maintain' && (
+          <WeightChangeRateSelector
+            goal={profile.goal}
+            selectedRate={profile.weightChangeRateKgPerWeek}
+            tdeeKcal={plan?.tdee.kcal ?? 2000}
+            energyResult={plan?.energy}
+            onChangeRate={(weightChangeRateKgPerWeek) =>
+              onChange({ weightChangeRateKgPerWeek })
+            }
+          />
+        )}
 
         {/* Comparison explanation */}
         <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-slate-100">

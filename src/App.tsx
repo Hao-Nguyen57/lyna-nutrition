@@ -27,6 +27,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
   const [portionsSubView, setPortionsSubView] = useState<'all' | 'portions' | 'meals'>('all');
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
+  const [plannerFocusDate, setPlannerFocusDate] = useState<string | null>(null);
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
@@ -83,6 +84,11 @@ export function App() {
     setPendingScrollId('macro-progress-section');
   };
 
+  const handleOpenMealPlanner = (date?: string) => {
+    if (date) setPlannerFocusDate(date);
+    setActiveTab('planner');
+  };
+
   const handleCopySummary = async () => {
     if (blocked) return false;
     const text = buildNutritionSummaryText(profile, plan, portions, mealDistribution);
@@ -132,7 +138,16 @@ export function App() {
           todayHydrationSummary={diaryState.todayHydrationSummary}
           todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
-          onChangeGoal={(goal) => updateProfile({ goal, macroOverride: null })}
+          onChangeGoal={(goal) =>
+            updateProfile({
+              goal,
+              macroOverride: null,
+              ...(goal === 'maintain' ? { weightChangeRateKgPerWeek: null } : {}),
+            })
+          }
+          onChangeWeightRate={(weightChangeRateKgPerWeek) =>
+            updateProfile({ weightChangeRateKgPerWeek })
+          }
           onNavigate={handleNavigate}
         />
       )}
@@ -159,6 +174,8 @@ export function App() {
             diaryState.setAppSettings((prev) => ({ ...prev, macroDisplayMode }))
           }
           onOpenMacroAdjust={handleSwitchToMacroAdjust}
+          hasMealPlan={Boolean(diaryState.mealPlan)}
+          onOpenMealPlanner={handleOpenMealPlanner}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
           onUpdateItemWeight={diaryState.updateItemWeight}
           onRemoveItem={diaryState.removeItem}
@@ -219,11 +236,15 @@ export function App() {
           onSaveCustomFood={diaryState.addCustomFood}
           onSaveRecipe={diaryState.saveRecipe}
           onDeleteRecipe={diaryState.deleteRecipe}
+          onUpdateProfile={updateProfile}
+          initialFocusDate={plannerFocusDate}
           onOpenDiaryDate={(date) => {
             diaryState.setSelectedDate(date);
             setActiveTab('diary');
           }}
           onNavigateProfile={() => setActiveTab('profile')}
+          onNavigateMacroAdjust={handleSwitchToMacroAdjust}
+          onNavigateMealDistribution={() => handleNavigate('meals')}
         />
       )}
 
@@ -283,7 +304,11 @@ export function App() {
           profile={profile}
           plan={plan}
           onChangeMacroOverride={(macroOverride) => updateProfile({ macroOverride })}
+          onChangeWeightRate={(weightChangeRateKgPerWeek) =>
+            updateProfile({ weightChangeRateKgPerWeek })
+          }
           onOpenMacroProgress={handleSwitchToMacroProgress}
+          onOpenMealPlanner={() => handleOpenMealPlanner()}
         />
       )}
 
@@ -294,6 +319,7 @@ export function App() {
           mealDistribution={mealDistribution}
           initialSubView={portionsSubView}
           onUpdateProfile={updateProfile}
+          onOpenMealPlanner={() => handleOpenMealPlanner()}
         />
       )}
 

@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   ArrowRight,
+  BookOpen,
   CalendarRange,
   Check,
   CheckCircle2,
@@ -131,8 +132,12 @@ interface MealPlannerPageProps {
   onSaveCustomFood: (food: Food) => void;
   onSaveRecipe: (recipe: CustomRecipe) => void;
   onDeleteRecipe: (recipeId: string) => void;
+  onUpdateProfile: (patch: Partial<UserProfile>) => void;
+  initialFocusDate?: string | null;
   onOpenDiaryDate: (date: string) => void;
   onNavigateProfile: () => void;
+  onNavigateMacroAdjust: () => void;
+  onNavigateMealDistribution: () => void;
 }
 
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -184,11 +189,30 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
   onSaveCustomFood,
   onSaveRecipe,
   onDeleteRecipe,
+  onUpdateProfile,
+  initialFocusDate,
   onOpenDiaryDate,
   onNavigateProfile,
+  onNavigateMacroAdjust,
+  onNavigateMealDistribution,
 }) => {
   const [showSetup, setShowSetup] = useState<boolean>(!mealPlan);
-  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(() => {
+    if (mealPlan && initialFocusDate) {
+      const idx = mealPlan.days.findIndex((d) => d.date === initialFocusDate);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  });
+
+  useEffect(() => {
+    if (!mealPlan || !initialFocusDate) return;
+    const idx = mealPlan.days.findIndex((d) => d.date === initialFocusDate);
+    if (idx >= 0) {
+      setSelectedDayIdx(idx);
+      setShowSetup(false);
+    }
+  }, [mealPlan, initialFocusDate]);
   const [showMicroDetails, setShowMicroDetails] = useState<boolean>(false);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -297,8 +321,12 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           initialRepetitionMode={mealPlan?.preferencesSnapshot.repetitionMode ?? 'variety'}
           hasExistingPlan={Boolean(mealPlan)}
           onGenerate={handleGenerate}
+          onUpdateProfile={onUpdateProfile}
           onCancel={mealPlan ? () => setShowSetup(false) : undefined}
           onNavigateProfile={onNavigateProfile}
+          onNavigateMacroAdjust={onNavigateMacroAdjust}
+          onNavigateMealDistribution={onNavigateMealDistribution}
+          onNavigateDiary={() => onOpenDiaryDate(todayStr)}
         />
       </div>
     );
@@ -412,6 +440,17 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 no-print">
+          <button
+            type="button"
+            onClick={() =>
+              onOpenDiaryDate(isSelectedDayFuture ? todayStr : selectedDay.date)
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57]"
+            title="Chuyển sang Nhật ký ăn uống"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            Nhật ký ăn uống →
+          </button>
           <button
             type="button"
             onClick={() => {

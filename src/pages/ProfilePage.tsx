@@ -50,7 +50,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   return (
     <div className="space-y-6">
       <SafetyBanner safety={plan.safety} />
-      <ProfileForm profile={profile} onChange={onUpdate} onReset={onReset} />
+      <ProfileForm profile={profile} plan={plan} onChange={onUpdate} onReset={onReset} />
 
       {preferences && onToggleDietaryPreference && onToggleExcludedFood && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-5">

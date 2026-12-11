@@ -131,6 +131,7 @@ function hasTodayPlanSnapshotChanged(a: DailyDiary, b: DailyDiary): boolean {
     const mB = b.meals[i];
     if (
       mA.mealType !== mB.mealType ||
+      mA.originalTarget.percentageOfDay !== mB.originalTarget.percentageOfDay ||
       mA.originalTarget.targetEnergyKcal !== mB.originalTarget.targetEnergyKcal ||
       mA.originalTarget.proteinTargetG !== mB.originalTarget.proteinTargetG ||
       mA.originalTarget.carbohydrateTargetG !== mB.originalTarget.carbohydrateTargetG ||
@@ -242,25 +243,37 @@ export function useFoodDiary(
     [allFoods, preferences]
   );
 
-  const prevMacroOverrideKeyRef = useRef<string>(
-    JSON.stringify(profile.macroOverride ?? null)
+  const prevPlanSyncKeyRef = useRef<string>(
+    JSON.stringify({
+      macroOverride: profile.macroOverride ?? null,
+      mealsPerDay: profile.mealsPerDay,
+      mealEnergyPercentages: profile.mealEnergyPercentages ?? null,
+      goal: profile.goal,
+      weightChangeRateKgPerWeek: profile.weightChangeRateKgPerWeek ?? null,
+    })
   );
 
   // Persist today's updated macro/energy/meal-split snapshot to LocalStorage immediately
-  // when user edits Macro sliders or Profile, even without logging another food.
-  // NEVER touches past days, completed days, or when profile is invalid/blocked.
+  // when user edits Macro sliders, meal percentages, goal, or weight-change pace,
+  // even without logging another food. NEVER touches past days, completed days, or blocked profiles.
   useEffect(() => {
     if (isProfileBlocked) return;
-    const currentMacroKey = JSON.stringify(profile.macroOverride ?? null);
-    const macroJustChanged = currentMacroKey !== prevMacroOverrideKeyRef.current;
-    prevMacroOverrideKeyRef.current = currentMacroKey;
+    const currentSyncKey = JSON.stringify({
+      macroOverride: profile.macroOverride ?? null,
+      mealsPerDay: profile.mealsPerDay,
+      mealEnergyPercentages: profile.mealEnergyPercentages ?? null,
+      goal: profile.goal,
+      weightChangeRateKgPerWeek: profile.weightChangeRateKgPerWeek ?? null,
+    });
+    const planConfigJustChanged = currentSyncKey !== prevPlanSyncKeyRef.current;
+    prevPlanSyncKeyRef.current = currentSyncKey;
 
     setDiaries((prev) => {
       const existingToday = prev[todayStr];
       if (!existingToday) {
         // If user explicitly changed macro ratio today even before logging any food,
         // save today's snapshot so closing/reloading or moving to next day preserves it.
-        if (macroJustChanged && profile.macroOverride !== null) {
+        if (planConfigJustChanged && profile.macroOverride !== null) {
           const created = createDailyDiary(todayStr, profile, plan, appSettings.timezone);
           const redistributed = applyRedistributionToDiary(
             created,

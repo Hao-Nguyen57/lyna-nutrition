@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeftRight,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Info,
   Repeat,
+  RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Utensils,
 } from 'lucide-react';
@@ -12,12 +18,21 @@ import { NUTRITION_GOALS } from '../../data/goals';
 import { shiftDateString } from '../../lib/diary/dateUtils';
 import { MEAL_ORDER_BY_COUNT, MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 import { DIETARY_PREFERENCE_OPTIONS } from '../../lib/diary/dietaryFilter';
-import { getDefaultMealPercentages } from '../../lib/nutrition';
+import {
+  getDefaultMealPercentages,
+  rebalanceMacroPercentages,
+  rebalanceMealPercentages,
+} from '../../lib/nutrition';
 import { UserFoodPreferences } from '../../types/diary';
 import { MealPlanRepetitionMode } from '../../types/mealPlan';
 import { NutritionPlanSummary } from '../../types/nutrition';
-import { UserProfile } from '../../types/user';
+import {
+  MacroRatioOverride,
+  NutritionGoalId,
+  UserProfile,
+} from '../../types/user';
 import { formatNumber } from '../../utils/format';
+import { WeightChangeRateSelector } from '../nutrition/WeightChangeRateSelector';
 
 interface MealPlannerSetupCardProps {
   profile: UserProfile;
@@ -31,8 +46,12 @@ interface MealPlannerSetupCardProps {
     startDate: string;
     repetitionMode: MealPlanRepetitionMode;
   }) => { ok: boolean; error?: string };
+  onUpdateProfile: (patch: Partial<UserProfile>) => void;
   onCancel?: () => void;
   onNavigateProfile: () => void;
+  onNavigateMacroAdjust: () => void;
+  onNavigateMealDistribution: () => void;
+  onNavigateDiary: () => void;
 }
 
 export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
@@ -44,13 +63,19 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
   initialRepetitionMode = 'variety',
   hasExistingPlan = false,
   onGenerate,
+  onUpdateProfile,
   onCancel,
   onNavigateProfile,
+  onNavigateMacroAdjust,
+  onNavigateMealDistribution,
+  onNavigateDiary,
 }) => {
   const [startDate, setStartDate] = useState<string>(initialStartDate || todayStr);
   const [repetitionMode, setRepetitionMode] =
     useState<MealPlanRepetitionMode>(initialRepetitionMode);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showMacroEditor, setShowMacroEditor] = useState(false);
+  const [showMealEditor, setShowMealEditor] = useState(false);
 
   const endDate = shiftDateString(startDate, 6);
   const mealTypes = MEAL_ORDER_BY_COUNT[profile.mealsPerDay] ?? MEAL_ORDER_BY_COUNT[4];
@@ -64,6 +89,25 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
     !planSummary.safety.isValidInput ||
     planSummary.safety.requiresMedicalSupervision ||
     planSummary.energy.targetKcal <= 0;
+
+  const currentMacroOverride: MacroRatioOverride = {
+    proteinPercent: Math.round(planSummary.macros.proteinPercent),
+    carbPercent: Math.round(planSummary.macros.carbPercent),
+    lipidPercent: Math.round(planSummary.macros.lipidPercent),
+  };
+
+  const handleMacroSlide = (
+    key: 'proteinPercent' | 'carbPercent' | 'lipidPercent',
+    val: number
+  ) => {
+    const next = rebalanceMacroPercentages(key, val, currentMacroOverride);
+    onUpdateProfile({ macroOverride: next });
+  };
+
+  const handleMealPctSlide = (index: number, newPct: number) => {
+    const next = rebalanceMealPercentages(pcts, index, newPct);
+    onUpdateProfile({ mealEnergyPercentages: next });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,19 +133,29 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
               {hasExistingPlan ? 'Tạo thực đơn 7 ngày mới' : 'Khởi tạo thực đơn 7 ngày thông minh'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Xác nhận thông tin hồ sơ, mục tiêu dinh dưỡng, bữa ăn và bộ lọc dị ứng trước khi lập kế hoạch 7 ngày liên tiếp.
+              Xác nhận hoặc điều chỉnh trực tiếp mục tiêu dinh dưỡng, tỷ lệ bữa ăn và bộ lọc dị ứng trước khi lập kế hoạch 7 ngày liên tiếp.
             </p>
           </div>
         </div>
-        {onCancel && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onCancel}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            onClick={onNavigateDiary}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 border border-slate-200 text-xs font-semibold text-[#176B57] transition-colors"
           >
-            Quay lại thực đơn hiện tại
+            <BookOpen className="w-3.5 h-3.5" />
+            Nhật ký ăn uống →
           </button>
-        )}
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Quay lại thực đơn hiện tại
+            </button>
+          )}
+        </div>
       </div>
 
       {isInvalidOrBlocked && (
@@ -124,54 +178,316 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
         </div>
       )}
 
-      {/* Confirmation Summary Grid */}
+      {/* Confirmation Summary Grid with Inline Editing & Two-way Navigation */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Targets Summary */}
-        <div className="rounded-xl bg-[#F3F6F5] p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+        {/* Targets Summary + Inline Macro/Goal/Rate Editor */}
+        <div className="rounded-xl bg-[#F3F6F5] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Mục tiêu dinh dưỡng / ngày
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#176B57]/10 text-[#176B57]">
-              {goalMeta?.label ?? profile.goal}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#176B57]/10 text-[#176B57]">
+                {goalMeta?.label ?? profile.goal}
+                {planSummary.energy.selectedRateKgPerWeek
+                  ? ` · ${String(planSummary.energy.selectedRateKgPerWeek).replace('.', ',')} kg/tuần`
+                  : ''}
+              </span>
+            </div>
           </div>
-          <p className="text-xl font-bold text-[#176B57]">
-            {formatNumber(planSummary.energy.targetKcal)} kcal/ngày
-          </p>
+
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-xl font-bold text-[#176B57]">
+              {formatNumber(planSummary.energy.targetKcal)} kcal/ngày
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowMacroEditor((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-[#176B57] px-2 py-1 rounded-lg bg-white border border-slate-200/80 transition-colors"
+                aria-expanded={showMacroEditor}
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                {showMacroEditor ? 'Thu gọn' : 'Chỉnh tại đây'}
+                {showMacroEditor ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onNavigateMacroAdjust}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#176B57] hover:underline"
+              >
+                <ArrowLeftRight className="w-3 h-3" />
+                Điều chỉnh Macro →
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="bg-white rounded-lg p-2 text-center">
-              <span className="text-[10px] text-slate-500 block">Protein</span>
+              <span className="text-[10px] text-slate-500 block">
+                Protein ({planSummary.macros.proteinPercent}%)
+              </span>
               <strong className="text-[#4D86C5]">{planSummary.macros.proteinGrams} g</strong>
             </div>
             <div className="bg-white rounded-lg p-2 text-center">
-              <span className="text-[10px] text-slate-500 block">Carb</span>
+              <span className="text-[10px] text-slate-500 block">
+                Carb ({planSummary.macros.carbPercent}%)
+              </span>
               <strong className="text-[#54A987]">{planSummary.macros.carbGrams} g</strong>
             </div>
             <div className="bg-white rounded-lg p-2 text-center">
-              <span className="text-[10px] text-slate-500 block">Lipid</span>
+              <span className="text-[10px] text-slate-500 block">
+                Lipid ({planSummary.macros.lipidPercent}%)
+              </span>
               <strong className="text-[#DDA649]">{planSummary.macros.lipidGrams} g</strong>
             </div>
           </div>
+
+          {showMacroEditor && !isInvalidOrBlocked && (
+            <div className="pt-3 border-t border-slate-200/80 space-y-3">
+              {/* Quick Goal switcher */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 block">
+                  Mục tiêu & tốc độ (đồng bộ toàn hệ thống)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {NUTRITION_GOALS.map((g) => {
+                    const active = profile.goal === g.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateProfile({
+                            goal: g.id as NutritionGoalId,
+                            macroOverride: null,
+                            ...(g.id === 'maintain' ? { weightChangeRateKgPerWeek: null } : {}),
+                          })
+                        }
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          active
+                            ? 'bg-[#176B57] text-white border-[#176B57]'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {profile.goal !== 'maintain' && (
+                <WeightChangeRateSelector
+                  goal={profile.goal}
+                  selectedRate={profile.weightChangeRateKgPerWeek}
+                  tdeeKcal={planSummary.tdee.kcal}
+                  energyResult={planSummary.energy}
+                  onChangeRate={(weightChangeRateKgPerWeek) =>
+                    onUpdateProfile({ weightChangeRateKgPerWeek })
+                  }
+                  compact
+                />
+              )}
+
+              {/* Inline Macro Sliders */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    Tỷ lệ Macro (tổng tự cân bằng 100%)
+                  </span>
+                  {profile.macroOverride && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateProfile({ macroOverride: null })}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-[#176B57]"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Mặc định
+                    </button>
+                  )}
+                </div>
+
+                {(
+                  [
+                    {
+                      key: 'proteinPercent' as const,
+                      label: 'Protein',
+                      color: '#4D86C5',
+                      grams: planSummary.macros.proteinGrams,
+                      pct: planSummary.macros.proteinPercent,
+                      bounds: planSummary.macros.safeBounds.proteinPercent,
+                    },
+                    {
+                      key: 'carbPercent' as const,
+                      label: 'Carbohydrate',
+                      color: '#54A987',
+                      grams: planSummary.macros.carbGrams,
+                      pct: planSummary.macros.carbPercent,
+                      bounds: planSummary.macros.safeBounds.carbPercent,
+                    },
+                    {
+                      key: 'lipidPercent' as const,
+                      label: 'Lipid',
+                      color: '#DDA649',
+                      grams: planSummary.macros.lipidGrams,
+                      pct: planSummary.macros.lipidPercent,
+                      bounds: planSummary.macros.safeBounds.lipidPercent,
+                    },
+                  ] as const
+                ).map((row) => (
+                  <div key={row.key} className="rounded-lg bg-white p-2.5 border border-slate-200/70">
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: row.color }}
+                        />
+                        {row.label}
+                      </span>
+                      <span className="text-slate-700 font-semibold">
+                        {row.grams} g ({row.pct}%)
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={row.bounds.min}
+                      max={row.bounds.max}
+                      value={Math.round(row.pct)}
+                      onChange={(e) => handleMacroSlide(row.key, Number(e.target.value))}
+                      className="w-full h-1.5 rounded-lg cursor-pointer"
+                      aria-label={`Điều chỉnh tỷ lệ ${row.label} trong khởi tạo thực đơn`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Active Meals & Dietary Filters */}
+        {/* Active Meals + Inline Meal Distribution Editor & Dietary Filters */}
         <div className="rounded-xl bg-[#F3F6F5] p-4 space-y-3">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Utensils className="w-3.5 h-3.5 text-[#176B57]" />
-              Cấu trúc {profile.mealsPerDay} bữa đang bật
-            </span>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {mealTypes.map((mt, idx) => (
-                <span
-                  key={mt}
-                  className="px-2 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px] font-medium text-slate-700"
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Utensils className="w-3.5 h-3.5 text-[#176B57]" />
+                Cấu trúc {profile.mealsPerDay} bữa đang bật
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMealEditor((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-[#176B57] px-2 py-1 rounded-lg bg-white border border-slate-200/80 transition-colors"
+                  aria-expanded={showMealEditor}
                 >
-                  {MEAL_TYPE_LABELS[mt]} ({pcts[idx] ?? 0}%)
-                </span>
-              ))}
+                  <SlidersHorizontal className="w-3 h-3" />
+                  {showMealEditor ? 'Thu gọn' : 'Chỉnh tỉ lệ'}
+                  {showMealEditor ? (
+                    <ChevronUp className="w-3 h-3" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onNavigateMealDistribution}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#176B57] hover:underline"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  Phân bổ bữa ăn →
+                </button>
+              </div>
             </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {mealTypes.map((mt, idx) => {
+                const mealPct = pcts[idx] ?? 0;
+                const mealKcal = Math.round((planSummary.energy.targetKcal * mealPct) / 100);
+                return (
+                  <span
+                    key={mt}
+                    className="px-2 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px] font-medium text-slate-700"
+                  >
+                    {MEAL_TYPE_LABELS[mt]} ({mealPct}% · {formatNumber(mealKcal)} kcal)
+                  </span>
+                );
+              })}
+            </div>
+
+            {showMealEditor && (
+              <div className="pt-2.5 border-t border-slate-200/80 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([3, 4, 5, 6] as const).map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() =>
+                          onUpdateProfile({
+                            mealsPerDay: cnt,
+                            mealEnergyPercentages: getDefaultMealPercentages(cnt),
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          profile.mealsPerDay === cnt
+                            ? 'bg-[#176B57] text-white border-[#176B57]'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                        }`}
+                      >
+                        {cnt} bữa
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateProfile({ mealEnergyPercentages: null })}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-[#176B57]"
+                    title="Đặt lại tỷ lệ bữa mặc định"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Mặc định
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {mealTypes.map((mt, idx) => {
+                    const mealPct = pcts[idx] ?? 0;
+                    const mealKcal = Math.round((planSummary.energy.targetKcal * mealPct) / 100);
+                    return (
+                      <div
+                        key={mt}
+                        className="rounded-lg bg-white p-2.5 border border-slate-200/70"
+                      >
+                        <div className="flex items-center justify-between text-[11px] mb-1">
+                          <span className="font-semibold text-slate-800">
+                            {MEAL_TYPE_LABELS[mt]}
+                          </span>
+                          <span className="text-[#176B57] font-semibold">
+                            {mealPct}% ({formatNumber(mealKcal)} kcal)
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={5}
+                          max={60}
+                          value={mealPct}
+                          onChange={(e) => handleMealPctSlide(idx, Number(e.target.value))}
+                          className="w-full h-1.5 rounded-lg cursor-pointer"
+                          aria-label={`Tỷ lệ năng lượng ${MEAL_TYPE_LABELS[mt]} trong khởi tạo thực đơn`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Tổng tỷ lệ: <strong className="text-slate-800">{pcts.reduce((s, v) => s + v, 0)}%</strong> · Mọi thay đổi tự động đồng bộ với Khẩu phần & Bữa ăn, Nhật ký hôm nay và Tổng quan.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="pt-2 border-t border-slate-200/70">
@@ -267,10 +583,9 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setRepetitionMode(opt.id)}
-                  aria-pressed={active}
-                  className={`text-left rounded-xl border p-2.5 transition-colors ${
+                  className={`text-left rounded-xl border p-3 transition-colors ${
                     active
-                      ? 'border-[#176B57] bg-[#176B57]/5'
+                      ? 'border-[#176B57] bg-[#176B57]/5 ring-1 ring-[#176B57]'
                       : 'border-slate-200 hover:border-[#72B5A0]'
                   }`}
                 >
@@ -278,7 +593,7 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
                     <span className="text-xs font-semibold text-slate-900">{opt.label}</span>
                     {active && <CheckCircle2 className="w-3.5 h-3.5 text-[#176B57] shrink-0" />}
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">{opt.desc}</p>
+                  <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{opt.desc}</p>
                 </button>
               );
             })}
@@ -286,28 +601,29 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
         </div>
       </div>
 
-      {/* Clear Plan vs Diary separation note */}
-      <div className="rounded-xl bg-[#F3F6F5] px-4 py-3 text-xs text-slate-600 flex items-start gap-2">
+      {/* Explicit Plan vs Diary Separation Notice */}
+      <div className="rounded-xl bg-[#F3F6F5] border border-slate-200/70 px-4 py-3 flex items-start gap-2.5 text-xs text-slate-600">
         <Info className="w-4 h-4 text-[#176B57] shrink-0 mt-0.5" />
         <span>
-          <strong>Lưu ý:</strong> Tạo thực đơn chỉ lưu kế hoạch dự kiến, <strong>không</strong> tự động đưa món vào Nhật ký ăn uống. Bạn chỉ ghi nhận vào nhật ký khi bấm xác nhận <strong>Đã ăn</strong>. Dữ liệu sử dụng thư viện thực phẩm Việt Nam hiện có (không tự tạo dữ liệu giả).
+          <strong className="text-slate-800">Lưu ý:</strong> Tạo thực đơn chỉ lưu kế hoạch dự kiến,{' '}
+          <strong className="text-slate-800">không</strong> tự động đưa món vào Nhật ký ăn uống. Bạn chỉ ghi nhận vào nhật ký khi bấm xác nhận <strong className="text-slate-800">Đã ăn</strong>. Dữ liệu sử dụng thư viện thực phẩm Việt Nam hiện có (không tự tạo dữ liệu giả).
         </span>
       </div>
 
       {errorMsg && (
-        <div className="rounded-xl bg-[#C76C58]/10 border border-[#C76C58]/40 px-4 py-2.5 text-xs text-[#9a4635]">
+        <div className="rounded-xl border border-[#C76C58]/50 bg-[#C76C58]/10 px-4 py-3 text-xs text-[#9a4635] font-medium">
           {errorMsg}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex justify-end">
         <button
           type="submit"
           disabled={isInvalidOrBlocked}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#176B57] hover:bg-[#135948] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
         >
           <Sparkles className="w-4 h-4" />
-          Tạo thực đơn 7 ngày
+          {hasExistingPlan ? 'Tạo thực đơn 7 ngày mới' : 'Tạo thực đơn 7 ngày'}
         </button>
       </div>
     </form>

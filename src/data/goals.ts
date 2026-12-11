@@ -1,4 +1,9 @@
-import { NutritionGoalOption } from '../types/user';
+import {
+  NutritionGoalId,
+  NutritionGoalOption,
+  WeightChangeRateKgPerWeek,
+  WeightChangeRateOption,
+} from '../types/user';
 
 export const NUTRITION_GOALS: NutritionGoalOption[] = [
   {
@@ -32,6 +37,87 @@ export const NUTRITION_GOALS: NutritionGoalOption[] = [
     detail: 'Tập trung giảm mô mỡ nhưng vẫn duy trì khối lượng cơ bắp nhờ mức đạm tối ưu (1.6–2.0 g/kg).',
   },
 ];
+
+export const WEIGHT_LOSS_RATE_OPTIONS: WeightChangeRateOption[] = [
+  {
+    rateKgPerWeek: 0.25,
+    direction: 'loss',
+    label: 'Giảm nhẹ · 0,25 kg/tuần',
+    shortLabel: '0,25 kg/tuần',
+    deltaKcalPerDay: -250,
+    description: 'Thâm hụt nhẹ (~ -250 kcal/ngày), dễ duy trì lâu dài và bảo toàn khối cơ tốt.',
+  },
+  {
+    rateKgPerWeek: 0.5,
+    direction: 'loss',
+    label: 'Giảm tiêu chuẩn · 0,5 kg/tuần',
+    shortLabel: '0,5 kg/tuần',
+    deltaKcalPerDay: -500,
+    description: 'Thâm hụt tiêu chuẩn (~ -500 kcal/ngày), cân bằng giữa tiến độ và năng lượng sinh hoạt.',
+  },
+  {
+    rateKgPerWeek: 0.75,
+    direction: 'loss',
+    label: 'Giảm nhanh hơn · 0,75 kg/tuần',
+    shortLabel: '0,75 kg/tuần',
+    deltaKcalPerDay: -750,
+    description: 'Thâm hụt cao (~ -750 kcal/ngày), chỉ nên dùng ngắn hạn và luôn giữ sàn năng lượng an toàn.',
+    cautionNote:
+      'Nếu mức thâm hụt hạ dưới sàn an toàn (1.200 kcal nữ / 1.500 kcal nam hoặc 95% REE), hệ thống tự động giới hạn ở mức an toàn.',
+  },
+];
+
+export const WEIGHT_GAIN_RATE_OPTIONS: WeightChangeRateOption[] = [
+  {
+    rateKgPerWeek: 0.25,
+    direction: 'gain',
+    label: 'Tăng nhẹ · 0,25 kg/tuần',
+    shortLabel: '0,25 kg/tuần',
+    deltaKcalPerDay: 250,
+    description: 'Thặng dư nhẹ (~ +250 kcal/ngày), lý tưởng để tăng cơ nạc và hạn chế tích mỡ thừa.',
+  },
+  {
+    rateKgPerWeek: 0.5,
+    direction: 'gain',
+    label: 'Tăng tiêu chuẩn · 0,5 kg/tuần',
+    shortLabel: '0,5 kg/tuần',
+    deltaKcalPerDay: 500,
+    description: 'Thặng dư vừa phải (~ +500 kcal/ngày), phù hợp người cần tăng cân rõ rệt và ổn định.',
+  },
+  {
+    rateKgPerWeek: 0.75,
+    direction: 'gain',
+    label: 'Tăng nhanh hơn · 0,75 kg/tuần',
+    shortLabel: '0,75 kg/tuần',
+    deltaKcalPerDay: 750,
+    description: 'Thặng dư cao (~ +750 kcal/ngày) cho người gầy khó tăng cân; cần theo dõi tỷ lệ mỡ.',
+    cautionNote:
+      'Với mục tiêu tăng cơ, mức +250 đến +500 kcal/ngày thường giúp tối ưu khối nạc và ít tích mỡ hơn.',
+  },
+];
+
+export function isLossGoal(goal: NutritionGoalId): boolean {
+  return goal === 'lose_weight' || goal === 'lose_fat';
+}
+
+export function isGainGoal(goal: NutritionGoalId): boolean {
+  return goal === 'gain_weight' || goal === 'gain_muscle';
+}
+
+export function getWeightChangeRateOptions(goal: NutritionGoalId): WeightChangeRateOption[] {
+  if (isLossGoal(goal)) return WEIGHT_LOSS_RATE_OPTIONS;
+  if (isGainGoal(goal)) return WEIGHT_GAIN_RATE_OPTIONS;
+  return [];
+}
+
+export function getRateDeltaKcalPerDay(
+  goal: NutritionGoalId,
+  rate: WeightChangeRateKgPerWeek | null | undefined
+): number | null {
+  if (!rate) return null;
+  const opts = getWeightChangeRateOptions(goal);
+  return opts.find((o) => o.rateKgPerWeek === rate)?.deltaKcalPerDay ?? null;
+}
 
 export const GOAL_COMPARISON_NOTES = [
   {

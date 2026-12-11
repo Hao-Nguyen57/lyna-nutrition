@@ -1,4 +1,4 @@
-import { NutritionGoalId } from './user';
+import { NutritionGoalId, WeightChangeRateKgPerWeek } from './user';
 
 export interface ScientificReference {
   id: string;
@@ -39,6 +39,10 @@ export interface EnergyGoalResult {
   targetKcal: number;
   deltaKcal: number;
   deltaPercent: number;
+  selectedRateKgPerWeek?: WeightChangeRateKgPerWeek | null;
+  estimatedWeeklyRateKg?: number;
+  isClampedBySafetyFloor?: boolean;
+  safetyFloorKcal?: number;
   isRestrictedBySafety: boolean;
   safetyAdjustmentReason?: string;
 }

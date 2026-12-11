@@ -460,15 +460,14 @@ const MAIN_STARCH_IDS = new Set([
   'khoai-lang-luoc',
   'khoai-tay-luoc',
   'banh-mi-nguyen-cam',
+  'ngo-ngot-luoc',
 ]);
 
-const MAIN_PROTEIN_IDS = new Set([
+const LEAN_MAIN_PROTEIN_IDS = new Set([
   'uc-ga-luoc-chin',
   'dui-ga-bo-da-chin',
   'thit-nac-heo-luoc',
   'thit-bo-xao-chin',
-  'suon-cot-let-nuong',
-  'thit-vit-bo-da-chin',
   'ca-ro-phi-chin',
   'ca-hoi-ap-chao',
   'ca-thu-chin',
@@ -477,25 +476,57 @@ const MAIN_PROTEIN_IDS = new Set([
   'muc-ong-chin',
   'ngao-ngheu-luoc',
   'trung-ga-luoc',
-  'trung-op-la',
   'dau-phu-trang',
+  'ca-ngu-ngam-nuoc-dong-hop',
+]);
+
+const HEAVY_FRIED_OR_FATTY_IDS = new Set([
+  'thit-kho-trung',
+  'thit-ba-roi-heo-chin',
+  'dau-hu-chien',
+  'suon-cot-let-nuong',
+  'com-tam-suon-bi-cha',
+]);
+
+const MAIN_PROTEIN_IDS = new Set([
+  ...LEAN_MAIN_PROTEIN_IDS,
+  'suon-cot-let-nuong',
+  'thit-vit-bo-da-chin',
+  'trung-op-la',
   'dau-hu-chien',
   'thit-kho-trung',
   'ca-kho-to',
-  'ca-ngu-ngam-nuoc-dong-hop',
 ]);
+
+const SALAD_VEG_IDS = new Set(['xa-lach-song', 'dua-chuot-song', 'ca-chua-song']);
 
 const MAIN_VEG_OR_SOUP_IDS = new Set([
   'canh-chua-ca',
   'canh-cai-thit-bam',
   'rau-muong-xao-toi',
   'rau-muong-luoc',
+  'cai-ngot-luoc',
+  'cai-thia-luoc',
   'bong-cai-xanh-luoc',
-  'cai-bo-xoi-luoc',
+  'bap-cai-luoc',
+  'bi-xanh-luoc',
+  'bi-do-luoc',
   'ca-rot-luoc',
-  'dua-chuot-tuoi',
-  'ca-chua-tuoi',
+  'dua-chuot-song',
+  'ca-chua-song',
+  'xa-lach-song',
+  'dau-bap-luoc',
 ]);
+
+const CALCIUM_DAIRY_IDS = new Set([
+  'sua-chua-hy-lap',
+  'sua-chua-khong-duong',
+  'sua-tuoi-khong-duong',
+  'sua-tuoi-it-beo',
+  'sua-dau-nanh-khong-duong',
+]);
+
+const HEALTHY_FAT_ACCENT_IDS = new Set(['dau-o-liu', 'qua-bo-tuoi']);
 
 function getRealisticPortionBounds(food: Food, mealType: MealTypeId): { minG: number; maxG: number; stepG: number } {
   const snack = isSnackMealType(mealType);
@@ -507,6 +538,10 @@ function getRealisticPortionBounds(food: Food, mealType: MealTypeId): { minG: nu
       stepG: 10,
     };
   }
+  if (food.id === 'dau-o-liu') return { minG: 5, maxG: 8, stepG: 1 };
+  if (food.id === 'qua-bo-tuoi') return { minG: 30, maxG: 70, stepG: 5 };
+  if (food.id === 'yen-mach') return { minG: 25, maxG: 60, stepG: 5 };
+  if (food.id === 'pho-mai-tuoi') return { minG: 20, maxG: 35, stepG: 5 };
   if (food.category === 'legumes_nuts' && food.nutrientsPer100g.energyKcal > 400) {
     return { minG: 15, maxG: snack ? 35 : 40, stepG: 5 };
   }
@@ -525,9 +560,9 @@ function getRealisticPortionBounds(food: Food, mealType: MealTypeId): { minG: nu
     return { minG: 200, maxG: 460, stepG: 10 };
   }
   if (food.category === 'vegetables') return { minG: 80, maxG: 200, stepG: 10 };
-  if (food.category === 'fruits') return { minG: 80, maxG: snack ? 220 : 250, stepG: 10 };
-  if (food.category === 'dairy') return { minG: 100, maxG: snack ? 250 : 300, stepG: 10 };
-  if (food.category === 'eggs') return { minG: 50, maxG: snack ? 120 : 180, stepG: 10 };
+  if (food.category === 'fruits') return { minG: 80, maxG: snack ? 200 : 220, stepG: 10 };
+  if (food.category === 'dairy') return { minG: 100, maxG: snack ? 220 : 260, stepG: 10 };
+  if (food.category === 'eggs') return { minG: 50, maxG: snack ? 100 : 150, stepG: 10 };
   if (food.category === 'beverages') return { minG: 150, maxG: 300, stepG: 10 };
   if (food.category === 'grains_starch') return { minG: 60, maxG: snack ? 180 : 380, stepG: 10 };
   return { minG: 50, maxG: snack ? 180 : 280, stepG: 10 };
@@ -552,12 +587,15 @@ function collectSafePlannerCatalog(
   const safeFoods: Food[] = [];
 
   for (const food of allFoods) {
-    if (food.category === 'seasonings' || food.category === 'fats_oils') continue;
+    if (food.category === 'seasonings') continue;
+    // Only allow extra-virgin olive oil (5-8g finishing accent) from fats_oils, matching healthy Vietnamese meal templates
+    if (food.category === 'fats_oils' && food.id !== 'dau-o-liu') continue;
     if (food.nutrientsPer100g.energyKcal <= 10) continue;
     if (
       food.preparationState === 'raw' &&
       food.category !== 'fruits' &&
-      food.category !== 'vegetables'
+      food.category !== 'vegetables' &&
+      food.id !== 'yen-mach'
     ) {
       continue;
     }
@@ -583,6 +621,7 @@ function scoreCandidateForSlot(params: {
   targetC: number;
   targetF: number;
   mealType: MealTypeId;
+  goalType?: NutritionTargetSnapshot['goalType'];
   usageCounts: Map<string, number>;
   recentDayFoodIds: Set<string>;
   sameDayFoodIds: Set<string>;
@@ -597,6 +636,7 @@ function scoreCandidateForSlot(params: {
     targetC,
     targetF,
     mealType,
+    goalType,
     usageCounts,
     recentDayFoodIds,
     sameDayFoodIds,
@@ -631,21 +671,28 @@ function scoreCandidateForSlot(params: {
     score -= Math.min(1.5, fErr) * 16;
   }
 
+  // Goal-aware Vietnamese preparation preference (PDF 1 & 2: prefer steamed/boiled/grilled lean options when cutting)
+  const isCutting = goalType === 'lose_weight' || goalType === 'lose_fat';
+  if (isCutting) {
+    if (LEAN_MAIN_PROTEIN_IDS.has(food.id) || CALCIUM_DAIRY_IDS.has(food.id)) score += 10;
+    if (HEAVY_FRIED_OR_FATTY_IDS.has(food.id)) score -= 18;
+  }
+
   // Prefer Vietnamese dishes and user recipes when appropriate
-  if (food.category === 'vietnamese_dishes') score += 12;
+  if (food.category === 'vietnamese_dishes') score += isCutting ? 6 : 12;
   if (favoriteFoodIds.includes(food.id)) score += 10;
 
   // Variety vs Allow Repeat controls
   const usedCount = usageCounts.get(food.id) ?? 0;
   if (sameDayFoodIds.has(food.id)) {
-    score -= 45; // Avoid eating the exact same dish twice in the same day
+    score -= 48; // Avoid eating the exact same dish twice in the same day
   }
   if (repetitionMode === 'variety') {
-    if (recentDayFoodIds.has(food.id)) score -= 35;
-    score -= usedCount * 22;
-    // Deterministic slight day-index rotation so consecutive days explore diverse ties
+    if (recentDayFoodIds.has(food.id)) score -= 42;
+    score -= usedCount * 26;
+    // Deterministic day-index rotation so consecutive days explore diverse ties
     const hash = Array.from(food.id).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-    score += ((hash + dayIndex * 17) % 11) * 0.6;
+    score += ((hash + dayIndex * 19) % 13) * 0.75;
   } else {
     // Allow repeat: modest penalty only after 3+ repeats so meal prep stays practical yet not monotonous
     if (usedCount >= 3) score -= (usedCount - 2) * 14;
@@ -657,6 +704,7 @@ function scoreCandidateForSlot(params: {
 
 function buildItemsForActiveMeal(params: {
   meal: PlannedMeal;
+  goalType?: NutritionTargetSnapshot['goalType'];
   safeFoods: Food[];
   recipeByFoodId: Map<string, CustomRecipe>;
   preferences: Pick<UserFoodPreferences, 'favoriteFoodIds' | 'dietaryPreferences' | 'excludedFoodIds'>;
@@ -672,6 +720,7 @@ function buildItemsForActiveMeal(params: {
 } {
   const {
     meal,
+    goalType,
     safeFoods,
     recipeByFoodId,
     preferences,
@@ -700,7 +749,11 @@ function buildItemsForActiveMeal(params: {
     };
   }
 
-  const suitable = safeFoods.filter((f) => isFoodSuitableForMealType(f, meal.mealType));
+  // Keep olive oil out of generic meal pools (only added explicitly as a 5-8g finishing accent)
+  const oliveOilFood = safeFoods.find((f) => f.id === 'dau-o-liu') ?? null;
+  const suitable = safeFoods.filter(
+    (f) => f.id !== 'dau-o-liu' && isFoodSuitableForMealType(f, meal.mealType)
+  );
   if (suitable.length === 0) {
     const hasPrefs = (preferences.dietaryPreferences?.length ?? 0) > 0;
     return {
@@ -733,6 +786,7 @@ function buildItemsForActiveMeal(params: {
         targetC: slotC,
         targetF: slotF,
         mealType: meal.mealType,
+        goalType,
         usageCounts,
         recentDayFoodIds,
         sameDayFoodIds,
@@ -762,17 +816,49 @@ function buildItemsForActiveMeal(params: {
     return item;
   };
 
+  const maybeAddOliveOilAccent = (
+    leftKcal: number,
+    leftF: number
+  ): { kcalUsed: number; fatUsed: number } => {
+    if (!oliveOilFood || usedInThisMeal.has(oliveOilFood.id)) {
+      return { kcalUsed: 0, fatUsed: 0 };
+    }
+    if (leftKcal >= 50 && leftF >= 4.5) {
+      const oilG = Math.max(5, Math.min(8, Math.round(Math.min(leftF, leftKcal / 9))));
+      const itOil = commitPick({ food: oliveOilFood, weightG: oilG });
+      return {
+        kcalUsed: itOil.nutritionSnapshot.energyKcal,
+        fatUsed: itOil.nutritionSnapshot.fatG ?? 0,
+      };
+    }
+    return { kcalUsed: 0, fatUsed: 0 };
+  };
+
   if (isSnackMealType(meal.mealType)) {
-    // Snack meal: 1 main snack item (+ optional light fruit/dairy side if budget > 220 kcal)
-    const firstBudget = remKcal > 240 ? remKcal * 0.65 : remKcal;
-    const first = pickBest(suitable, firstBudget, remP, remC, remF);
+    // PDF 1 & 2 Snack archetypes: alternate Calcium-rich dairy/soy + Fresh Vietnamese fruit or light protein
+    const calciumDairyPool = suitable.filter((f) => CALCIUM_DAIRY_IDS.has(f.id));
+    const fruitPool = suitable.filter(
+      (f) => f.category === 'fruits' && f.id !== 'qua-bo-tuoi'
+    );
+    const preferDairyFirst = dayIndex % 2 === 0 && calciumDairyPool.length > 0;
+    const primaryPool = preferDairyFirst
+      ? calciumDairyPool
+      : fruitPool.length > 0
+      ? fruitPool
+      : suitable;
+
+    const firstBudget = remKcal > 200 ? remKcal * 0.58 : remKcal;
+    const first = pickBest(primaryPool, firstBudget, remP, remC, remF) ?? pickBest(suitable, firstBudget, remP, remC, remF);
     if (first) {
       const it1 = commitPick(first);
       const after1Kcal = remKcal - it1.nutritionSnapshot.energyKcal;
-      if (after1Kcal >= 75) {
-        const secondPool = suitable.filter(
-          (f) => f.category !== first.food.category && !usedInThisMeal.has(f.id)
-        );
+      if (after1Kcal >= 70) {
+        const secondPool =
+          first.food.category === 'dairy' && fruitPool.length > 0
+            ? fruitPool
+            : first.food.category === 'fruits' && calciumDairyPool.length > 0
+            ? calciumDairyPool
+            : suitable.filter((f) => f.category !== first.food.category);
         const second = pickBest(
           secondPool.length > 0 ? secondPool : suitable,
           after1Kcal,
@@ -784,39 +870,128 @@ function buildItemsForActiveMeal(params: {
       }
     }
   } else if (meal.mealType === 'breakfast') {
-    // Breakfast: prefer 1 authentic Vietnamese breakfast dish (or starch + protein/dairy combo)
+    // 4 Rotating Vietnamese + PDF-inspired Breakfast Archetypes
     const completeDishes = suitable.filter(
       (f) => BOWL_OR_PLATE_DISH_IDS.has(f.id) || f.id.startsWith('recipe_')
     );
-    const useCompleteDish =
-      completeDishes.length > 0 &&
-      (repetitionMode === 'allow_repeat' ? dayIndex % 3 !== 2 : dayIndex % 2 === 0);
+    const dairyPool = suitable.filter((f) => CALCIUM_DAIRY_IDS.has(f.id));
+    const eggPool = suitable.filter((f) => f.category === 'eggs');
+    const fruitPool = suitable.filter(
+      (f) => f.category === 'fruits' && f.id !== 'qua-bo-tuoi'
+    );
+    const avocadoFood = suitable.find((f) => f.id === 'qua-bo-tuoi') ?? null;
+    const oatsFood = suitable.find((f) => f.id === 'yen-mach') ?? null;
+    const breadOrSweetPotatoPool = suitable.filter((f) =>
+      ['banh-mi-nguyen-cam', 'banh-mi-viet-nam', 'khoai-lang-luoc', 'ngo-ngot-luoc'].includes(f.id)
+    );
 
-    if (useCompleteDish) {
-      const dish = pickBest(completeDishes, remKcal * 0.88, remP * 0.85, remC * 0.85, remF * 0.85);
+    const archetype = dayIndex % 4;
+    let leftKcal = remKcal;
+    let leftP = remP;
+    let leftC = remC;
+    let leftF = remF;
+
+    const subtractItem = (it: PlannedMealItem) => {
+      leftKcal -= it.nutritionSnapshot.energyKcal;
+      leftP = Math.max(0, leftP - (it.nutritionSnapshot.proteinG ?? 0));
+      leftC = Math.max(0, leftC - (it.nutritionSnapshot.carbohydrateG ?? 0));
+      leftF = Math.max(0, leftF - (it.nutritionSnapshot.fatG ?? 0));
+    };
+
+    if (archetype === 0 && (dairyPool.length > 0 || eggPool.length > 0)) {
+      // PDF 1 style: Sữa chua / Sữa chua Hy Lạp / Sữa tươi + Trứng luộc/ốp la + Trái cây + Bơ tươi / Bánh mì nguyên cám
+      const dPick = pickBest(dairyPool, leftKcal * 0.34, leftP * 0.4, leftC * 0.3, leftF * 0.3);
+      if (dPick) subtractItem(commitPick(dPick));
+
+      if (leftKcal >= 75 && eggPool.length > 0) {
+        const ePick = pickBest(eggPool, Math.min(leftKcal * 0.35, 160), leftP * 0.5, 4, leftF * 0.45);
+        if (ePick) subtractItem(commitPick(ePick));
+      }
+
+      if (leftKcal >= 65 && fruitPool.length > 0) {
+        const fPick = pickBest(fruitPool, Math.min(leftKcal * 0.45, 140), 2, leftC * 0.5, 1);
+        if (fPick) subtractItem(commitPick(fPick));
+      }
+
+      if (leftKcal >= 80) {
+        if (avocadoFood && leftF >= 5 && !usedInThisMeal.has(avocadoFood.id) && leftC < 25) {
+          subtractItem(
+            commitPick({
+              food: avocadoFood,
+              weightG: sizeFoodToKcalBudget(avocadoFood, Math.min(leftKcal, 95), meal.mealType),
+            })
+          );
+        } else if (breadOrSweetPotatoPool.length > 0) {
+          const bPick = pickBest(breadOrSweetPotatoPool, leftKcal, leftP, leftC, leftF);
+          if (bPick) subtractItem(commitPick(bPick));
+        } else if (avocadoFood && !usedInThisMeal.has(avocadoFood.id)) {
+          subtractItem(
+            commitPick({
+              food: avocadoFood,
+              weightG: sizeFoodToKcalBudget(avocadoFood, Math.min(leftKcal, 95), meal.mealType),
+            })
+          );
+        }
+      }
+    } else if (archetype === 2 && oatsFood && dairyPool.length > 0) {
+      // PDF 2 style: Cháo yến mạch / Yến mạch + Sữa tươi/Sữa chua không đường + Chuối/Táo + (Trứng luộc nếu còn ngân sách)
+      const oatsW = sizeFoodToKcalBudget(oatsFood, Math.min(leftKcal * 0.36, 200), meal.mealType);
+      subtractItem(commitPick({ food: oatsFood, weightG: oatsW }));
+
+      const dPick = pickBest(dairyPool, Math.min(leftKcal * 0.45, 170), leftP * 0.5, leftC * 0.4, leftF * 0.45);
+      if (dPick) subtractItem(commitPick(dPick));
+
+      if (leftKcal >= 60 && fruitPool.length > 0) {
+        const fPick = pickBest(fruitPool, Math.min(leftKcal * 0.65, 130), 2, leftC * 0.7, 1);
+        if (fPick) subtractItem(commitPick(fPick));
+      }
+      if (leftKcal >= 75 && eggPool.length > 0) {
+        const ePick = pickBest(eggPool, Math.min(leftKcal, 155), leftP, leftC, leftF);
+        if (ePick) subtractItem(commitPick(ePick));
+      }
+    } else if (archetype === 3 && breadOrSweetPotatoPool.length > 0 && (eggPool.length > 0 || dairyPool.length > 0)) {
+      // PDF 2 style: Bánh mì nguyên cám / Khoai lang + Trứng luộc/ốp la + Sữa tươi/Sữa chua + Trái cây
+      const bPick = pickBest(breadOrSweetPotatoPool, leftKcal * 0.42, leftP * 0.25, leftC * 0.55, leftF * 0.2);
+      if (bPick) subtractItem(commitPick(bPick));
+
+      if (leftKcal >= 75 && eggPool.length > 0) {
+        const ePick = pickBest(eggPool, Math.min(leftKcal * 0.42, 165), leftP * 0.6, 3, leftF * 0.55);
+        if (ePick) subtractItem(commitPick(ePick));
+      }
+      if (leftKcal >= 70 && dairyPool.length > 0) {
+        const dPick = pickBest(dairyPool, Math.min(leftKcal * 0.65, 160), leftP, leftC * 0.5, leftF);
+        if (dPick) subtractItem(commitPick(dPick));
+      }
+      if (leftKcal >= 60 && fruitPool.length > 0) {
+        const fPick = pickBest(fruitPool, leftKcal, 2, leftC, 1);
+        if (fPick) subtractItem(commitPick(fPick));
+      }
+    } else if (completeDishes.length > 0) {
+      // Authentic Vietnamese breakfast dish (Phở bò, Bún bò, Bánh cuốn, Cháo thịt bằm, Hủ tiếu, Bánh mì thịt, Xôi gà)
+      const dish = pickBest(completeDishes, leftKcal * 0.86, leftP * 0.85, leftC * 0.85, leftF * 0.85);
       if (dish) {
-        const it1 = commitPick(dish);
-        const leftKcal = remKcal - it1.nutritionSnapshot.energyKcal;
+        subtractItem(commitPick(dish));
         if (leftKcal >= 75) {
           const sidePool = suitable.filter(
             (f) =>
               f.category === 'fruits' ||
-              f.category === 'dairy' ||
-              f.category === 'eggs' ||
-              f.id === 'sua-dau-nanh-khong-duong'
+              CALCIUM_DAIRY_IDS.has(f.id) ||
+              f.category === 'eggs'
           );
           const side = pickBest(
             sidePool.length > 0 ? sidePool : suitable,
             leftKcal,
-            Math.max(0, remP - (it1.nutritionSnapshot.proteinG ?? 0)),
-            Math.max(0, remC - (it1.nutritionSnapshot.carbohydrateG ?? 0)),
-            Math.max(0, remF - (it1.nutritionSnapshot.fatG ?? 0))
+            leftP,
+            leftC,
+            leftF
           );
-          if (side) commitPick(side);
+          if (side) subtractItem(commitPick(side));
         }
       }
-    } else {
-      // Combo breakfast: starch + protein/egg/dairy + optional fruit
+    }
+
+    // Fallback if strict allergies emptied the chosen archetype pools
+    if (addedItems.length === 0) {
       const starchPool = suitable.filter(
         (f) => f.category === 'grains_starch' || BOWL_OR_PLATE_DISH_IDS.has(f.id)
       );
@@ -830,22 +1005,12 @@ function buildItemsForActiveMeal(params: {
       );
       const pick1 = pickBest(
         starchPool.length > 0 ? starchPool : suitable,
-        remKcal * 0.55,
-        remP * 0.3,
-        remC * 0.75,
-        remF * 0.35
+        leftKcal * 0.55,
+        leftP * 0.3,
+        leftC * 0.75,
+        leftF * 0.35
       );
-      let leftKcal = remKcal;
-      let leftP = remP;
-      let leftC = remC;
-      let leftF = remF;
-      if (pick1) {
-        const it1 = commitPick(pick1);
-        leftKcal -= it1.nutritionSnapshot.energyKcal;
-        leftP = Math.max(0, leftP - (it1.nutritionSnapshot.proteinG ?? 0));
-        leftC = Math.max(0, leftC - (it1.nutritionSnapshot.carbohydrateG ?? 0));
-        leftF = Math.max(0, leftF - (it1.nutritionSnapshot.fatG ?? 0));
-      }
+      if (pick1) subtractItem(commitPick(pick1));
       if (leftKcal >= 65) {
         const pick2 = pickBest(
           proteinPool.length > 0 ? proteinPool : suitable,
@@ -854,16 +1019,28 @@ function buildItemsForActiveMeal(params: {
           leftC,
           leftF
         );
-        if (pick2) commitPick(pick2);
+        if (pick2) subtractItem(commitPick(pick2));
       }
     }
   } else {
-    // Lunch / Dinner: alternate between classic Vietnamese 3-part meal (Starch + Protein + Veg/Soup) & complete Vietnamese dish
+    // Lunch / Dinner: 5 PDF-inspired Vietnamese meal archetypes rotating Starch + Lean Protein + Veg/Salad + Calcium/Healthy Fat
     const completeDishes = suitable.filter(
       (f) => BOWL_OR_PLATE_DISH_IDS.has(f.id) || f.id.startsWith('recipe_')
     );
+    const riceStarchPool = suitable.filter((f) => ['com-gao-lut', 'com-trang'].includes(f.id));
+    const noodleStarchPool = suitable.filter((f) => ['bun-tuoi', 'banh-pho-tuoi'].includes(f.id));
+    const tuberStarchPool = suitable.filter((f) =>
+      ['khoai-lang-luoc', 'khoai-tay-luoc', 'ngo-ngot-luoc'].includes(f.id)
+    );
     const starchPool = suitable.filter(
       (f) => MAIN_STARCH_IDS.has(f.id) || f.category === 'grains_starch'
+    );
+    const leanProteinPool = suitable.filter((f) => LEAN_MAIN_PROTEIN_IDS.has(f.id));
+    const seafoodPool = suitable.filter(
+      (f) => f.category === 'fish_seafood' || f.id === 'ca-ngu-ngam-nuoc-dong-hop'
+    );
+    const saladProteinPool = suitable.filter((f) =>
+      ['uc-ga-luoc-chin', 'tom-luoc-chin', 'ca-ngu-ngam-nuoc-dong-hop', 'ca-hoi-ap-chao', 'trung-ga-luoc', 'dau-phu-trang'].includes(f.id)
     );
     const proteinPool = suitable.filter(
       (f) =>
@@ -873,70 +1050,145 @@ function buildItemsForActiveMeal(params: {
         f.category === 'eggs' ||
         f.id === 'dau-phu-trang'
     );
+    const saladVegPool = suitable.filter((f) => SALAD_VEG_IDS.has(f.id));
+    const cookedVegPool = suitable.filter(
+      (f) => MAIN_VEG_OR_SOUP_IDS.has(f.id) && !SALAD_VEG_IDS.has(f.id)
+    );
     const vegPool = suitable.filter(
       (f) => MAIN_VEG_OR_SOUP_IDS.has(f.id) || f.category === 'vegetables'
     );
+    const tofuFood = suitable.find((f) => f.id === 'dau-phu-trang') ?? null;
 
+    const isLunch = meal.mealType === 'lunch';
+    const isCutting = goalType === 'lose_weight' || goalType === 'lose_fat';
     const preferCompleteDish =
       completeDishes.length > 0 &&
-      meal.mealType === 'lunch' &&
-      dayIndex % 3 === 1;
+      isLunch &&
+      (isCutting ? dayIndex === 2 : dayIndex % 3 === 1);
+
+    let leftKcal = remKcal;
+    let leftP = remP;
+    let leftC = remC;
+    let leftF = remF;
+
+    const subtractItem = (it: PlannedMealItem) => {
+      leftKcal -= it.nutritionSnapshot.energyKcal;
+      leftP = Math.max(0, leftP - (it.nutritionSnapshot.proteinG ?? 0));
+      leftC = Math.max(0, leftC - (it.nutritionSnapshot.carbohydrateG ?? 0));
+      leftF = Math.max(0, leftF - (it.nutritionSnapshot.fatG ?? 0));
+    };
 
     if (preferCompleteDish) {
-      const dish = pickBest(completeDishes, remKcal * 0.88, remP * 0.85, remC * 0.88, remF * 0.85);
+      const dishPool = isCutting
+        ? completeDishes.filter((f) => !HEAVY_FRIED_OR_FATTY_IDS.has(f.id))
+        : completeDishes;
+      const dish = pickBest(
+        dishPool.length > 0 ? dishPool : completeDishes,
+        leftKcal * 0.88,
+        leftP * 0.85,
+        leftC * 0.88,
+        leftF * 0.85
+      );
       if (dish) {
-        const it1 = commitPick(dish);
-        const leftKcal = remKcal - it1.nutritionSnapshot.energyKcal;
+        subtractItem(commitPick(dish));
         if (leftKcal >= 45 && vegPool.length > 0) {
           const veg = pickBest(vegPool, Math.min(leftKcal, 90), 3, 8, 2);
-          if (veg) commitPick(veg);
+          if (veg) subtractItem(commitPick(veg));
         }
       }
     } else if (starchPool.length > 0 && proteinPool.length > 0) {
-      // Classic balanced Vietnamese meal: Veg/Soup + Protein + Starch sized to remaining kcal/macros
-      let leftKcal = remKcal;
-      let leftP = remP;
-      let leftC = remC;
-      let leftF = remF;
+      // Rotate starch & veg archetypes cleanly between Lunch and Dinner across the 7 days (PDF 1 & 2)
+      let preferredStarchPool = starchPool;
+      let preferredProteinPool = isCutting && leanProteinPool.length > 0 ? leanProteinPool : proteinPool;
+      let preferredVegPool = cookedVegPool.length > 0 ? cookedVegPool : vegPool;
+      let useTofuCalciumSide = false;
 
-      // 1) Veg/soup (~60–90 kcal)
-      if (vegPool.length > 0 && leftKcal >= 260) {
-        const veg = pickBest(vegPool, Math.min(75, leftKcal * 0.14), 3, 8, 2);
-        if (veg) {
-          const itV = commitPick(veg);
-          leftKcal -= itV.nutritionSnapshot.energyKcal;
-          leftP = Math.max(0, leftP - (itV.nutritionSnapshot.proteinG ?? 0));
-          leftC = Math.max(0, leftC - (itV.nutritionSnapshot.carbohydrateG ?? 0));
-          leftF = Math.max(0, leftF - (itV.nutritionSnapshot.fatG ?? 0));
+      if (isLunch) {
+        const lunchStyle = dayIndex % 4;
+        if (lunchStyle === 0 || lunchStyle === 3) {
+          // Cơm gạo lứt / cơm trắng + Đạm nạc + Rau luộc/hấp + Dầu ô liu nhẹ
+          preferredStarchPool = riceStarchPool.length > 0 ? riceStarchPool : starchPool;
+        } else if (lunchStyle === 1) {
+          // Cơm + Hải sản (Tôm/Cá thu/Cá hồi/Cá lóc) + Rau xanh + Đậu phụ trắng (giàu canxi)
+          preferredStarchPool = riceStarchPool.length > 0 ? riceStarchPool : starchPool;
+          if (seafoodPool.length > 0) preferredProteinPool = seafoodPool;
+          useTofuCalciumSide = true;
+        } else {
+          // Salad Đạm (Cá ngừ / Ức gà / Tôm + Xà lách/Dưa chuột/Cà chua + Dầu ô liu) + Cơm gạo lứt/Khoai lang
+          if (saladProteinPool.length > 0) preferredProteinPool = saladProteinPool;
+          if (saladVegPool.length > 0) preferredVegPool = saladVegPool;
+        }
+      } else {
+        // Dinner rotates Bún tươi -> Khoai lang/Khoai tây -> Salad đạm nhẹ -> Cơm gạo lứt + Đậu phụ
+        const dinnerStyle = dayIndex % 4;
+        if (dinnerStyle === 0) {
+          preferredStarchPool = noodleStarchPool.length > 0 ? noodleStarchPool : starchPool;
+          if (seafoodPool.length > 0) preferredProteinPool = seafoodPool;
+          useTofuCalciumSide = true;
+        } else if (dinnerStyle === 1) {
+          preferredStarchPool = tuberStarchPool.length > 0 ? tuberStarchPool : starchPool;
+        } else if (dinnerStyle === 2) {
+          if (saladProteinPool.length > 0) preferredProteinPool = saladProteinPool;
+          if (saladVegPool.length > 0) preferredVegPool = saladVegPool;
+          preferredStarchPool =
+            noodleStarchPool.length > 0
+              ? noodleStarchPool
+              : tuberStarchPool.length > 0
+              ? tuberStarchPool
+              : starchPool;
+        } else {
+          preferredStarchPool = riceStarchPool.length > 0 ? riceStarchPool : starchPool;
+          useTofuCalciumSide = true;
         }
       }
 
-      // 2) Main protein (~42% of remaining kcal, focused on protein target)
-      const protBudget = Math.max(120, leftKcal * 0.44);
-      const prot = pickBest(proteinPool, protBudget, leftP * 0.82, leftC * 0.1, leftF * 0.75);
-      if (prot) {
-        const itP = commitPick(prot);
-        leftKcal -= itP.nutritionSnapshot.energyKcal;
-        leftP = Math.max(0, leftP - (itP.nutritionSnapshot.proteinG ?? 0));
-        leftC = Math.max(0, leftC - (itP.nutritionSnapshot.carbohydrateG ?? 0));
-        leftF = Math.max(0, leftF - (itP.nutritionSnapshot.fatG ?? 0));
+      // 1) Veg/Salad (~50–80 kcal)
+      if (preferredVegPool.length > 0 && leftKcal >= 240) {
+        const veg = pickBest(preferredVegPool, Math.min(70, leftKcal * 0.14), 3, 8, 2);
+        if (veg) subtractItem(commitPick(veg));
       }
 
-      // 3) Starch filling remaining carb/energy
+      // 2) Main lean protein (~42% of remaining kcal)
+      const protBudget = Math.max(120, leftKcal * 0.43);
+      const prot =
+        pickBest(preferredProteinPool, protBudget, leftP * 0.78, leftC * 0.1, leftF * 0.65) ??
+        pickBest(proteinPool, protBudget, leftP * 0.78, leftC * 0.1, leftF * 0.65);
+      if (prot) subtractItem(commitPick(prot));
+
+      // 3) Optional Calcium-rich Tofu side (50–80g, PDF 1 & 2) if meal still has room & protein/kcal budget
+      if (
+        useTofuCalciumSide &&
+        tofuFood &&
+        !usedInThisMeal.has(tofuFood.id) &&
+        leftKcal >= 180 &&
+        leftP >= 6
+      ) {
+        const tofuW = Math.min(80, Math.max(50, roundToStep((Math.min(75, leftKcal * 0.25) / 95) * 100, 10)));
+        subtractItem(commitPick({ food: tofuFood, weightG: tofuW }));
+      }
+
+      // 4) Reserve small healthy olive oil accent (5–8g) when boiled/steamed meal needs healthy fat
+      const oliveUsed = maybeAddOliveOilAccent(leftKcal, leftF);
+      leftKcal -= oliveUsed.kcalUsed;
+      leftF = Math.max(0, leftF - oliveUsed.fatUsed);
+
+      // 5) Starch filling remaining carb & energy
       if (leftKcal >= 70) {
-        const starch = pickBest(starchPool, leftKcal, leftP, leftC, leftF);
-        if (starch) commitPick(starch);
+        const starch =
+          pickBest(preferredStarchPool, leftKcal, leftP, leftC, leftF) ??
+          pickBest(starchPool, leftKcal, leftP, leftC, leftF);
+        if (starch) subtractItem(commitPick(starch));
       }
     } else {
       // Fallback if strict dietary filter left only a narrow subset (e.g., strict vegan/allergy combo)
       const first = pickBest(suitable, remKcal * 0.6, remP * 0.6, remC * 0.6, remF * 0.6);
       if (first) {
         const it1 = commitPick(first);
-        const leftKcal = remKcal - it1.nutritionSnapshot.energyKcal;
-        if (leftKcal >= 70) {
+        const remAfter1 = remKcal - it1.nutritionSnapshot.energyKcal;
+        if (remAfter1 >= 70) {
           const second = pickBest(
             suitable,
-            leftKcal,
+            remAfter1,
             Math.max(0, remP - (it1.nutritionSnapshot.proteinG ?? 0)),
             Math.max(0, remC - (it1.nutritionSnapshot.carbohydrateG ?? 0)),
             Math.max(0, remF - (it1.nutritionSnapshot.fatG ?? 0))
@@ -1121,6 +1373,7 @@ export function generateSevenDayMealPlan(
       }
       const built = buildItemsForActiveMeal({
         meal,
+        goalType: targetSnapshot.goalType,
         safeFoods,
         recipeByFoodId,
         preferences,
@@ -1248,6 +1501,7 @@ export function regenerateMealPlanDay(params: {
     if (m.status === 'skipped') return m;
     const built = buildItemsForActiveMeal({
       meal: m,
+      goalType: mealPlan.targetSnapshot.goalType,
       safeFoods,
       recipeByFoodId,
       preferences: prefs,
@@ -1350,10 +1604,12 @@ export function getSwapCandidatesForPlannedItem(params: {
   );
 
   const otherMealFoodIds = new Set(otherItemsInMeal.map((it) => it.foodId));
+  const allowOliveOilSwap = HEALTHY_FAT_ACCENT_IDS.has(oldItem.foodId);
   const suitable = safeFoods.filter(
     (f) =>
       f.id !== oldItem.foodId &&
       !otherMealFoodIds.has(f.id) &&
+      (allowOliveOilSwap || f.id !== 'dau-o-liu') &&
       isFoodSuitableForMealType(f, mealType)
   );
 
@@ -2077,6 +2333,21 @@ export function isMealPlanOutdatedVsProfile(
   }
   if (pSnap.mealsPerDay !== currentProfile.mealsPerDay) {
     reasons.push(`Số bữa ăn đã đổi (${pSnap.mealsPerDay} → ${currentProfile.mealsPerDay} bữa)`);
+  } else {
+    const currentPcts =
+      currentProfile.mealEnergyPercentages &&
+      currentProfile.mealEnergyPercentages.length === currentProfile.mealsPerDay
+        ? currentProfile.mealEnergyPercentages
+        : getDefaultMealPercentages(currentProfile.mealsPerDay);
+    const planPcts = mealPlan.days[0]?.meals.map((m) => m.originalTarget.percentageOfDay) ?? [];
+    if (
+      planPcts.length === currentPcts.length &&
+      planPcts.some((pct, idx) => Math.abs(pct - currentPcts[idx]) >= 1)
+    ) {
+      reasons.push(
+        `Tỷ lệ phân bổ bữa ăn đã đổi (${planPcts.join('/')}% → ${currentPcts.join('/')}%)`
+      );
+    }
   }
   if (snap.goalType !== currentPlanSummary.energy.effectiveGoal) {
     reasons.push('Mục tiêu dinh dưỡng cá nhân đã thay đổi');

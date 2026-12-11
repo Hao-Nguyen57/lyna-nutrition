@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeftRight, RotateCcw } from 'lucide-react';
+import { ArrowLeftRight, CalendarRange, RotateCcw } from 'lucide-react';
 import { rebalanceMacroPercentages } from '../../lib/nutrition';
 import { MacroTargets } from '../../types/nutrition';
 import { MacroRatioOverride } from '../../types/user';
@@ -9,6 +9,7 @@ interface MacroAdjusterProps {
   hasOverride: boolean;
   onChangeOverride: (override: MacroRatioOverride | null) => void;
   onOpenMacroProgress?: () => void;
+  onOpenMealPlanner?: () => void;
 }
 
 export const MacroAdjuster: React.FC<MacroAdjusterProps> = ({
@@ -16,6 +17,7 @@ export const MacroAdjuster: React.FC<MacroAdjusterProps> = ({
   hasOverride,
   onChangeOverride,
   onOpenMacroProgress,
+  onOpenMealPlanner,
 }) => {
   const currentOverride: MacroRatioOverride = {
     proteinPercent: Math.round(macros.proteinPercent),
@@ -85,6 +87,17 @@ export const MacroAdjuster: React.FC<MacroAdjusterProps> = ({
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
               Tiến độ Macro
+            </button>
+          )}
+          {onOpenMealPlanner && (
+            <button
+              type="button"
+              onClick={onOpenMealPlanner}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57] transition-colors"
+              title="Mở Thực đơn 7 ngày"
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              Thực đơn 7 ngày
             </button>
           )}
           {hasOverride && (

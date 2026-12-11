@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  CalendarRange,
   Check,
   Coffee,
   Plus,
@@ -63,6 +64,8 @@ interface FoodDiaryPageProps {
   onToggleComplete: () => void;
   onChangeMacroDisplayMode: (mode: 'grams' | 'kcal' | 'percent') => void;
   onOpenMacroAdjust?: () => void;
+  hasMealPlan?: boolean;
+  onOpenMealPlanner?: (date?: string) => void;
   onAddFood: (params: {
     mealType: MealTypeId;
     food: Food;
@@ -162,6 +165,8 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onToggleComplete,
   onChangeMacroDisplayMode,
   onOpenMacroAdjust,
+  hasMealPlan = false,
+  onOpenMealPlanner,
   onAddFood,
   onUpdateItemWeight,
   onRemoveItem,
@@ -257,6 +262,27 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         onSelectDate={onSelectDate}
         onToggleComplete={onToggleComplete}
       />
+
+      {onOpenMealPlanner && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 no-print">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <CalendarRange className="w-4 h-4 text-[#176B57] shrink-0" />
+            <span>
+              {hasMealPlan
+                ? 'Đang có thực đơn 7 ngày. Bạn có thể chuyển nhanh để xem kế hoạch bữa ăn hoặc xác nhận món đã ăn.'
+                : 'Chưa có thực đơn 7 ngày? Tạo kế hoạch ăn uống cá nhân hóa theo mục tiêu calo & Macro hiện tại.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenMealPlanner(selectedDate)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57] transition-colors shrink-0"
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            {hasMealPlan ? 'Mở Thực đơn 7 ngày →' : 'Tạo Thực đơn 7 ngày →'}
+          </button>
+        </div>
+      )}
 
       {isSelectedDateFuture && (
         <div className="rounded-2xl border border-[#E5AD52]/50 bg-[#E5AD52]/10 p-4 text-xs sm:text-sm text-[#8c5d12]">

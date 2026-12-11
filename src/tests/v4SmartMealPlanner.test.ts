@@ -7,6 +7,8 @@ import {
   createMealItemFromFood,
   removeMealItemFromDiary,
   summarizeDailyDiary,
+  syncActiveTodayTargetSnapshot,
+  syncMealsWithProfilePreserveItems,
 } from '../lib/diary/diaryEngine';
 import { passesStrictPlannerSafety } from '../lib/planner/allergySafety';
 import {
@@ -27,7 +29,11 @@ import {
   sumPlannedMealNutrients,
   toggleLockPlannedItem,
 } from '../lib/planner/mealPlannerEngine';
-import { computeNutritionPlan } from '../lib/nutrition';
+import {
+  calculateDailyPortions,
+  calculateMealDistribution,
+  computeNutritionPlan,
+} from '../lib/nutrition';
 import { DEFAULT_USER_PROFILE } from '../services/storage';
 import {
   DEFAULT_FOOD_PREFERENCES,
@@ -672,5 +678,183 @@ describe('v0.4 Smart Meal Planner — Phase 1 (7-Day Meal Plan)', () => {
     const diaryLunchItems = diaries[date].meals.find((m) => m.mealType === 'lunch')!.items;
     expect(diaryLunchItems.length).toBe(2);
     expect(new Set(diaryLunchItems.map((i) => i.plannedItemId)).size).toBe(2);
+  });
+
+  it('G. Weight-change rate options (0.25 / 0.5 / 0.75 kg/week) compute accurate deltas, respect safety floors, and preserve default % TDEE', () => {
+    const baseLoss: UserProfile = {
+      ...FIXTURE_PROFILE,
+      goal: 'lose_weight',
+      weightChangeRateKgPerWeek: null,
+    };
+    const pDefault = computeNutritionPlan(baseLoss);
+    expect(pDefault.energy.selectedRateKgPerWeek).toBeNull();
+    expect(pDefault.energy.targetKcal).toBe(Math.round(pDefault.tdee.kcal * 0.83));
+
+    const pLoss025 = computeNutritionPlan({ ...baseLoss, weightChangeRateKgPerWeek: 0.25 });
+    const pLoss050 = computeNutritionPlan({ ...baseLoss, weightChangeRateKgPerWeek: 0.5 });
+    const pLoss075 = computeNutritionPlan({ ...baseLoss, weightChangeRateKgPerWeek: 0.75 });
+    expect(pLoss025.energy.deltaKcal).toBe(-250);
+    expect(pLoss050.energy.deltaKcal).toBe(-500);
+    expect(pLoss075.energy.deltaKcal).toBe(-750);
+    expect(pLoss025.energy.targetKcal).toBe(pDefault.tdee.kcal - 250);
+    expect(pLoss050.energy.targetKcal).toBe(pDefault.tdee.kcal - 500);
+    expect(pLoss075.energy.targetKcal).toBe(pDefault.tdee.kcal - 750);
+
+    const pGain025 = computeNutritionPlan({
+      ...FIXTURE_PROFILE,
+      goal: 'gain_weight',
+      weightChangeRateKgPerWeek: 0.25,
+    });
+    const pGain050 = computeNutritionPlan({
+      ...FIXTURE_PROFILE,
+      goal: 'gain_weight',
+      weightChangeRateKgPerWeek: 0.5,
+    });
+    const pGain075 = computeNutritionPlan({
+      ...FIXTURE_PROFILE,
+      goal: 'gain_muscle',
+      weightChangeRateKgPerWeek: 0.75,
+    });
+    expect(pGain025.energy.deltaKcal).toBe(250);
+    expect(pGain050.energy.deltaKcal).toBe(500);
+    expect(pGain075.energy.deltaKcal).toBe(750);
+
+    // Safety floor clamp check: smaller female profile with sedentary activity selecting -750 kcal/day
+    const smallFemale: UserProfile = {
+      ...FIXTURE_PROFILE,
+      biologicalSex: 'female',
+      age: 28,
+      heightCm: 159,
+      weightKg: 58,
+      activityLevel: 'sedentary',
+      goal: 'lose_weight',
+      weightChangeRateKgPerWeek: 0.75,
+    };
+    const pClamped = computeNutritionPlan(smallFemale);
+    const expectedFloor = Math.max(1200, Math.round(pClamped.ree.kcal * 0.95));
+    expect(pClamped.energy.targetKcal).toBe(expectedFloor);
+    expect(pClamped.energy.isClampedBySafetyFloor).toBe(true);
+    expect(pClamped.energy.safetyAdjustmentReason).toBeTruthy();
+  });
+
+  it('H. Synchronizes inline meal percentages, macro override, and weight-change rate across Needs, Portions, Diary today, and Meal Planner', () => {
+    const editedProfile: UserProfile = {
+      ...FIXTURE_PROFILE,
+      goal: 'lose_fat',
+      weightChangeRateKgPerWeek: 0.5,
+      macroOverride: { proteinPercent: 30, carbPercent: 45, lipidPercent: 25 },
+      mealsPerDay: 3,
+      mealEnergyPercentages: [30, 40, 30],
+    };
+
+    const planSummary = computeNutritionPlan(editedProfile);
+    const portionPlan = calculateDailyPortions({
+      macros: planSummary.macros,
+      targetKcal: planSummary.energy.targetKcal,
+      waterRecommendedMl: planSummary.limits.waterRecommendedMl,
+      selectedFoodIdsByGroup: editedProfile.selectedFoodIdsByGroup,
+    });
+    const mealDist = calculateMealDistribution({
+      mealsPerDay: editedProfile.mealsPerDay,
+      customPercentages: editedProfile.mealEnergyPercentages,
+      macros: planSummary.macros,
+      dailyTargetKcal: planSummary.energy.targetKcal,
+      dailyPortions: portionPlan,
+    });
+
+    // Meal Distribution reflects exact 30/40/30 split & synced kcal
+    expect(mealDist.meals.map((m) => m.percentage)).toEqual([30, 40, 30]);
+    expect(mealDist.dailyTargetKcal).toBe(planSummary.energy.targetKcal);
+
+    // Today's open diary syncs to exact same target, macros, and 30/40/30 meal split
+    const today = '2026-12-11';
+    const initialDiary = createDailyDiary(today, FIXTURE_PROFILE, computeNutritionPlan(FIXTURE_PROFILE));
+    const syncedDiary = syncMealsWithProfilePreserveItems(
+      syncActiveTodayTargetSnapshot(initialDiary, planSummary, today),
+      editedProfile,
+      today
+    );
+    expect(syncedDiary.nutritionTargetSnapshot.targetEnergy).toBe(planSummary.energy.targetKcal);
+    expect(syncedDiary.nutritionTargetSnapshot.proteinTarget).toBe(planSummary.macros.proteinGrams);
+    expect(syncedDiary.meals.map((m) => m.originalTarget.percentageOfDay)).toEqual([30, 40, 30]);
+
+    // Generated 7-day meal plan uses exact same 30/40/30 split & target
+    const gen = generateSevenDayMealPlan({
+      profile: editedProfile,
+      planSummary,
+      startDate: today,
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    expect(gen.ok).toBe(true);
+    const mp = gen.mealPlan!;
+    expect(mp.targetSnapshot.targetEnergy).toBe(planSummary.energy.targetKcal);
+    expect(mp.days[0].meals.map((m) => m.originalTarget.percentageOfDay)).toEqual([30, 40, 30]);
+
+    // Changing mealEnergyPercentages (same mealsPerDay=3) flags existing MealPlan as outdated!
+    const changedSplitProfile: UserProfile = {
+      ...editedProfile,
+      mealEnergyPercentages: [20, 45, 35],
+    };
+    const outdated = isMealPlanOutdatedVsProfile(mp, planSummary, changedSplitProfile);
+    expect(outdated.isOutdated).toBe(true);
+    expect(outdated.reasons.some((r) => r.includes('20/45/35'))).toBe(true);
+  });
+
+  it('I. Generates diverse 7-day Vietnamese weight-loss menu inspired by the 2 PDF references with verified foods only', () => {
+    // Profile matching PDF 1 & 2: female 28y, 159cm, 67kg, moderate activity, lose 0.5 kg/week, 4 meals
+    const pdfProfile: UserProfile = {
+      ...FIXTURE_PROFILE,
+      biologicalSex: 'female',
+      age: 28,
+      heightCm: 159,
+      weightKg: 67,
+      targetWeightKg: 56,
+      activityLevel: 'moderate',
+      workoutsPerWeek: 3,
+      mealsPerDay: 4,
+      goal: 'lose_weight',
+      weightChangeRateKgPerWeek: 0.5,
+      mealEnergyPercentages: [25, 35, 10, 30],
+    };
+    const planSummary = computeNutritionPlan(pdfProfile);
+    const gen = generateSevenDayMealPlan({
+      profile: pdfProfile,
+      planSummary,
+      startDate: '2026-12-11',
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    expect(gen.ok).toBe(true);
+    const mp = gen.mealPlan!;
+    const catalogIds = new Set(FOOD_DATABASE_V2.map((f) => f.id));
+
+    const allWeekFoodIds = new Set<string>();
+    const breakfastIds = new Set<string>();
+    for (const day of mp.days) {
+      for (const meal of day.meals) {
+        for (const item of meal.items) {
+          expect(catalogIds.has(item.foodId)).toBe(true); // Zero fabricated foods!
+          allWeekFoodIds.add(item.foodId);
+          if (meal.mealType === 'breakfast') breakfastIds.add(item.foodId);
+          if (item.foodId === 'dau-o-liu') {
+            expect(item.portion.weightG).toBeGreaterThanOrEqual(5);
+            expect(item.portion.weightG).toBeLessThanOrEqual(8);
+          }
+          if (item.foodId === 'yen-mach') {
+            expect(item.portion.weightG).toBeGreaterThanOrEqual(25);
+            expect(item.portion.weightG).toBeLessThanOrEqual(60);
+          }
+        }
+      }
+    }
+
+    // Rich 7-day diversity across meals (proteins, starches, veggies, fruits, dairy/oats)
+    expect(allWeekFoodIds.size).toBeGreaterThanOrEqual(15);
+    expect(breakfastIds.size).toBeGreaterThanOrEqual(5);
   });
 });
