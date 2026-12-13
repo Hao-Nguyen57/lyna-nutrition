@@ -1,6 +1,7 @@
 import { CustomRecipe, DailyDiary, Meal, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { DailyHydrationLog, HydrationEntry, HydrationGoalSettings } from '../types/hydration';
+import { MealPlan } from '../types/mealPlan';
 import { MicronutrientId } from '../types/micronutrients';
 import { UserProfile } from '../types/user';
 import {
@@ -9,9 +10,10 @@ import {
 } from '../data/micronutrientDefinitions';
 import { summarizeDailyMicronutrients } from '../lib/micronutrients/micronutrientEngine';
 import { BEVERAGE_TYPE_MAP_V3 } from '../lib/hydration/hydrationEngine';
+import { reconcileMealPlanWithDiaries } from '../lib/planner/mealPlannerEngine';
 import { loadUserProfile, saveUserProfile } from './storage';
 
-export const SCHEMA_VERSION = '3.0.0';
+export const SCHEMA_VERSION = '4.0.0';
 
 export const STORAGE_KEYS_V2 = {
   SCHEMA_VERSION: 'lyna_nutrition_schema_version',
@@ -22,6 +24,7 @@ export const STORAGE_KEYS_V2 = {
   APP_SETTINGS: 'lyna_nutrition_app_settings_v2',
   HYDRATION_LOGS: 'lyna_nutrition_hydration_v3',
   HYDRATION_SETTINGS: 'lyna_nutrition_hydration_settings_v3',
+  MEAL_PLAN: 'lyna_nutrition_meal_plan_v4',
 };
 
 export const DEFAULT_HYDRATION_SETTINGS: HydrationGoalSettings = {
@@ -388,6 +391,81 @@ export function saveFoodPreferences(prefs: UserFoodPreferences) {
   return safeSetJson(STORAGE_KEYS_V2.PREFERENCES, prefs);
 }
 
+export function validateMealPlanStructure(raw: unknown): raw is MealPlan {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const p = raw as Partial<MealPlan>;
+  if (
+    typeof p.id !== 'string' ||
+    typeof p.startDate !== 'string' ||
+    typeof p.endDate !== 'string' ||
+    !Array.isArray(p.days) ||
+    p.days.length === 0 ||
+    !p.targetSnapshot ||
+    typeof p.targetSnapshot.targetEnergy !== 'number' ||
+    !p.profileSnapshot ||
+    typeof p.profileSnapshot.mealsPerDay !== 'number'
+  ) {
+    return false;
+  }
+  for (const d of p.days) {
+    if (!d || typeof d !== 'object' || typeof d.date !== 'string' || !Array.isArray(d.meals)) {
+      return false;
+    }
+    for (const m of d.meals) {
+      if (
+        !m ||
+        typeof m !== 'object' ||
+        typeof m.mealType !== 'string' ||
+        !Array.isArray(m.items)
+      ) {
+        return false;
+      }
+      for (const it of m.items) {
+        if (
+          !it ||
+          typeof it !== 'object' ||
+          typeof it.stableItemId !== 'string' ||
+          typeof it.foodId !== 'string' ||
+          !it.foodSnapshot ||
+          !it.nutritionSnapshot
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+export function loadMealPlan(): MealPlan | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS_V2.MEAL_PLAN);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!validateMealPlanStructure(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMealPlan(plan: MealPlan | null): { ok: boolean; error?: string } {
+  try {
+    if (!plan) {
+      window.localStorage.removeItem(STORAGE_KEYS_V2.MEAL_PLAN);
+      return { ok: true };
+    }
+    window.localStorage.setItem(STORAGE_KEYS_V2.MEAL_PLAN, JSON.stringify(plan));
+    return { ok: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error && err.name === 'QuotaExceededError'
+        ? 'Bộ nhớ trình duyệt (LocalStorage) đã đầy. Không thể lưu thực đơn 7 ngày.'
+        : 'Không thể lưu thực đơn vào LocalStorage.';
+    return { ok: false, error: msg };
+  }
+}
+
 export function loadAppSettingsV2(): AppSettingsV2 {
   const raw = safeGetJson<Partial<AppSettingsV2>>(
     STORAGE_KEYS_V2.APP_SETTINGS,
@@ -425,6 +503,8 @@ export interface FullExportPayloadV2 {
   hydrationLogs?: Record<string, DailyHydrationLog>;
   /** v0.3 hydration goal settings (optional when importing v0.1/v0.2 backups) */
   hydrationSettings?: HydrationGoalSettings;
+  /** v0.4 7-day smart meal plan (optional when importing v0.1–v0.3 backups) */
+  mealPlan?: MealPlan | null;
 }
 
 export function exportAllDataJson(): string {
@@ -439,6 +519,7 @@ export function exportAllDataJson(): string {
     appSettings: loadAppSettingsV2(),
     hydrationLogs: loadHydrationLogs(),
     hydrationSettings: loadHydrationSettings(),
+    mealPlan: loadMealPlan(),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -478,6 +559,17 @@ export function validateAndImportDataJson(rawJson: string): {
       return { ok: false, error: 'Cấu trúc dữ liệu nước uống (hydrationLogs) không hợp lệ.' };
     }
 
+    if (
+      parsed.mealPlan !== undefined &&
+      parsed.mealPlan !== null &&
+      !validateMealPlanStructure(parsed.mealPlan)
+    ) {
+      return {
+        ok: false,
+        error: 'Cấu trúc dữ liệu thực đơn 7 ngày (mealPlan) không hợp lệ. Dữ liệu hiện tại được giữ nguyên.',
+      };
+    }
+
     const normalizedDiaries: Record<string, DailyDiary> = {};
     for (const [dateKey, diary] of Object.entries(parsed.diaries ?? {})) {
       if (diary && typeof diary === 'object') {
@@ -493,6 +585,9 @@ export function validateAndImportDataJson(rawJson: string): {
     }
 
     const sanitized = sanitizeHydrationLinks(normalizedDiaries, normalizedHydration);
+    const reconciledMealPlan = parsed.mealPlan
+      ? reconcileMealPlanWithDiaries(parsed.mealPlan, sanitized.diaries)
+      : null;
 
     const normalizedHydrationSettings: HydrationGoalSettings = parsed.hydrationSettings
       ? {
@@ -524,6 +619,7 @@ export function validateAndImportDataJson(rawJson: string): {
       },
       hydrationLogs: sanitized.hydrationLogs,
       hydrationSettings: normalizedHydrationSettings,
+      mealPlan: reconciledMealPlan,
     };
 
     // Write only after all validations passed!
@@ -535,6 +631,7 @@ export function validateAndImportDataJson(rawJson: string): {
     saveAppSettingsV2(normalized.appSettings);
     saveHydrationLogs(normalized.hydrationLogs ?? {});
     saveHydrationSettings(normalized.hydrationSettings ?? DEFAULT_HYDRATION_SETTINGS);
+    saveMealPlan(normalized.mealPlan ?? null);
     window.localStorage.setItem(STORAGE_KEYS_V2.SCHEMA_VERSION, SCHEMA_VERSION);
 
     return { ok: true, imported: normalized };

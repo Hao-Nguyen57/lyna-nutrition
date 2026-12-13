@@ -49,6 +49,9 @@ export interface MealItem {
   micronutrientDataVersion?: string;
   /** Stable 1:1 link ID with a HydrationEntry so caloric beverages never double-count */
   hydrationLinkId?: string | null;
+  /** Optional v0.4 stable link back to a PlannedMealItem.stableItemId for idempotent confirmation & 2-way sync */
+  plannedItemId?: string | null;
+  mealPlanId?: string | null;
   entryMethod: EntryMethod;
   createdAt: string;
   updatedAt: string;

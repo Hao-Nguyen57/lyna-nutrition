@@ -1227,8 +1227,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             <div>
                               <h4 className="text-sm font-bold text-slate-900">{s.foodName}</h4>
                               <p className="text-[11px] text-slate-500">
-                                {s.portionLabel ?? `${s.suggestedWeightG} g`} ({s.suggestedWeightG} g
-                                {s.suggestedVolumeMl ? ` · ~${s.suggestedVolumeMl} mL` : ''}) ·{' '}
+                                {s.suggestedWeightG} g
+                                {s.suggestedVolumeMl ? ` · ${s.suggestedVolumeMl} mL` : ''} ·{' '}
                                 {s.categoryLabel}
                               </p>
                             </div>

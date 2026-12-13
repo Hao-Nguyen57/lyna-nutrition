@@ -10,7 +10,7 @@ import { DailyHydrationSummary } from '../types/hydration';
 import { MealDistributionResult } from '../types/meal';
 import { DailyMicronutrientSummary, MicronutrientId } from '../types/micronutrients';
 import { NutritionPlanSummary } from '../types/nutrition';
-import { NutritionGoalId, UserProfile } from '../types/user';
+import { NutritionGoalId, UserProfile, WeightChangeRateKgPerWeek } from '../types/user';
 import { formatNumber, formatSignedKcal } from '../utils/format';
 import { MetricCard } from '../components/common/MetricCard';
 import { SafetyBanner } from '../components/common/SafetyBanner';
@@ -20,6 +20,7 @@ import { MacroDonutChart } from '../components/dashboard/MacroDonutChart';
 import { CalorieProgressRing } from '../components/diary/CalorieProgressRing';
 import { MacroProgressCard } from '../components/diary/MacroProgressCard';
 import { MealDistributionPanel } from '../components/meals/MealDistributionPanel';
+import { WeightChangeRateSelector } from '../components/nutrition/WeightChangeRateSelector';
 
 const MAX_OVERVIEW_MICRONUTRIENTS = 8;
 
@@ -34,6 +35,7 @@ interface OverviewPageProps {
   todayMicronutrientSummary?: DailyMicronutrientSummary;
   trackedMicronutrientIds?: MicronutrientId[];
   onChangeGoal: (goal: NutritionGoalId) => void;
+  onChangeWeightRate?: (rate: WeightChangeRateKgPerWeek | null) => void;
   onNavigate: (tab: string) => void;
 }
 
@@ -48,6 +50,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   todayMicronutrientSummary,
   trackedMicronutrientIds,
   onChangeGoal,
+  onChangeWeightRate,
   onNavigate,
 }) => {
   const effectiveGoalMeta = NUTRITION_GOALS.find((g) => g.id === plan.energy.effectiveGoal);
@@ -66,42 +69,62 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <SafetyBanner safety={plan.safety} />
 
       {/* Quick Goal Switcher & Overview Summary */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#176B57]">
-            Nhận xét tổng quan mục tiêu
-          </span>
-          <h2 className="text-lg font-bold text-slate-900 mt-0.5">
-            {profile.name || 'Khách hàng'} · {effectiveGoalMeta?.label}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
-            Với cân nặng <strong>{profile.weightKg} kg</strong>, chiều cao{' '}
-            <strong>{profile.heightCm} cm</strong>, mức năng lượng duy trì ước tính là{' '}
-            <strong>{formatNumber(plan.tdee.kcal)} kcal/ngày</strong>. Mục tiêu đề xuất hiện tại:{' '}
-            <strong className="text-[#176B57]">{formatNumber(plan.energy.targetKcal)} kcal/ngày</strong>{' '}
-            ({formatSignedKcal(plan.energy.deltaKcal)}).
-          </p>
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#176B57]">
+              Nhận xét tổng quan mục tiêu
+            </span>
+            <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+              {profile.name || 'Khách hàng'} · {effectiveGoalMeta?.label}
+              {plan.energy.selectedRateKgPerWeek ? (
+                <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-[#176B57]/10 text-[#176B57] align-middle">
+                  {String(plan.energy.selectedRateKgPerWeek).replace('.', ',')} kg/tuần
+                </span>
+              ) : null}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
+              Với cân nặng <strong>{profile.weightKg} kg</strong>, chiều cao{' '}
+              <strong>{profile.heightCm} cm</strong>, mức năng lượng duy trì ước tính là{' '}
+              <strong>{formatNumber(plan.tdee.kcal)} kcal/ngày</strong>. Mục tiêu đề xuất hiện tại:{' '}
+              <strong className="text-[#176B57]">{formatNumber(plan.energy.targetKcal)} kcal/ngày</strong>{' '}
+              ({formatSignedKcal(plan.energy.deltaKcal)}).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 no-print">
+            {NUTRITION_GOALS.map((g) => {
+              const active = profile.goal === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => onChangeGoal(g.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                    active
+                      ? 'bg-[#176B57] text-white border-[#176B57]'
+                      : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 no-print">
-          {NUTRITION_GOALS.map((g) => {
-            const active = profile.goal === g.id;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => onChangeGoal(g.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                  active
-                    ? 'bg-[#176B57] text-white border-[#176B57]'
-                    : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
-                }`}
-              >
-                {g.label}
-              </button>
-            );
-          })}
-        </div>
+        {profile.goal !== 'maintain' && onChangeWeightRate && (
+          <div className="pt-3 border-t border-slate-100 no-print">
+            <WeightChangeRateSelector
+              goal={profile.goal}
+              selectedRate={profile.weightChangeRateKgPerWeek}
+              tdeeKcal={plan.tdee.kcal}
+              energyResult={plan.energy}
+              onChangeRate={onChangeWeightRate}
+              compact
+            />
+          </div>
+        )}
       </div>
 
       {/* 4 Key Metric Cards */}

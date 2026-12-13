@@ -157,12 +157,7 @@ export const MealDistributionPanel: React.FC<MealDistributionPanelProps> = ({
                         >
                           <span className="text-slate-700 truncate pr-2">{f.foodName}</span>
                           <span className="font-semibold text-slate-900 whitespace-nowrap">
-                            {f.grams} g{' '}
-                            {f.householdUnitText && (
-                              <span className="font-normal text-slate-400">
-                                ({f.householdUnitText})
-                              </span>
-                            )}
+                            {f.grams} g
                           </span>
                         </div>
                       ))}

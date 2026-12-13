@@ -75,7 +75,6 @@ export const FoodPortionTable: React.FC<FoodPortionTableProps> = ({
               <th className="py-2.5 px-3">Thực phẩm {allowSubstitute && '(Thay thế)'}</th>
               <th className="py-2.5 px-3">Loại</th>
               <th className="py-2.5 px-3 text-right">Khối lượng</th>
-              <th className="py-2.5 px-3">Đơn vị</th>
               <th className="py-2.5 px-3 text-right">Năng lượng</th>
               <th className="py-2.5 px-3 text-right">P / C / L (g)</th>
               <th className="py-2.5 px-3 text-right">Xơ (g)</th>
@@ -120,9 +119,6 @@ export const FoodPortionTable: React.FC<FoodPortionTableProps> = ({
                   </td>
                   <td className="py-2.5 px-3 text-right font-semibold text-slate-900 whitespace-nowrap">
                     {item.grams} {item.food.group === 'beverages' ? 'ml' : 'g'}
-                  </td>
-                  <td className="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">
-                    {item.householdUnitText ?? '—'}
                   </td>
                   <td className="py-2.5 px-3 text-right font-medium text-slate-800 whitespace-nowrap">
                     {item.kcal} kcal

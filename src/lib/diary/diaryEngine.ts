@@ -37,7 +37,7 @@ export const MEAL_STATUS_LABELS: Record<MealStatus, string> = {
   SKIPPED: 'Đã bỏ bữa',
 };
 
-const MEAL_ORDER_BY_COUNT: Record<number, MealTypeId[]> = {
+export const MEAL_ORDER_BY_COUNT: Record<number, MealTypeId[]> = {
   3: ['breakfast', 'lunch', 'dinner'],
   4: ['breakfast', 'lunch', 'afternoon_snack', 'dinner'],
   5: ['breakfast', 'morning_snack', 'lunch', 'afternoon_snack', 'dinner'],
@@ -98,7 +98,7 @@ export function syncActiveTodayTargetSnapshot(
   };
 }
 
-function buildMealTarget(
+export function buildMealTarget(
   targetSnapshot: NutritionTargetSnapshot,
   pct: number
 ): MealTargetSnapshot {
@@ -112,7 +112,7 @@ function buildMealTarget(
   };
 }
 
-function reconcileMealTargetsToDailyTotal(
+export function reconcileMealTargetsToDailyTotal(
   targets: MealTargetSnapshot[],
   daily: NutritionTargetSnapshot
 ): MealTargetSnapshot[] {
@@ -347,6 +347,8 @@ export function createMealItemFromFood(params: {
   portionLabel?: string;
   entryMethod: EntryMethod;
   hydrationLinkId?: string | null;
+  plannedItemId?: string | null;
+  mealPlanId?: string | null;
 }): MealItem {
   const {
     food,
@@ -356,6 +358,8 @@ export function createMealItemFromFood(params: {
     portionLabel,
     entryMethod,
     hydrationLinkId,
+    plannedItemId,
+    mealPlanId,
   } = params;
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
@@ -378,6 +382,8 @@ export function createMealItemFromFood(params: {
     waterContentStatus: micro.waterContentStatus,
     micronutrientDataVersion: micro.micronutrientDataVersion,
     hydrationLinkId: hydrationLinkId ?? null,
+    plannedItemId: plannedItemId ?? null,
+    mealPlanId: mealPlanId ?? null,
     entryMethod,
     createdAt: now,
     updatedAt: now,
@@ -435,6 +441,14 @@ export function addMealItemToDiary(
   const nextMeals = workingDiary.meals.map((meal) => {
     if (meal.mealType !== mealType) return meal;
 
+    // Idempotency guard for v0.4 MealPlan confirmations (never duplicate same plannedItemId!)
+    if (
+      newItem.plannedItemId &&
+      meal.items.some((existing) => existing.plannedItemId === newItem.plannedItemId)
+    ) {
+      return meal;
+    }
+
     if (!options?.allowRapidDuplicate) {
       const isRapidDuplicate = meal.items.some((existing) => {
         if (
@@ -471,6 +485,34 @@ export function addMealItemToDiary(
     ...workingDiary,
     meals: nextMeals,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+export function attachPlannedItemLinkToMealItem(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  itemId: string,
+  plannedItemId: string | null,
+  mealPlanId?: string | null
+): DailyDiary {
+  const now = new Date().toISOString();
+  return {
+    ...diary,
+    meals: diary.meals.map((meal) => {
+      if (meal.mealType !== mealType) return meal;
+      const nextItems = meal.items.map((it) =>
+        it.id === itemId
+          ? {
+              ...it,
+              plannedItemId,
+              mealPlanId: mealPlanId ?? it.mealPlanId ?? null,
+              updatedAt: now,
+            }
+          : it
+      );
+      return { ...meal, items: nextItems, actualItems: nextItems };
+    }),
+    updatedAt: now,
   };
 }
 

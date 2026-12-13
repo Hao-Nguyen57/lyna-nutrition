@@ -1,0 +1,1432 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeftRight,
+  ArrowRight,
+  BookOpen,
+  CalendarRange,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  FileDown,
+  Info,
+  Lock,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  SkipForward,
+  Sliders,
+  Sparkles,
+  Trash2,
+  Unlock,
+  Utensils,
+} from 'lucide-react';
+import { FoodSearchDialog } from '../components/diary/FoodSearchDialog';
+import { ConfirmEatenModal } from '../components/planner/ConfirmEatenModal';
+import { MealPlanPdfPreviewModal } from '../components/planner/MealPlanPdfPreviewModal';
+import { MealPlannerSetupCard } from '../components/planner/MealPlannerSetupCard';
+import { SkipPlannedMealModal } from '../components/planner/SkipPlannedMealModal';
+import { SwapPlannedItemModal } from '../components/planner/SwapPlannedItemModal';
+import { isFutureDateString } from '../lib/diary/dateUtils';
+import { MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
+import {
+  normalizeCustomPercentages,
+  rebalanceCustomRedistributionPercentages,
+} from '../lib/diary/redistributionEngine';
+import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEngine';
+import {
+  getSwapCandidatesForPlannedItem,
+  isMealPlanOutdatedVsProfile,
+  MealRegenerationFeedback,
+  summarizeMealPlanDay,
+  sumPlannedMealNutrients,
+} from '../lib/planner/mealPlannerEngine';
+import {
+  CustomRecipe,
+  DailyDiary,
+  MealTypeId,
+  RedistributionMode,
+  UserFoodPreferences,
+} from '../types/diary';
+import { Food } from '../types/food';
+import {
+  MealPlan,
+  MealPlanDurationDays,
+  MealPlanRepetitionMode,
+  PlannedMeal,
+  PlannedMealItem,
+  SwapCandidatePreview,
+} from '../types/mealPlan';
+import { MicronutrientId } from '../types/micronutrients';
+import { NutritionPlanSummary } from '../types/nutrition';
+import { UserProfile } from '../types/user';
+import { formatNumber } from '../utils/format';
+
+interface MealPlannerPageProps {
+  profile: UserProfile;
+  planSummary: NutritionPlanSummary;
+  todayStr: string;
+  timezone: string;
+  mealPlan: MealPlan | null;
+  diaries: Record<string, DailyDiary>;
+  allFoods: Food[];
+  customRecipes: CustomRecipe[];
+  preferences: UserFoodPreferences;
+  trackedMicronutrientIds: MicronutrientId[];
+  storageWarning: string | null;
+  onCreatePlan: (params: {
+    startDate: string;
+    durationDays?: MealPlanDurationDays;
+    repetitionMode: MealPlanRepetitionMode;
+    preserveLockedFromCurrent?: boolean;
+  }) => { ok: boolean; error?: string };
+  onRegenerateAll: () => { ok: boolean; error?: string };
+  onRegenerateDay: (date: string) => void;
+  onRegenerateMeal: (date: string, mealType: MealTypeId) => MealRegenerationFeedback | null;
+  onSwapItem: (params: {
+    date: string;
+    mealType: MealTypeId;
+    stableItemId: string;
+    newFoodId: string;
+    newWeightG: number;
+    forceUnlock?: boolean;
+  }) => { ok: boolean; error?: string };
+  onToggleLockItem: (date: string, mealType: MealTypeId, stableItemId: string) => void;
+  onAddFoodToPlanMeal: (params: {
+    date: string;
+    mealType: MealTypeId;
+    food: Food;
+    weightG: number;
+    portionLabel?: string;
+  }) => { ok: boolean; error?: string };
+  onRemoveItemFromPlan: (params: {
+    date: string;
+    mealType: MealTypeId;
+    stableItemId: string;
+    forceUnlock?: boolean;
+  }) => { ok: boolean; error?: string };
+  onSkipMeal: (
+    date: string,
+    mealType: MealTypeId,
+    mode?: RedistributionMode,
+    customPercentages?: Record<string, number> | null
+  ) => void;
+  onRestoreMeal: (date: string, mealType: MealTypeId) => void;
+  onChangeDayRedistribution: (
+    date: string,
+    mode: RedistributionMode,
+    customPercentages?: Record<string, number> | null
+  ) => void;
+  onDeletePlan: () => void;
+  onConfirmItemsToDiary: (params: {
+    date: string;
+    mealType: MealTypeId;
+    items: Array<{
+      stableItemId: string;
+      foodName: string;
+      actualWeightG: number;
+      linkExistingMealItemId?: string | null;
+    }>;
+  }) => {
+    ok: boolean;
+    succeededIds: string[];
+    failedItems: Array<{ stableItemId: string; foodName: string; error: string }>;
+  };
+  onToggleFavorite: (foodId: string) => void;
+  onSaveCustomFood: (food: Food) => void;
+  onSaveRecipe: (recipe: CustomRecipe) => void;
+  onDeleteRecipe: (recipeId: string) => void;
+  onUpdateProfile: (patch: Partial<UserProfile>) => void;
+  initialFocusDate?: string | null;
+  onConsumeFocusDate?: () => void;
+  onOpenDiaryDate: (date: string) => void;
+  onNavigateProfile: () => void;
+  onNavigateMacroAdjust: () => void;
+  onNavigateMealDistribution: () => void;
+}
+
+const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const KIND_BADGE: Record<string, string> = {
+  vietnamese_dish: 'Món Việt',
+  single_food: 'Thực phẩm',
+  custom_recipe: 'Công thức',
+};
+
+function formatShortDay(dateStr: string): { weekday: string; ddmm: string } {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return {
+    weekday: WEEKDAY_VI[dt.getDay()] ?? '',
+    ddmm: `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`,
+  };
+}
+
+function fmtDiff(val: number, unit: string): string {
+  const r = Math.round(val * 10) / 10;
+  return `${r >= 0 ? `+${r}` : r} ${unit}`;
+}
+
+export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
+  profile,
+  planSummary,
+  todayStr,
+  timezone,
+  mealPlan,
+  diaries,
+  allFoods,
+  customRecipes,
+  preferences,
+  trackedMicronutrientIds,
+  storageWarning,
+  onCreatePlan,
+  onRegenerateAll,
+  onRegenerateDay,
+  onRegenerateMeal,
+  onSwapItem,
+  onToggleLockItem,
+  onAddFoodToPlanMeal,
+  onRemoveItemFromPlan,
+  onSkipMeal,
+  onRestoreMeal,
+  onChangeDayRedistribution,
+  onDeletePlan,
+  onConfirmItemsToDiary,
+  onToggleFavorite,
+  onSaveCustomFood,
+  onSaveRecipe,
+  onDeleteRecipe,
+  onUpdateProfile,
+  initialFocusDate,
+  onConsumeFocusDate,
+  onOpenDiaryDate,
+  onNavigateProfile,
+  onNavigateMacroAdjust,
+  onNavigateMealDistribution,
+}) => {
+  const [showSetup, setShowSetup] = useState<boolean>(!mealPlan);
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(() => {
+    if (mealPlan && initialFocusDate) {
+      const idx = mealPlan.days.findIndex((d) => d.date === initialFocusDate);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  });
+  const lastConsumedFocusRef = useRef<string | null>(null);
+  const [showPdfPreview, setShowPdfPreview] = useState<boolean>(false);
+
+  // Consume initialFocusDate strictly ONCE when explicitly navigated from Diary (NEVER reset on mealPlan edits!)
+  useEffect(() => {
+    if (!initialFocusDate || !mealPlan) return;
+    if (lastConsumedFocusRef.current === initialFocusDate) return;
+    const idx = mealPlan.days.findIndex((d) => d.date === initialFocusDate);
+    lastConsumedFocusRef.current = initialFocusDate;
+    if (idx >= 0) {
+      setSelectedDayIdx(idx);
+      setShowSetup(false);
+    }
+    onConsumeFocusDate?.();
+  }, [initialFocusDate, mealPlan, onConsumeFocusDate]);
+  const [showMicroDetails, setShowMicroDetails] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  // Swap modal state
+  const [swapTarget, setSwapTarget] = useState<{
+    date: string;
+    mealType: MealTypeId;
+    mealLabel: string;
+    mealTargetKcal: number;
+    item: PlannedMealItem;
+  } | null>(null);
+
+  // Skip meal modal state
+  const [skippingMeal, setSkippingMeal] = useState<PlannedMeal | null>(null);
+
+  // Confirm eaten modal state (works for 1 item OR whole meal)
+  const [confirmEatenTarget, setConfirmEatenTarget] = useState<{
+    date: string;
+    mealType: MealTypeId;
+    mealLabel: string;
+    items: PlannedMealItem[];
+  } | null>(null);
+
+  // Add food from library modal (reusing existing FoodSearchDialog!)
+  const [addFoodMealType, setAddFoodMealType] = useState<MealTypeId | null>(null);
+
+  // Sync setup screen visibility when mealPlan changes (e.g. after backup import or delete)
+  useEffect(() => {
+    if (!mealPlan) {
+      setShowSetup(true);
+    }
+  }, [mealPlan]);
+
+  // Keep selectedDayIdx strictly within valid bounds (never snapping back to today during edits!)
+  useEffect(() => {
+    if (!mealPlan) return;
+    if (selectedDayIdx >= mealPlan.days.length) {
+      setSelectedDayIdx(0);
+    }
+  }, [mealPlan, selectedDayIdx]);
+
+  const showToastMsg = (tone: 'ok' | 'warn' | 'err', text: string, durationMs = 4500) => {
+    setToast({ tone, text });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
+
+  const selectedDay = mealPlan?.days[selectedDayIdx] ?? mealPlan?.days[0] ?? null;
+
+  const daySummary = useMemo(
+    () => (selectedDay ? summarizeMealPlanDay(selectedDay, trackedMicronutrientIds) : null),
+    [selectedDay, trackedMicronutrientIds]
+  );
+
+  const outdatedStatus = useMemo(
+    () => isMealPlanOutdatedVsProfile(mealPlan, planSummary, profile),
+    [mealPlan, planSummary, profile]
+  );
+
+  const swapData = useMemo(() => {
+    if (!mealPlan || !swapTarget) return { candidates: [], emptyReason: null };
+    return getSwapCandidatesForPlannedItem({
+      mealPlan,
+      date: swapTarget.date,
+      mealType: swapTarget.mealType,
+      stableItemId: swapTarget.item.stableItemId,
+      allFoods,
+      customRecipes,
+      preferences,
+      trackedMicronutrientIds,
+      limit: 8,
+    });
+  }, [mealPlan, swapTarget, allFoods, customRecipes, preferences, trackedMicronutrientIds]);
+
+  const handleGenerate = (params: {
+    startDate: string;
+    durationDays: MealPlanDurationDays;
+    repetitionMode: MealPlanRepetitionMode;
+  }) => {
+    const res = onCreatePlan({ ...params, preserveLockedFromCurrent: false });
+    if (res.ok) {
+      lastConsumedFocusRef.current = null;
+      onConsumeFocusDate?.();
+      setShowSetup(false);
+      setSelectedDayIdx(0);
+      showToastMsg(
+        'ok',
+        `Đã tạo thực đơn ${params.durationDays} ngày thành công (chưa ghi vào nhật ký).`
+      );
+    }
+    return res;
+  };
+
+  const currentPlanDuration: MealPlanDurationDays =
+    mealPlan?.durationDays === 30 ? 30 : mealPlan?.durationDays === 14 ? 14 : 7;
+
+  if (showSetup || !mealPlan || !selectedDay || !daySummary) {
+    return (
+      <div className="space-y-5">
+        {storageWarning && (
+          <div className="rounded-2xl border border-[#C76C58]/40 bg-[#C76C58]/10 p-4 flex items-center gap-2.5 text-xs text-[#9a4635]">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{storageWarning}</span>
+          </div>
+        )}
+        <MealPlannerSetupCard
+          profile={profile}
+          planSummary={planSummary}
+          preferences={preferences}
+          todayStr={todayStr}
+          initialStartDate={mealPlan?.startDate ?? todayStr}
+          initialDurationDays={currentPlanDuration}
+          initialRepetitionMode={mealPlan?.preferencesSnapshot.repetitionMode ?? 'variety'}
+          hasExistingPlan={Boolean(mealPlan)}
+          onGenerate={handleGenerate}
+          onUpdateProfile={onUpdateProfile}
+          onCancel={mealPlan ? () => setShowSetup(false) : undefined}
+          onNavigateProfile={onNavigateProfile}
+          onNavigateMacroAdjust={onNavigateMacroAdjust}
+          onNavigateMealDistribution={onNavigateMealDistribution}
+          onNavigateDiary={() => onOpenDiaryDate(todayStr)}
+        />
+      </div>
+    );
+  }
+
+  const diaryForSelectedDate = diaries[selectedDay.date];
+  const isSelectedDayFuture = isFutureDateString(selectedDay.date, timezone);
+  const activeMealTypes = selectedDay.meals
+    .filter((m) => m.status === 'active')
+    .map((m) => m.mealType);
+  const currentCustomPcts = normalizeCustomPercentages(
+    activeMealTypes,
+    selectedDay.customRedistributionPercentages
+  );
+  const u = selectedDay.unallocatedNutrients;
+  const hasUnallocated =
+    u.energyKcal >= 1 || u.proteinG >= 0.5 || u.carbohydrateG >= 0.5 || u.fatG >= 0.5;
+
+  const findLinkedDiaryItem = (diaryEntryId: string | null) => {
+    if (!diaryEntryId || !diaryForSelectedDate) return null;
+    for (const m of diaryForSelectedDate.meals) {
+      const found = m.items.find((it) => it.id === diaryEntryId);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  return (
+    <div className="space-y-5 pb-6">
+      {storageWarning && (
+        <div className="rounded-2xl border border-[#C76C58]/40 bg-[#C76C58]/10 p-4 flex items-center gap-2.5 text-xs text-[#9a4635]">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{storageWarning}</span>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className={`rounded-2xl px-4 py-3 text-xs font-semibold flex items-center gap-2 ${
+            toast.tone === 'ok'
+              ? 'bg-[#54A987]/15 text-[#176B57] border border-[#54A987]/40'
+              : toast.tone === 'warn'
+              ? 'bg-[#E5AD52]/15 text-[#8c5d12] border border-[#E5AD52]/50'
+              : 'bg-[#C76C58]/10 text-[#9a4635] border border-[#C76C58]/40'
+          }`}
+        >
+          {toast.tone === 'ok' ? (
+            <Check className="w-4 h-4 shrink-0" />
+          ) : toast.tone === 'warn' ? (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{toast.text}</span>
+        </div>
+      )}
+
+      {/* Outdated profile target notification */}
+      {outdatedStatus.isOutdated && (
+        <div className="rounded-2xl border border-[#E5AD52]/60 bg-[#E5AD52]/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-[#8c5d12]">
+          <div className="space-y-1">
+            <p className="font-bold flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              Thực đơn {mealPlan.durationDays} ngày đang dùng snapshot mục tiêu cũ
+            </p>
+            <p>
+              {outdatedStatus.reasons.join(' · ')}. Hệ thống giữ nguyên kế hoạch đã tạo và nhật ký lịch sử; bạn có thể chủ động cập nhật thực đơn theo mục tiêu mới.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const res = onCreatePlan({
+                startDate: mealPlan.startDate,
+                durationDays: currentPlanDuration,
+                repetitionMode: mealPlan.preferencesSnapshot.repetitionMode,
+                preserveLockedFromCurrent: true,
+              });
+              if (res.ok) {
+                showToastMsg('ok', 'Đã cập nhật thực đơn theo mục tiêu mới (giữ nguyên các món đã khóa và đã ghi Nhật ký).');
+              } else if (res.error) {
+                showToastMsg('err', res.error);
+              }
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white font-semibold shrink-0"
+          >
+            Cập nhật theo mục tiêu mới
+          </button>
+        </div>
+      )}
+
+      {/* Top Plan Header & Actions */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#176B57]/10 text-[#176B57] flex items-center justify-center shrink-0">
+            <CalendarRange className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900">
+                Thực đơn {mealPlan.durationDays} ngày ({mealPlan.startDate} → {mealPlan.endDate})
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-[#F3F6F5] text-slate-700 text-[11px] font-semibold">
+                {mealPlan.preferencesSnapshot.repetitionMode === 'variety'
+                  ? 'Ưu tiên đa dạng'
+                  : 'Cho phép lặp món'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Mục tiêu kế hoạch: <strong>{formatNumber(mealPlan.targetSnapshot.targetEnergy)} kcal/ngày</strong> · P{' '}
+              {mealPlan.targetSnapshot.proteinTarget}g · C {mealPlan.targetSnapshot.carbohydrateTarget}g · L{' '}
+              {mealPlan.targetSnapshot.fatTarget}g
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          <button
+            type="button"
+            onClick={() => setShowPdfPreview(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-xs font-semibold text-white transition-colors"
+            title={`Xem trước và xuất PDF bảng thực đơn ${mealPlan.durationDays} ngày`}
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            Xuất PDF {mealPlan.durationDays} ngày
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onOpenDiaryDate(isSelectedDayFuture ? todayStr : selectedDay.date)
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57]"
+            title="Chuyển sang Nhật ký ăn uống"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            Nhật ký ăn uống →
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const res = onRegenerateAll();
+              if (res.ok) {
+                showToastMsg(
+                  'ok',
+                  `Đã tạo lại thực đơn ${mealPlan.durationDays} ngày (đã giữ nguyên các món đã khóa và đã ghi Nhật ký).`
+                );
+              } else if (res.error) {
+                showToastMsg('err', res.error);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57]"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Tạo lại {mealPlan.durationDays} ngày
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSetup(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Thiết lập mới
+          </button>
+          {!confirmDeleteOpen ? (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteOpen(true)}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-[#C76C58]/10 text-xs font-medium text-[#9a4635]"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Xóa kế hoạch
+            </button>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#C76C58]/40 bg-[#C76C58]/10 px-2.5 py-1 text-xs">
+              <span className="text-[#9a4635] font-medium">Xóa kế hoạch? (Giữ nhật ký)</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeletePlan();
+                  setConfirmDeleteOpen(false);
+                }}
+                className="px-2 py-1 rounded-lg bg-[#C76C58] text-white font-semibold"
+              >
+                Xóa
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="px-2 py-1 rounded-lg bg-white text-slate-600 font-medium"
+              >
+                Hủy
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Week Switcher (for 14-day & 30-day plans) + Day Selector Bar */}
+      {(() => {
+        const totalWeeks = Math.ceil(mealPlan.days.length / 7);
+        const activeWeekIdx = Math.floor(selectedDayIdx / 7);
+        const weekStartIdx = activeWeekIdx * 7;
+        const visibleDays = mealPlan.days.slice(weekStartIdx, weekStartIdx + 7);
+        const todayIdx = mealPlan.days.findIndex((d) => d.date === todayStr);
+
+        return (
+          <div className="space-y-2.5">
+            {totalWeeks > 1 && (
+              <div className="bg-white rounded-2xl border border-slate-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={activeWeekIdx === 0}
+                    onClick={() => setSelectedDayIdx(Math.max(0, (activeWeekIdx - 1) * 7))}
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+                    aria-label="Tuần trước"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  {Array.from({ length: totalWeeks }, (_, wIdx) => {
+                    const wStart = mealPlan.days[wIdx * 7];
+                    const wEnd = mealPlan.days[Math.min(mealPlan.days.length - 1, wIdx * 7 + 6)];
+                    const isCurrentW = wIdx === activeWeekIdx;
+                    return (
+                      <button
+                        key={wIdx}
+                        type="button"
+                        onClick={() => setSelectedDayIdx(wIdx * 7)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                          isCurrentW
+                            ? 'bg-[#176B57] text-white border-[#176B57]'
+                            : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
+                        }`}
+                      >
+                        Tuần {wIdx + 1}{' '}
+                        <span className={isCurrentW ? 'text-white/80 font-normal' : 'text-slate-500 font-normal'}>
+                          ({formatShortDay(wStart.date).ddmm}–{formatShortDay(wEnd.date).ddmm})
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    disabled={activeWeekIdx >= totalWeeks - 1}
+                    onClick={() =>
+                      setSelectedDayIdx(
+                        Math.min(mealPlan.days.length - 1, (activeWeekIdx + 1) * 7)
+                      )
+                    }
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+                    aria-label="Tuần sau"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {todayIdx >= 0 && selectedDayIdx !== todayIdx && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDayIdx(todayIdx)}
+                    className="px-2.5 py-1 rounded-lg bg-[#176B57]/10 text-[#176B57] text-[11px] font-semibold hover:bg-[#176B57]/15"
+                  >
+                    Về hôm nay
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div
+              role="tablist"
+              aria-label={`Chọn ngày trong thực đơn ${mealPlan.durationDays} ngày`}
+              className="flex lg:grid lg:grid-cols-7 gap-2 overflow-x-auto pb-1"
+            >
+              {visibleDays.map((day, offset) => {
+                const idx = weekStartIdx + offset;
+                const active = idx === selectedDayIdx;
+                const { weekday, ddmm } = formatShortDay(day.date);
+                const dSum = summarizeMealPlanDay(day, trackedMicronutrientIds);
+                const isToday = day.date === todayStr;
+
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setSelectedDayIdx(idx)}
+                    className={`min-w-[104px] lg:min-w-0 flex-shrink-0 text-left rounded-2xl border p-3 transition-colors ${
+                      active
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-white text-slate-800 border-slate-200/80 hover:border-[#72B5A0]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-xs font-bold ${active ? 'text-white' : 'text-slate-900'}`}>
+                        {weekday} · {ddmm}
+                      </span>
+                      {isToday && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            active ? 'bg-white/20 text-white' : 'bg-[#176B57]/10 text-[#176B57]'
+                          }`}
+                        >
+                          Hôm nay
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`text-xs font-semibold mt-1 ${
+                        active ? 'text-white/95' : 'text-[#176B57]'
+                      }`}
+                    >
+                      {formatNumber(dSum.plannedTotals.energyKcal)} kcal
+                    </p>
+                    <p className={`text-[10px] mt-0.5 ${active ? 'text-white/80' : 'text-slate-500'}`}>
+                      {dSum.loggedItemsCount > 0 ? `Đã ghi ${dSum.loggedItemsCount} món` : `${dSum.activeMealCount} bữa`}
+                      {dSum.skippedMealCount > 0 ? ` · Bỏ ${dSum.skippedMealCount}` : ''}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Selected Day Nutrition Overview Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900">
+                Ngày {selectedDay.dayIndex + 1} · {selectedDay.date}
+              </h3>
+              {selectedDay.date === todayStr && (
+                <span className="px-2 py-0.5 rounded-full bg-[#176B57]/10 text-[#176B57] text-[11px] font-semibold">
+                  Hôm nay
+                </span>
+              )}
+              {isSelectedDayFuture && (
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">
+                  Kế hoạch tương lai
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tổng dự kiến tính trên {daySummary.activeMealCount} bữa đang hoạt động (không gồm bữa đã bỏ).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 no-print">
+            <button
+              type="button"
+              onClick={() => {
+                onRegenerateDay(selectedDay.date);
+                showToastMsg(
+                  'ok',
+                  `Đã tạo lại thực đơn ngày ${selectedDay.date} (giữ nguyên các món đã khóa).`
+                );
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57]"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Tạo lại ngày này
+            </button>
+            {!isSelectedDayFuture && (
+              <button
+                type="button"
+                onClick={() => onOpenDiaryDate(selectedDay.date)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#176B57] text-xs font-semibold text-slate-700 hover:text-[#176B57]"
+              >
+                Mở trong Nhật ký
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Daily Planned vs Target Grid */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-xl bg-[#F3F6F5] p-3">
+            <span className="text-slate-500 block">Năng lượng dự kiến</span>
+            <strong className="text-base text-[#176B57] block mt-0.5">
+              {formatNumber(daySummary.plannedTotals.energyKcal)} kcal
+            </strong>
+            <span className="text-[11px] text-slate-600">
+              Mục tiêu: {formatNumber(selectedDay.targetSnapshot.targetEnergy)} kcal (
+              {fmtDiff(daySummary.variance.energyKcal, 'kcal')})
+            </span>
+          </div>
+          <div className="rounded-xl bg-[#4D86C5]/10 p-3">
+            <span className="text-slate-600 block">Protein dự kiến</span>
+            <strong className="text-base text-[#376ba6] block mt-0.5">
+              {daySummary.plannedTotals.proteinG !== null
+                ? `${daySummary.plannedTotals.proteinG} g`
+                : 'Chưa có DL'}
+            </strong>
+            <span className="text-[11px] text-slate-600">
+              Mục tiêu: {selectedDay.targetSnapshot.proteinTarget} g
+              {daySummary.variance.proteinG !== null
+                ? ` (${fmtDiff(daySummary.variance.proteinG, 'g')})`
+                : ''}
+            </span>
+          </div>
+          <div className="rounded-xl bg-[#54A987]/10 p-3">
+            <span className="text-slate-600 block">Carbohydrate dự kiến</span>
+            <strong className="text-base text-[#176B57] block mt-0.5">
+              {daySummary.plannedTotals.carbohydrateG !== null
+                ? `${daySummary.plannedTotals.carbohydrateG} g`
+                : 'Chưa có DL'}
+            </strong>
+            <span className="text-[11px] text-slate-600">
+              Mục tiêu: {selectedDay.targetSnapshot.carbohydrateTarget} g
+              {daySummary.variance.carbohydrateG !== null
+                ? ` (${fmtDiff(daySummary.variance.carbohydrateG, 'g')})`
+                : ''}
+            </span>
+          </div>
+          <div className="rounded-xl bg-[#DDA649]/15 p-3">
+            <span className="text-slate-600 block">Lipid dự kiến</span>
+            <strong className="text-base text-[#9c6d1b] block mt-0.5">
+              {daySummary.plannedTotals.fatG !== null
+                ? `${daySummary.plannedTotals.fatG} g`
+                : 'Chưa có DL'}
+            </strong>
+            <span className="text-[11px] text-slate-600">
+              Mục tiêu: {selectedDay.targetSnapshot.fatTarget} g
+              {daySummary.variance.fatG !== null
+                ? ` (${fmtDiff(daySummary.variance.fatG, 'g')})`
+                : ''}
+            </span>
+          </div>
+        </div>
+
+        {/* Incomplete/Missing Foods or Macro Notices */}
+        {daySummary.mealsNeedingFoods.length > 0 && (
+          <div className="rounded-xl bg-[#E5AD52]/15 border border-[#E5AD52]/50 px-3.5 py-2.5 text-xs text-[#8c5d12] flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              <strong>Chưa đủ món phù hợp ở:</strong>{' '}
+              {daySummary.mealsNeedingFoods.map((mt) => MEAL_TYPE_LABELS[mt]).join(', ')}. Bạn có thể bấm <strong>Thêm món</strong> trong từng bữa để chủ động bổ sung từ thư viện thực phẩm.
+            </span>
+          </div>
+        )}
+
+        {/* Redistribution Controls & Unallocated Summary when meals are skipped or custom split active */}
+        {(daySummary.skippedMealCount > 0 ||
+          selectedDay.redistributionMode !== 'SMART_BALANCE' ||
+          hasUnallocated ||
+          selectedDay.redistributionWarnings.length > 0) && (
+          <div className="rounded-xl border border-slate-200 bg-[#F3F6F5]/70 p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-[#176B57]" />
+                Phân bổ lại kế hoạch ({daySummary.skippedMealCount} bữa đã bỏ ·{' '}
+                {daySummary.activeMealCount} bữa hoạt động)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'SMART_BALANCE', label: 'Tự động cân bằng' },
+                    { id: 'MAIN_MEAL_PRIORITY', label: 'Ưu tiên bữa chính' },
+                    { id: 'CUSTOM_DISTRIBUTION', label: 'Phân bổ thủ công' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      onChangeDayRedistribution(
+                        selectedDay.date,
+                        m.id,
+                        m.id === 'CUSTOM_DISTRIBUTION' ? currentCustomPcts : null
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+                      selectedDay.redistributionMode === m.id
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {selectedDay.redistributionMode === 'CUSTOM_DISTRIBUTION' &&
+              activeMealTypes.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {activeMealTypes.map((mt) => {
+                    const pct = currentCustomPcts[mt] ?? 0;
+                    const mealObj = selectedDay.meals.find((m) => m.mealType === mt);
+                    return (
+                      <div key={mt} className="bg-white rounded-xl p-2.5 border border-slate-200/80 space-y-1">
+                        <div className="flex items-center justify-between font-semibold">
+                          <span>{MEAL_TYPE_LABELS[mt]}</span>
+                          <span className="text-[#176B57]">
+                            {pct}% ({mealObj?.targetSnapshot.targetEnergyKcal ?? 0} kcal)
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          disabled={activeMealTypes.length === 1}
+                          value={pct}
+                          onChange={(e) => {
+                            const next = rebalanceCustomRedistributionPercentages(
+                              activeMealTypes,
+                              currentCustomPcts,
+                              mt,
+                              Number(e.target.value)
+                            );
+                            onChangeDayRedistribution(
+                              selectedDay.date,
+                              'CUSTOM_DISTRIBUTION',
+                              next
+                            );
+                          }}
+                          className="w-full h-1.5 rounded-lg cursor-pointer"
+                          aria-label={`Tỷ lệ phân bổ ${MEAL_TYPE_LABELS[mt]}`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+            {hasUnallocated && (
+              <div className="rounded-xl bg-white border border-slate-200 p-3 text-slate-700">
+                <span className="font-semibold text-slate-900 block">
+                  Phần calo/macro chưa thể phân bổ hết trong giới hạn khẩu phần an toàn:
+                </span>
+                <p className="mt-0.5">
+                  <strong>{u.energyKcal} kcal</strong> · Protein{' '}
+                  <strong className="text-[#4D86C5]">{u.proteinG} g</strong> · Carb{' '}
+                  <strong className="text-[#54A987]">{u.carbohydrateG} g</strong> · Lipid{' '}
+                  <strong className="text-[#DDA649]">{u.fatG} g</strong>
+                </p>
+              </div>
+            )}
+
+            {selectedDay.redistributionWarnings.map((w, idx) => (
+              <div key={idx} className="flex items-start gap-1.5 text-slate-600">
+                <Info className="w-3.5 h-3.5 text-[#176B57] shrink-0 mt-0.5" />
+                <span>{w}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Expandable Micronutrients Overview (compact on mobile, honest about missing data!) */}
+        <div className="border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={() => setShowMicroDetails((v) => !v)}
+            aria-expanded={showMicroDetails}
+            className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 hover:text-[#176B57]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#176B57]" />
+              Vi chất dự kiến trong ngày ({daySummary.micronutrients.coveredNutrientsCount}/
+              {daySummary.micronutrients.totalNutrientsCount} vi chất có dữ liệu)
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#176B57]">
+              {showMicroDetails ? 'Thu gọn' : 'Mở chi tiết'}
+              {showMicroDetails ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </span>
+          </button>
+
+          {showMicroDetails && (
+            <div className="mt-3 space-y-2.5">
+              {daySummary.micronutrients.hasIncompleteMicronutrientData && (
+                <div className="rounded-xl bg-[#E5AD52]/10 border border-[#E5AD52]/40 px-3 py-2 text-[11px] text-[#8c5d12]">
+                  <strong>Dữ liệu vi chất chưa đầy đủ:</strong> Một số món chưa có dữ liệu đầy đủ cho toàn bộ 24 vi chất (ví dụ Biotin, Iốt không có trong USDA SR Legacy 2018-04). Không coi dữ liệu thiếu là 0 và không kết luận thực đơn &ldquo;đủ dinh dưỡng&rdquo; toàn diện.
+                </div>
+              )}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                {daySummary.micronutrients.highlights.map((mh) => (
+                  <div
+                    key={mh.nutrientId}
+                    className="rounded-xl bg-[#F3F6F5] p-2.5 space-y-0.5"
+                  >
+                    <span className="text-[10px] text-slate-500 block truncate">
+                      {mh.shortLabel} ({mh.coveredItemCount}/{mh.totalItemCount} món)
+                    </span>
+                    <strong className="text-xs text-slate-900 block">
+                      {mh.totalKnown !== null
+                        ? formatMicronutrientAmount(mh.totalKnown, mh.unit)
+                        : 'Chưa có dữ liệu'}
+                    </strong>
+                    {mh.percentOfRef !== null && mh.refKind && (
+                      <span className="text-[10px] text-[#176B57] font-medium">
+                        ~{mh.percentOfRef}% {mh.refKind}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Planned Meals List */}
+      <div className="space-y-4">
+        {selectedDay.meals.map((meal) => {
+          const isSkipped = meal.status === 'skipped';
+          const mealSum = sumPlannedMealNutrients(meal.items);
+          const activeTarget = meal.targetSnapshot;
+          const kcalDiff = Math.round(mealSum.totals.energyKcal - activeTarget.targetEnergyKcal);
+          const unloggedItems = meal.items.filter((it) => !it.diaryEntryId);
+
+          return (
+            <div
+              key={meal.mealId}
+              className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-colors ${
+                isSkipped
+                  ? 'bg-slate-50/90 border-slate-200/80'
+                  : 'bg-white border-slate-200/80'
+              }`}
+            >
+              {/* Meal Header */}
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 pb-3 border-b border-slate-100">
+                <div className="flex items-start gap-2.5">
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      isSkipped
+                        ? 'bg-slate-200 text-slate-500'
+                        : 'bg-[#176B57]/10 text-[#176B57]'
+                    }`}
+                  >
+                    <Utensils className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4
+                        className={`text-sm sm:text-base font-bold ${
+                          isSkipped ? 'text-slate-500' : 'text-slate-900'
+                        }`}
+                      >
+                        {meal.label}
+                      </h4>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          isSkipped
+                            ? 'bg-slate-200 text-slate-600'
+                            : 'bg-[#54A987]/15 text-[#176B57]'
+                        }`}
+                      >
+                        {isSkipped ? 'Đã bỏ trong kế hoạch' : 'Đang hoạt động'}
+                      </span>
+                      {meal.adjustedTarget && !isSkipped && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#4D86C5]/15 text-[#376ba6] text-[10px] font-semibold">
+                          Đã phân bổ lại
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {isSkipped ? (
+                        <>
+                          Mục tiêu gốc: {meal.originalTarget.targetEnergyKcal} kcal (đang bảo lưu{' '}
+                          {meal.items.length} món để khôi phục)
+                        </>
+                      ) : (
+                        <>
+                          Dự kiến: <strong className="text-slate-900">{mealSum.totals.energyKcal} kcal</strong> · Mục tiêu:{' '}
+                          <strong>{activeTarget.targetEnergyKcal} kcal</strong> (
+                          <span className={Math.abs(kcalDiff) > 80 ? 'text-[#8c5d12] font-semibold' : ''}>
+                            {fmtDiff(kcalDiff, 'kcal')}
+                          </span>
+                          ) · P {mealSum.totals.proteinG ?? '—'}g / C{' '}
+                          {mealSum.totals.carbohydrateG ?? '—'}g / L {mealSum.totals.fatG ?? '—'}g
+                          {meal.adjustedTarget && (
+                            <span className="block text-[11px] text-[#376ba6] mt-0.5">
+                              Mục tiêu sau phân bổ: <strong>{activeTarget.targetEnergyKcal} kcal</strong> · P{' '}
+                              {activeTarget.proteinTargetG}g / C {activeTarget.carbohydrateTargetG}g / L{' '}
+                              {activeTarget.fatTargetG}g
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Meal Action Buttons */}
+                <div className="flex flex-wrap items-center gap-1.5 no-print">
+                  {isSkipped ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRestoreMeal(selectedDay.date, meal.mealType);
+                        showToastMsg('ok', `Đã khôi phục ${meal.label} và tính lại mục tiêu.`);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Khôi phục bữa
+                    </button>
+                  ) : (
+                    <>
+                      {(Boolean(meal.adjustedTarget) || Math.abs(kcalDiff) >= 60) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fb = onRegenerateMeal(selectedDay.date, meal.mealType);
+                            if (!fb) return;
+                            const tone =
+                              fb.status === 'matched'
+                                ? 'ok'
+                                : fb.status === 'deviated'
+                                ? 'warn'
+                                : 'err';
+                            showToastMsg(tone, fb.message, fb.status === 'matched' ? 4500 : 7000);
+                          }}
+                          title="Cập nhật món ăn và khẩu phần bữa này theo mục tiêu kcal & Macro hiện tại"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#4D86C5]/15 hover:bg-[#4D86C5]/25 border border-[#4D86C5]/35 text-[#2d629b] text-xs font-semibold transition-colors"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Cập nhật món ăn
+                        </button>
+                      )}
+                      {unloggedItems.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={isSelectedDayFuture}
+                          onClick={() =>
+                            setConfirmEatenTarget({
+                              date: selectedDay.date,
+                              mealType: meal.mealType,
+                              mealLabel: meal.label,
+                              items: unloggedItems,
+                            })
+                          }
+                          title={
+                            isSelectedDayFuture
+                              ? 'Chỉ xác nhận đã ăn cho hôm nay hoặc ngày đã qua'
+                              : 'Xác nhận đã ăn toàn bộ các món chưa ghi của bữa này'
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Đã ăn cả bữa
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAddFoodMealType(meal.mealType)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Thêm món
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSkippingMeal(meal)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600"
+                      >
+                        <SkipForward className="w-3.5 h-3.5" />
+                        Bỏ bữa
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Skipped meal body note */}
+              {isSkipped ? (
+                <p className="text-xs text-slate-500">
+                  Bữa này đang bị bỏ trong kế hoạch thực đơn (không tính vào tổng ngày). Bấm <strong>Khôi phục bữa</strong> để lấy lại danh sách {meal.items.length} món đã lưu.
+                </p>
+              ) : (
+                <>
+                  {meal.emptyReason && (
+                    <div className="rounded-xl bg-[#E5AD52]/10 border border-[#E5AD52]/40 px-3 py-2 text-xs text-[#8c5d12]">
+                      {meal.emptyReason}
+                    </div>
+                  )}
+
+                  {meal.items.length === 0 ? (
+                    <div className="rounded-xl bg-[#F3F6F5] p-4 text-center space-y-2">
+                      <p className="text-xs text-slate-600">
+                        {meal.label} hiện chưa có món nào.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAddFoodMealType(meal.mealType)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] text-white text-xs font-semibold"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Chọn món từ thư viện
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {meal.items.map((item) => {
+                        const linkedDiaryItem = findLinkedDiaryItem(item.diaryEntryId);
+                        const isLogged = Boolean(item.diaryEntryId && linkedDiaryItem);
+
+                        return (
+                          <div
+                            key={item.stableItemId}
+                            className="py-3 first:pt-0 last:pb-0 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-semibold text-slate-900">
+                                  {item.foodSnapshot.name}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
+                                  {KIND_BADGE[item.foodSnapshot.kind] ?? item.foodSnapshot.categoryLabel}
+                                </span>
+                                {item.locked && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E5AD52]/20 text-[#8c5d12] text-[10px] font-semibold">
+                                    <Lock className="w-3 h-3" />
+                                    Đã khóa
+                                  </span>
+                                )}
+                                {isLogged && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#54A987]/20 text-[#176B57] text-[10px] font-semibold">
+                                    <Check className="w-3 h-3" />
+                                    Đã ghi vào nhật ký
+                                  </span>
+                                )}
+                              </div>
+
+                              <p className="text-xs text-slate-600">
+                                <strong>{item.portion.weightG} g</strong> ·{' '}
+                                <strong className="text-slate-900">
+                                  {item.nutritionSnapshot.energyKcal} kcal
+                                </strong>{' '}
+                                · <span className="text-[#4D86C5]">P {item.nutritionSnapshot.proteinG ?? '—'}g</span> ·{' '}
+                                <span className="text-[#54A987]">C {item.nutritionSnapshot.carbohydrateG ?? '—'}g</span> ·{' '}
+                                <span className="text-[#DDA649]">L {item.nutritionSnapshot.fatG ?? '—'}g</span>
+                              </p>
+
+                              {isLogged && linkedDiaryItem && (
+                                <p className="text-[11px] text-[#176B57]">
+                                  Thực tế đã ghi trong Nhật ký: <strong>{linkedDiaryItem.weightG} g</strong> (
+                                  <strong>{linkedDiaryItem.nutrientsSnapshot.energyKcal} kcal</strong>).{' '}
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenDiaryDate(selectedDay.date)}
+                                    className="font-semibold underline hover:text-[#135948]"
+                                  >
+                                    Mở trong Nhật ký →
+                                  </button>
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Item Actions */}
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0 no-print">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onToggleLockItem(selectedDay.date, meal.mealType, item.stableItemId)
+                                }
+                                aria-pressed={item.locked}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                                  item.locked
+                                    ? 'bg-[#E5AD52]/15 border-[#E5AD52]/60 text-[#8c5d12]'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                                title={item.locked ? 'Mở khóa món này' : 'Khóa món để giữ khi tạo lại'}
+                              >
+                                {item.locked ? (
+                                  <>
+                                    <Unlock className="w-3.5 h-3.5" />
+                                    Mở khóa
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="w-3.5 h-3.5" />
+                                    Khóa
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSwapTarget({
+                                    date: selectedDay.date,
+                                    mealType: meal.mealType,
+                                    mealLabel: meal.label,
+                                    mealTargetKcal: meal.targetSnapshot.targetEnergyKcal,
+                                    item,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#176B57] text-xs font-medium text-slate-700 hover:text-[#176B57]"
+                              >
+                                <ArrowLeftRight className="w-3.5 h-3.5" />
+                                Đổi món
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = onRemoveItemFromPlan({
+                                    date: selectedDay.date,
+                                    mealType: meal.mealType,
+                                    stableItemId: item.stableItemId,
+                                  });
+                                  if (!res.ok && res.error) {
+                                    showToastMsg('err', res.error);
+                                  }
+                                }}
+                                className="p-1.5 rounded-xl border border-slate-200 bg-white text-[#C76C58] hover:bg-[#C76C58]/10"
+                                title="Xóa món khỏi kế hoạch"
+                                aria-label={`Xóa ${item.foodSnapshot.name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+
+                              {!isLogged && (
+                                <button
+                                  type="button"
+                                  disabled={isSelectedDayFuture}
+                                  onClick={() =>
+                                    setConfirmEatenTarget({
+                                      date: selectedDay.date,
+                                      mealType: meal.mealType,
+                                      mealLabel: meal.label,
+                                      items: [item],
+                                    })
+                                  }
+                                  title={
+                                    isSelectedDayFuture
+                                      ? 'Không xác nhận đã ăn cho ngày tương lai'
+                                      : 'Xác nhận đã ăn món này và ghi vào nhật ký'
+                                  }
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  Đã ăn
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modals */}
+      <SwapPlannedItemModal
+        isOpen={Boolean(swapTarget)}
+        mealLabel={swapTarget?.mealLabel ?? ''}
+        mealTargetKcal={swapTarget?.mealTargetKcal ?? 0}
+        dayTargetKcal={selectedDay.targetSnapshot.targetEnergy}
+        oldItem={swapTarget?.item ?? null}
+        candidates={swapData.candidates}
+        emptyReason={swapData.emptyReason}
+        onClose={() => setSwapTarget(null)}
+        onConfirmSwap={(cand: SwapCandidatePreview, forceUnlock: boolean) => {
+          if (!swapTarget) return;
+          const res = onSwapItem({
+            date: swapTarget.date,
+            mealType: swapTarget.mealType,
+            stableItemId: swapTarget.item.stableItemId,
+            newFoodId: cand.foodId,
+            newWeightG: cand.suggestedPortion.weightG,
+            forceUnlock,
+          });
+          if (res.ok) {
+            setSwapTarget(null);
+            showToastMsg('ok', `Đã đổi sang ${cand.foodName} (${cand.suggestedPortion.weightG} g).`);
+          } else if (res.error) {
+            showToastMsg('err', res.error);
+          }
+        }}
+      />
+
+      <SkipPlannedMealModal
+        meal={skippingMeal}
+        currentMode={selectedDay.redistributionMode}
+        onClose={() => setSkippingMeal(null)}
+        onConfirmSkip={(mode) => {
+          if (!skippingMeal) return;
+          onSkipMeal(selectedDay.date, skippingMeal.mealType, mode);
+          showToastMsg(
+            'ok',
+            `Đã bỏ ${skippingMeal.label} trong kế hoạch và phân bổ lại cho các bữa còn lại.`
+          );
+          setSkippingMeal(null);
+        }}
+      />
+
+      <ConfirmEatenModal
+        isOpen={Boolean(confirmEatenTarget)}
+        date={confirmEatenTarget?.date ?? selectedDay.date}
+        mealType={confirmEatenTarget?.mealType ?? 'breakfast'}
+        mealLabel={confirmEatenTarget?.mealLabel ?? ''}
+        items={confirmEatenTarget?.items ?? []}
+        diaryForDate={diaryForSelectedDate}
+        isFutureDate={isSelectedDayFuture}
+        onClose={() => setConfirmEatenTarget(null)}
+        onConfirmItems={(entries) => {
+          if (!confirmEatenTarget) {
+            return { ok: false, succeededIds: [], failedItems: [] };
+          }
+          const res = onConfirmItemsToDiary({
+            date: confirmEatenTarget.date,
+            mealType: confirmEatenTarget.mealType,
+            items: entries,
+          });
+          if (res.ok) {
+            showToastMsg(
+              'ok',
+              `Đã ghi ${res.succeededIds.length} món vào ${confirmEatenTarget.mealLabel} ngày ${confirmEatenTarget.date} trong Nhật ký.`
+            );
+          }
+          return res;
+        }}
+      />
+
+      {showPdfPreview && (
+        <MealPlanPdfPreviewModal
+          mealPlan={mealPlan}
+          profile={profile}
+          onClose={() => setShowPdfPreview(false)}
+        />
+      )}
+
+      {addFoodMealType && (
+        <FoodSearchDialog
+          isOpen={Boolean(addFoodMealType)}
+          targetMealType={addFoodMealType}
+          allFoods={allFoods}
+          customRecipes={customRecipes}
+          favoriteFoodIds={preferences.favoriteFoodIds}
+          recentFoodIds={preferences.recentFoodIds}
+          onClose={() => setAddFoodMealType(null)}
+          onToggleFavorite={onToggleFavorite}
+          onAddFood={({ mealType, food, weightG, portionLabel }) => {
+            const res = onAddFoodToPlanMeal({
+              date: selectedDay.date,
+              mealType,
+              food,
+              weightG,
+              portionLabel,
+            });
+            if (res.ok) {
+              showToastMsg('ok', `Đã thêm ${food.name} (${weightG} g) vào kế hoạch ${MEAL_TYPE_LABELS[mealType]}.`);
+              setAddFoodMealType(null);
+            } else if (res.error) {
+              showToastMsg('err', res.error);
+            }
+          }}
+          onSaveCustomFood={onSaveCustomFood}
+          onSaveRecipe={onSaveRecipe}
+          onDeleteRecipe={onDeleteRecipe}
+        />
+      )}
+    </div>
+  );
+};

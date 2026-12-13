@@ -10,6 +10,7 @@ import {
   addPlannedItemToMeal,
   addSnackMealToDiary,
   attachHydrationLinkToMealItem,
+  attachPlannedItemLinkToMealItem,
   canAddFoodToMeal,
   completeMealInDiary,
   confirmPlannedItemAsEaten,
@@ -53,6 +54,22 @@ import {
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../data/micronutrientDefinitions';
 import {
+  addFoodToPlannedMeal as addFoodToMealPlanEngine,
+  applySwapPlannedItem,
+  changePlanDayRedistributionMode as changePlanDayRedistEngine,
+  generateSevenDayMealPlan,
+  markPlannedItemLinkedToDiary,
+  MealRegenerationFeedback,
+  reconcileMealPlanWithDiaries,
+  regenerateMealPlanDay as regenerateMealPlanDayEngine,
+  regenerateSinglePlannedMealWithFeedback as regenerateSinglePlannedMealWithFeedbackEngine,
+  removePlannedItemFromMealPlan,
+  restorePlannedMeal as restorePlannedMealEngine,
+  skipPlannedMeal as skipPlannedMealEngine,
+  toggleLockPlannedItem as toggleLockPlannedItemEngine,
+} from '../lib/planner/mealPlannerEngine';
+import { customRecipeToPlannerFood } from '../lib/planner/allergySafety';
+import {
   AppSettingsV2,
   ensureV2StorageMigration,
   exportAllDataJson,
@@ -66,6 +83,7 @@ import {
   loadFoodPreferences,
   loadHydrationLogs,
   loadHydrationSettings,
+  loadMealPlan,
   normalizeTrackedMicronutrientIds,
   saveAppSettingsV2,
   saveCustomFoods,
@@ -74,6 +92,7 @@ import {
   saveFoodPreferences,
   saveHydrationLogs,
   saveHydrationSettings,
+  saveMealPlan,
   validateAndImportDataJson,
 } from '../services/storageV2';
 import {
@@ -90,6 +109,7 @@ import {
   DailyHydrationLog,
   HydrationGoalSettings,
 } from '../types/hydration';
+import { MealPlan, MealPlanRepetitionMode } from '../types/mealPlan';
 import { MicronutrientId } from '../types/micronutrients';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { UserProfile } from '../types/user';
@@ -113,6 +133,7 @@ function hasTodayPlanSnapshotChanged(a: DailyDiary, b: DailyDiary): boolean {
     const mB = b.meals[i];
     if (
       mA.mealType !== mB.mealType ||
+      mA.originalTarget.percentageOfDay !== mB.originalTarget.percentageOfDay ||
       mA.originalTarget.targetEnergyKcal !== mB.originalTarget.targetEnergyKcal ||
       mA.originalTarget.proteinTargetG !== mB.originalTarget.proteinTargetG ||
       mA.originalTarget.carbohydrateTargetG !== mB.originalTarget.carbohydrateTargetG ||
@@ -150,20 +171,36 @@ export function useFoodDiary(
   const [hydrationSettings, setHydrationSettings] = useState<HydrationGoalSettings>(() =>
     loadHydrationSettings()
   );
+  const [mealPlan, setMealPlan] = useState<MealPlan | null>(() =>
+    reconcileMealPlanWithDiaries(loadMealPlan(), loadDiaries())
+  );
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
 
-  // Live refs so rapid back-to-back mutations (e.g., logging 2 identical glasses of milk)
-  // always validate against the latest state without stale-closure races.
+  // Live refs so rapid back-to-back mutations (e.g., logging 2 identical glasses of milk
+  // or confirming planned items rapidly) always validate against latest state without stale-closure races.
   const diariesRef = useRef<Record<string, DailyDiary>>(diaries);
   diariesRef.current = diaries;
   const hydrationLogsRef = useRef<Record<string, DailyHydrationLog>>(hydrationLogs);
   hydrationLogsRef.current = hydrationLogs;
+  const mealPlanRef = useRef<MealPlan | null>(mealPlan);
+  mealPlanRef.current = mealPlan;
   const hydrationLinkSeqRef = useRef<number>(0);
 
   useEffect(() => {
     const res = saveDiaries(diaries);
     if (!res.ok && res.error) setStorageWarning(res.error);
+    // Keep v0.4 MealPlan diary links synchronized whenever diary entries are edited or deleted
+    setMealPlan((prev) => {
+      if (!prev) return prev;
+      const reconciled = reconcileMealPlanWithDiaries(prev, diaries);
+      return reconciled ?? prev;
+    });
   }, [diaries]);
+
+  useEffect(() => {
+    const res = saveMealPlan(mealPlan);
+    if (!res.ok && res.error) setStorageWarning(res.error);
+  }, [mealPlan]);
 
   useEffect(() => {
     saveHydrationLogs(hydrationLogs);
@@ -208,25 +245,37 @@ export function useFoodDiary(
     [allFoods, preferences]
   );
 
-  const prevMacroOverrideKeyRef = useRef<string>(
-    JSON.stringify(profile.macroOverride ?? null)
+  const prevPlanSyncKeyRef = useRef<string>(
+    JSON.stringify({
+      macroOverride: profile.macroOverride ?? null,
+      mealsPerDay: profile.mealsPerDay,
+      mealEnergyPercentages: profile.mealEnergyPercentages ?? null,
+      goal: profile.goal,
+      weightChangeRateKgPerWeek: profile.weightChangeRateKgPerWeek ?? null,
+    })
   );
 
   // Persist today's updated macro/energy/meal-split snapshot to LocalStorage immediately
-  // when user edits Macro sliders or Profile, even without logging another food.
-  // NEVER touches past days, completed days, or when profile is invalid/blocked.
+  // when user edits Macro sliders, meal percentages, goal, or weight-change pace,
+  // even without logging another food. NEVER touches past days, completed days, or blocked profiles.
   useEffect(() => {
     if (isProfileBlocked) return;
-    const currentMacroKey = JSON.stringify(profile.macroOverride ?? null);
-    const macroJustChanged = currentMacroKey !== prevMacroOverrideKeyRef.current;
-    prevMacroOverrideKeyRef.current = currentMacroKey;
+    const currentSyncKey = JSON.stringify({
+      macroOverride: profile.macroOverride ?? null,
+      mealsPerDay: profile.mealsPerDay,
+      mealEnergyPercentages: profile.mealEnergyPercentages ?? null,
+      goal: profile.goal,
+      weightChangeRateKgPerWeek: profile.weightChangeRateKgPerWeek ?? null,
+    });
+    const planConfigJustChanged = currentSyncKey !== prevPlanSyncKeyRef.current;
+    prevPlanSyncKeyRef.current = currentSyncKey;
 
     setDiaries((prev) => {
       const existingToday = prev[todayStr];
       if (!existingToday) {
         // If user explicitly changed macro ratio today even before logging any food,
         // save today's snapshot so closing/reloading or moving to next day preserves it.
-        if (macroJustChanged && profile.macroOverride !== null) {
+        if (planConfigJustChanged && profile.macroOverride !== null) {
           const created = createDailyDiary(todayStr, profile, plan, appSettings.timezone);
           const redistributed = applyRedistributionToDiary(
             created,
@@ -1145,6 +1194,471 @@ export function useFoodDiary(
     [hydrationLogs]
   );
 
+  // --- v0.4 Smart Meal Planner (7 / 14 / 30 days) Actions ---
+  const createOrGenerateMealPlan = useCallback(
+    (params: {
+      startDate: string;
+      durationDays?: 7 | 14 | 30;
+      repetitionMode: MealPlanRepetitionMode;
+      preserveLockedFromCurrent?: boolean;
+    }): { ok: boolean; error?: string } => {
+      const durationDays = params.durationDays ?? 7;
+      const res = generateSevenDayMealPlan({
+        profile,
+        planSummary: plan,
+        startDate: params.startDate,
+        timezone: appSettings.timezone,
+        durationDays,
+        allFoods,
+        customRecipes,
+        preferences,
+        repetitionMode: params.repetitionMode,
+        existingPlan: params.preserveLockedFromCurrent ? mealPlanRef.current : null,
+      });
+      if (!res.ok || !res.mealPlan) {
+        return { ok: false, error: res.error };
+      }
+      const reconciled = reconcileMealPlanWithDiaries(res.mealPlan, diariesRef.current);
+      const saveRes = saveMealPlan(reconciled);
+      if (!saveRes.ok) {
+        if (saveRes.error) setStorageWarning(saveRes.error);
+        return { ok: false, error: saveRes.error };
+      }
+      mealPlanRef.current = reconciled;
+      setMealPlan(reconciled);
+      return { ok: true };
+    },
+    [profile, plan, appSettings.timezone, allFoods, customRecipes, preferences]
+  );
+
+  const regenerateAllMealPlanDays = useCallback((): { ok: boolean; error?: string } => {
+    const cur = mealPlanRef.current;
+    if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
+    const safeDuration: 7 | 14 | 30 =
+      cur.durationDays === 30 ? 30 : cur.durationDays === 14 ? 14 : 7;
+    return createOrGenerateMealPlan({
+      startDate: cur.startDate,
+      durationDays: safeDuration,
+      repetitionMode: cur.preferencesSnapshot.repetitionMode,
+      preserveLockedFromCurrent: true,
+    });
+  }, [createOrGenerateMealPlan]);
+
+  const regenerateSingleMealPlanDay = useCallback(
+    (date: string) => {
+      setMealPlan((prev) => {
+        if (!prev) return prev;
+        const next = regenerateMealPlanDayEngine({
+          mealPlan: prev,
+          date,
+          allFoods,
+          customRecipes,
+          preferences,
+        });
+        const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
+        mealPlanRef.current = reconciled;
+        return reconciled;
+      });
+    },
+    [allFoods, customRecipes, preferences]
+  );
+
+  const regenerateSingleMealInMealPlan = useCallback(
+    (date: string, mealType: MealTypeId): MealRegenerationFeedback | null => {
+      const prev = mealPlanRef.current;
+      if (!prev) return null;
+      const { mealPlan: next, feedback } = regenerateSinglePlannedMealWithFeedbackEngine({
+        mealPlan: prev,
+        date,
+        mealType,
+        allFoods,
+        customRecipes,
+        preferences,
+      });
+      const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
+      if (reconciled) {
+        saveMealPlan(reconciled);
+        mealPlanRef.current = reconciled;
+        setMealPlan(reconciled);
+      }
+      return feedback;
+    },
+    [allFoods, customRecipes, preferences]
+  );
+
+  const swapMealPlanItem = useCallback(
+    (params: {
+      date: string;
+      mealType: MealTypeId;
+      stableItemId: string;
+      newFoodId: string;
+      newWeightG: number;
+      forceUnlock?: boolean;
+    }): { ok: boolean; error?: string } => {
+      const cur = mealPlanRef.current;
+      if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
+      const recipe = params.newFoodId.startsWith('recipe_')
+        ? customRecipes.find((r) => `recipe_${r.id}` === params.newFoodId) ?? null
+        : null;
+      const newFood = recipe
+        ? customRecipeToPlannerFood(recipe)
+        : allFoods.find((f) => f.id === params.newFoodId) ?? null;
+      if (!newFood) {
+        return { ok: false, error: 'Không tìm thấy món thay thế trong thư viện.' };
+      }
+      const res = applySwapPlannedItem({
+        mealPlan: cur,
+        date: params.date,
+        mealType: params.mealType,
+        stableItemId: params.stableItemId,
+        newFood,
+        newWeightG: params.newWeightG,
+        recipe,
+        forceUnlock: params.forceUnlock,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      mealPlanRef.current = res.mealPlan;
+      setMealPlan(res.mealPlan);
+      return { ok: true };
+    },
+    [allFoods, customRecipes]
+  );
+
+  const toggleLockMealPlanItem = useCallback(
+    (date: string, mealType: MealTypeId, stableItemId: string) => {
+      setMealPlan((prev) => {
+        if (!prev) return prev;
+        const next = toggleLockPlannedItemEngine(prev, date, mealType, stableItemId);
+        mealPlanRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
+  const addFoodToMealPlanMeal = useCallback(
+    (params: {
+      date: string;
+      mealType: MealTypeId;
+      food: Food;
+      weightG: number;
+      portionLabel?: string;
+    }): { ok: boolean; error?: string } => {
+      const cur = mealPlanRef.current;
+      if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
+      const res = addFoodToMealPlanEngine({
+        mealPlan: cur,
+        date: params.date,
+        mealType: params.mealType,
+        food: params.food,
+        weightG: params.weightG,
+        portionLabel: params.portionLabel,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      mealPlanRef.current = res.mealPlan;
+      setMealPlan(res.mealPlan);
+      return { ok: true };
+    },
+    []
+  );
+
+  const removeItemFromMealPlan = useCallback(
+    (params: {
+      date: string;
+      mealType: MealTypeId;
+      stableItemId: string;
+      forceUnlock?: boolean;
+    }): { ok: boolean; error?: string } => {
+      const cur = mealPlanRef.current;
+      if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
+      const res = removePlannedItemFromMealPlan({
+        mealPlan: cur,
+        ...params,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      mealPlanRef.current = res.mealPlan;
+      setMealPlan(res.mealPlan);
+      return { ok: true };
+    },
+    []
+  );
+
+  const skipMealInMealPlan = useCallback(
+    (
+      date: string,
+      mealType: MealTypeId,
+      mode?: RedistributionMode,
+      customPercentages?: Record<string, number> | null
+    ) => {
+      setMealPlan((prev) => {
+        if (!prev) return prev;
+        const next = skipPlannedMealEngine({
+          mealPlan: prev,
+          date,
+          mealType,
+          mode,
+          customPercentages,
+        });
+        mealPlanRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
+  const restoreMealInMealPlan = useCallback((date: string, mealType: MealTypeId) => {
+    setMealPlan((prev) => {
+      if (!prev) return prev;
+      const next = restorePlannedMealEngine(prev, date, mealType);
+      mealPlanRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const changeMealPlanDayRedistribution = useCallback(
+    (
+      date: string,
+      mode: RedistributionMode,
+      customPercentages?: Record<string, number> | null
+    ) => {
+      setMealPlan((prev) => {
+        if (!prev) return prev;
+        const next = changePlanDayRedistEngine(prev, date, mode, customPercentages);
+        mealPlanRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
+  const deleteMealPlan = useCallback(() => {
+    mealPlanRef.current = null;
+    setMealPlan(null);
+    saveMealPlan(null);
+  }, []);
+
+  /**
+   * Idempotently confirms a single planned item as eaten and logs (or links) it in DailyDiary.
+   * - Rejects future dates and COMPLETED/SKIPPED meals cleanly.
+   * - Never creates duplicate entries on rapid clicks, reloads, or retries.
+   * - Persists to storage BEFORE marking the planned item as linked (partial-save safety).
+   */
+  const confirmMealPlanItemToDiary = useCallback(
+    (params: {
+      date: string;
+      mealType: MealTypeId;
+      stableItemId: string;
+      actualWeightG: number;
+      linkExistingMealItemId?: string | null;
+    }): { ok: boolean; error?: string; diaryEntryId?: string } => {
+      const curPlan = mealPlanRef.current;
+      if (!curPlan) return { ok: false, error: 'Không tìm thấy thực đơn hiện tại.' };
+
+      if (isFutureDateString(params.date, appSettings.timezone)) {
+        return {
+          ok: false,
+          error:
+            'Không thể xác nhận đã ăn cho ngày tương lai. Nhật ký chỉ ghi nhận bữa ăn của hôm nay hoặc ngày đã qua.',
+        };
+      }
+
+      if (!Number.isFinite(params.actualWeightG) || params.actualWeightG <= 0) {
+        return { ok: false, error: 'Khối lượng thực tế phải lớn hơn 0 g.' };
+      }
+
+      const day = curPlan.days.find((d) => d.date === params.date);
+      const meal = day?.meals.find((m) => m.mealType === params.mealType);
+      const plannedItem = meal?.items.find((it) => it.stableItemId === params.stableItemId);
+      if (!day || !meal || !plannedItem) {
+        return { ok: false, error: 'Không tìm thấy món cần xác nhận trong thực đơn.' };
+      }
+
+      const baseDiary = ensureDiaryForMutation(diariesRef.current, params.date);
+
+      // 1. Idempotency check: if already logged in diary with this stableItemId or diaryEntryId, reuse it!
+      const targetDiaryMeal = baseDiary.meals.find((m) => m.mealType === params.mealType);
+      const alreadyLogged = targetDiaryMeal?.items.find(
+        (it) =>
+          it.plannedItemId === plannedItem.stableItemId ||
+          (plannedItem.diaryEntryId && it.id === plannedItem.diaryEntryId)
+      );
+      if (alreadyLogged) {
+        const syncedPlan = markPlannedItemLinkedToDiary({
+          mealPlan: curPlan,
+          date: params.date,
+          mealType: params.mealType,
+          stableItemId: plannedItem.stableItemId,
+          diaryEntryId: alreadyLogged.id,
+        });
+        mealPlanRef.current = syncedPlan;
+        setMealPlan(syncedPlan);
+        return { ok: true, diaryEntryId: alreadyLogged.id };
+      }
+
+      // 2. Option A: User explicitly chose to link to an existing manual diary record
+      if (params.linkExistingMealItemId) {
+        const existingManual = targetDiaryMeal?.items.find(
+          (it) => it.id === params.linkExistingMealItemId
+        );
+        if (!existingManual) {
+          return { ok: false, error: 'Bản ghi nhật ký được chọn để liên kết không còn tồn tại.' };
+        }
+        const linkedDiary = applyRedistributionToDiary(
+          attachPlannedItemLinkToMealItem(
+            baseDiary,
+            params.mealType,
+            existingManual.id,
+            plannedItem.stableItemId,
+            curPlan.id
+          ),
+          redistributionOpts(baseDiary)
+        );
+        const nextDiaries = { ...diariesRef.current, [params.date]: linkedDiary };
+        const persisted = saveDiaries(nextDiaries);
+        if (!persisted.ok) {
+          if (persisted.error) setStorageWarning(persisted.error);
+          return { ok: false, error: persisted.error ?? 'Lỗi lưu nhật ký.' };
+        }
+        diariesRef.current = nextDiaries;
+        setDiaries(nextDiaries);
+
+        const nextPlan = markPlannedItemLinkedToDiary({
+          mealPlan: curPlan,
+          date: params.date,
+          mealType: params.mealType,
+          stableItemId: plannedItem.stableItemId,
+          diaryEntryId: existingManual.id,
+        });
+        saveMealPlan(nextPlan);
+        mealPlanRef.current = nextPlan;
+        setMealPlan(nextPlan);
+        return { ok: true, diaryEntryId: existingManual.id };
+      }
+
+      // 3. Option B: Create a fresh MealItem in DailyDiary using exact diary validation & snapshot model
+      const eligibility = canAddFoodToMeal(baseDiary, params.mealType);
+      if (!eligibility.ok) {
+        return { ok: false, error: eligibility.error };
+      }
+
+      const catalogFood = allFoods.find((f) => f.id === plannedItem.foodId);
+      const recipe = plannedItem.recipeId
+        ? customRecipes.find((r) => r.id === plannedItem.recipeId) ?? null
+        : null;
+      const foodForLog: Food =
+        catalogFood ??
+        (recipe ? customRecipeToPlannerFood(recipe) : {
+          id: plannedItem.foodSnapshot.id,
+          name: plannedItem.foodSnapshot.name,
+          aliases: [],
+          category: plannedItem.foodSnapshot.category,
+          preparationState: plannedItem.foodSnapshot.preparationState,
+          nutrientsPer100g: plannedItem.foodSnapshot.nutrientsPer100g,
+          portions: [],
+          source: plannedItem.foodSnapshot.source,
+          dataVersion: plannedItem.foodSnapshot.dataVersion,
+          verificationStatus: plannedItem.foodSnapshot.verificationStatus,
+          isCustom: plannedItem.foodSnapshot.kind === 'custom_recipe',
+          incompleteMacros: plannedItem.incompleteMacros,
+        });
+
+      const newMealItem = createMealItemFromFood({
+        food: foodForLog,
+        weightG: params.actualWeightG,
+        quantity: params.actualWeightG,
+        portionId: null,
+        portionLabel:
+          Math.abs(params.actualWeightG - plannedItem.portion.weightG) < 0.5
+            ? plannedItem.portion.portionLabel ?? undefined
+            : `${Math.round(params.actualWeightG * 10) / 10} g`,
+        entryMethod: 'planned_confirmed',
+        plannedItemId: plannedItem.stableItemId,
+        mealPlanId: curPlan.id,
+      });
+
+      const modifiedDiary = addMealItemToDiary(baseDiary, params.mealType, newMealItem, {
+        allowRapidDuplicate: true,
+      });
+      const redistributed = applyRedistributionToDiary(
+        modifiedDiary,
+        redistributionOpts(modifiedDiary)
+      );
+      const nextDiaries = { ...diariesRef.current, [params.date]: redistributed };
+      const persisted = saveDiaries(nextDiaries);
+      if (!persisted.ok) {
+        if (persisted.error) setStorageWarning(persisted.error);
+        return { ok: false, error: persisted.error ?? 'Lỗi lưu bản ghi vào nhật ký.' };
+      }
+
+      diariesRef.current = nextDiaries;
+      setDiaries(nextDiaries);
+
+      const nextPlan = markPlannedItemLinkedToDiary({
+        mealPlan: curPlan,
+        date: params.date,
+        mealType: params.mealType,
+        stableItemId: plannedItem.stableItemId,
+        diaryEntryId: newMealItem.id,
+      });
+      saveMealPlan(nextPlan);
+      mealPlanRef.current = nextPlan;
+      setMealPlan(nextPlan);
+
+      return { ok: true, diaryEntryId: newMealItem.id };
+    },
+    [appSettings.timezone, allFoods, customRecipes, ensureDiaryForMutation, redistributionOpts]
+  );
+
+  /**
+   * Confirms multiple items in a meal (whole-meal confirmation) with strict partial-failure tracking:
+   * Only items actually persisted to diaries get marked linked; failed items are reported clearly for safe retry.
+   */
+  const confirmMealPlanWholeMealToDiary = useCallback(
+    (params: {
+      date: string;
+      mealType: MealTypeId;
+      items: Array<{
+        stableItemId: string;
+        foodName: string;
+        actualWeightG: number;
+        linkExistingMealItemId?: string | null;
+      }>;
+    }): {
+      ok: boolean;
+      succeededIds: string[];
+      failedItems: Array<{ stableItemId: string; foodName: string; error: string }>;
+    } => {
+      const succeededIds: string[] = [];
+      const failedItems: Array<{ stableItemId: string; foodName: string; error: string }> = [];
+
+      for (const entry of params.items) {
+        const res = confirmMealPlanItemToDiary({
+          date: params.date,
+          mealType: params.mealType,
+          stableItemId: entry.stableItemId,
+          actualWeightG: entry.actualWeightG,
+          linkExistingMealItemId: entry.linkExistingMealItemId,
+        });
+        if (res.ok) {
+          succeededIds.push(entry.stableItemId);
+        } else {
+          failedItems.push({
+            stableItemId: entry.stableItemId,
+            foodName: entry.foodName,
+            error: res.error ?? 'Không thể lưu món này vào nhật ký.',
+          });
+        }
+      }
+
+      return {
+        ok: failedItems.length === 0,
+        succeededIds,
+        failedItems,
+      };
+    },
+    [confirmMealPlanItemToDiary]
+  );
+
   const importJsonBackup = useCallback(
     (rawJson: string) => {
       const res = validateAndImportDataJson(rawJson);
@@ -1152,15 +1666,21 @@ export function useFoodDiary(
         if (onProfileImported) {
           onProfileImported(res.imported.profile);
         }
+        diariesRef.current = res.imported.diaries;
         setDiaries(res.imported.diaries);
         setCustomFoods(res.imported.customFoods);
         setCustomRecipes(res.imported.customRecipes);
         setPreferences(res.imported.preferences);
         setAppSettings(res.imported.appSettings);
-        setHydrationLogs(res.imported.hydrationLogs ?? {});
+        const nextHyd = res.imported.hydrationLogs ?? {};
+        hydrationLogsRef.current = nextHyd;
+        setHydrationLogs(nextHyd);
         if (res.imported.hydrationSettings) {
           setHydrationSettings(res.imported.hydrationSettings);
         }
+        const nextPlan = res.imported.mealPlan ?? null;
+        mealPlanRef.current = nextPlan;
+        setMealPlan(nextPlan);
       }
       return res;
     },
@@ -1233,5 +1753,21 @@ export function useFoodDiary(
     exportMicronutrientsCsv,
     exportHydrationCsv,
     importJsonBackup,
+    // v0.4 Smart Meal Planner
+    mealPlan,
+    createOrGenerateMealPlan,
+    regenerateAllMealPlanDays,
+    regenerateSingleMealPlanDay,
+    regenerateSingleMealInMealPlan,
+    swapMealPlanItem,
+    toggleLockMealPlanItem,
+    addFoodToMealPlanMeal,
+    removeItemFromMealPlan,
+    skipMealInMealPlan,
+    restoreMealInMealPlan,
+    changeMealPlanDayRedistribution,
+    deleteMealPlan,
+    confirmMealPlanItemToDiary,
+    confirmMealPlanWholeMealToDiary,
   };
 }

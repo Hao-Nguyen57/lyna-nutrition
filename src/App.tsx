@@ -7,6 +7,7 @@ import { DashboardLayout, NavTabId } from './layouts/DashboardLayout';
 import { FoodDiaryPage } from './pages/FoodDiaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { KnowledgePage } from './pages/KnowledgePage';
+import { MealPlannerPage } from './pages/MealPlannerPage';
 import { MicronutrientsPage } from './pages/MicronutrientsPage';
 import { NutritionNeedsPage } from './pages/NutritionNeedsPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -26,6 +27,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
   const [portionsSubView, setPortionsSubView] = useState<'all' | 'portions' | 'meals'>('all');
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
+  const [plannerFocusDate, setPlannerFocusDate] = useState<string | null>(null);
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
@@ -82,6 +84,11 @@ export function App() {
     setPendingScrollId('macro-progress-section');
   };
 
+  const handleOpenMealPlanner = (date?: string) => {
+    if (date) setPlannerFocusDate(date);
+    setActiveTab('planner');
+  };
+
   const handleCopySummary = async () => {
     if (blocked) return false;
     const text = buildNutritionSummaryText(profile, plan, portions, mealDistribution);
@@ -131,7 +138,16 @@ export function App() {
           todayHydrationSummary={diaryState.todayHydrationSummary}
           todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
-          onChangeGoal={(goal) => updateProfile({ goal, macroOverride: null })}
+          onChangeGoal={(goal) =>
+            updateProfile({
+              goal,
+              macroOverride: null,
+              ...(goal === 'maintain' ? { weightChangeRateKgPerWeek: null } : {}),
+            })
+          }
+          onChangeWeightRate={(weightChangeRateKgPerWeek) =>
+            updateProfile({ weightChangeRateKgPerWeek })
+          }
           onNavigate={handleNavigate}
         />
       )}
@@ -158,6 +174,9 @@ export function App() {
             diaryState.setAppSettings((prev) => ({ ...prev, macroDisplayMode }))
           }
           onOpenMacroAdjust={handleSwitchToMacroAdjust}
+          hasMealPlan={Boolean(diaryState.mealPlan)}
+          mealPlanDurationDays={diaryState.mealPlan?.durationDays ?? null}
+          onOpenMealPlanner={handleOpenMealPlanner}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
           onUpdateItemWeight={diaryState.updateItemWeight}
           onRemoveItem={diaryState.removeItem}
@@ -186,6 +205,49 @@ export function App() {
           onUpdateHydrationEntry={diaryState.updateHydrationEntry}
           onRemoveHydrationEntry={diaryState.removeHydrationEntry}
           onLinkExistingMealItemToHydration={diaryState.linkExistingMealItemToHydration}
+        />
+      )}
+
+      {!blocked && activeTab === 'planner' && (
+        <MealPlannerPage
+          profile={profile}
+          planSummary={plan}
+          todayStr={diaryState.todayStr}
+          timezone={diaryState.appSettings.timezone}
+          mealPlan={diaryState.mealPlan}
+          diaries={diaryState.diaries}
+          allFoods={diaryState.allFoods}
+          customRecipes={diaryState.customRecipes}
+          preferences={diaryState.preferences}
+          trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          storageWarning={diaryState.storageWarning}
+          onCreatePlan={diaryState.createOrGenerateMealPlan}
+          onRegenerateAll={diaryState.regenerateAllMealPlanDays}
+          onRegenerateDay={diaryState.regenerateSingleMealPlanDay}
+          onRegenerateMeal={diaryState.regenerateSingleMealInMealPlan}
+          onSwapItem={diaryState.swapMealPlanItem}
+          onToggleLockItem={diaryState.toggleLockMealPlanItem}
+          onAddFoodToPlanMeal={diaryState.addFoodToMealPlanMeal}
+          onRemoveItemFromPlan={diaryState.removeItemFromMealPlan}
+          onSkipMeal={diaryState.skipMealInMealPlan}
+          onRestoreMeal={diaryState.restoreMealInMealPlan}
+          onChangeDayRedistribution={diaryState.changeMealPlanDayRedistribution}
+          onDeletePlan={diaryState.deleteMealPlan}
+          onConfirmItemsToDiary={diaryState.confirmMealPlanWholeMealToDiary}
+          onToggleFavorite={diaryState.toggleFavoriteFood}
+          onSaveCustomFood={diaryState.addCustomFood}
+          onSaveRecipe={diaryState.saveRecipe}
+          onDeleteRecipe={diaryState.deleteRecipe}
+          onUpdateProfile={updateProfile}
+          initialFocusDate={plannerFocusDate}
+          onConsumeFocusDate={() => setPlannerFocusDate(null)}
+          onOpenDiaryDate={(date) => {
+            diaryState.setSelectedDate(date);
+            setActiveTab('diary');
+          }}
+          onNavigateProfile={() => setActiveTab('profile')}
+          onNavigateMacroAdjust={handleSwitchToMacroAdjust}
+          onNavigateMealDistribution={() => handleNavigate('meals')}
         />
       )}
 
@@ -245,7 +307,11 @@ export function App() {
           profile={profile}
           plan={plan}
           onChangeMacroOverride={(macroOverride) => updateProfile({ macroOverride })}
+          onChangeWeightRate={(weightChangeRateKgPerWeek) =>
+            updateProfile({ weightChangeRateKgPerWeek })
+          }
           onOpenMacroProgress={handleSwitchToMacroProgress}
+          onOpenMealPlanner={() => handleOpenMealPlanner()}
         />
       )}
 
@@ -256,6 +322,7 @@ export function App() {
           mealDistribution={mealDistribution}
           initialSubView={portionsSubView}
           onUpdateProfile={updateProfile}
+          onOpenMealPlanner={() => handleOpenMealPlanner()}
         />
       )}
 

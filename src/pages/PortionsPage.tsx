@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Apple, LayoutGrid, UtensilsCrossed } from 'lucide-react';
+import { Apple, CalendarRange, LayoutGrid, UtensilsCrossed } from 'lucide-react';
 import { DEFAULT_FOOD_IDS_BY_GROUP, FOOD_GROUPS, VIETNAMESE_FOODS } from '../data/foods';
 import { DailyPortionPlan, FoodGroupId } from '../types/food';
 import { MealDistributionResult } from '../types/meal';
@@ -15,6 +15,7 @@ interface PortionsPageProps {
   mealDistribution: MealDistributionResult;
   initialSubView?: PortionsSubView;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
+  onOpenMealPlanner?: () => void;
 }
 
 export const PortionsPage: React.FC<PortionsPageProps> = ({
@@ -23,6 +24,7 @@ export const PortionsPage: React.FC<PortionsPageProps> = ({
   mealDistribution,
   initialSubView = 'all',
   onUpdateProfile,
+  onOpenMealPlanner,
 }) => {
   const [subView, setSubView] = useState<PortionsSubView>(initialSubView);
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('all');
@@ -87,6 +89,17 @@ export const PortionsPage: React.FC<PortionsPageProps> = ({
             );
           })}
         </div>
+
+        {onOpenMealPlanner && (
+          <button
+            type="button"
+            onClick={onOpenMealPlanner}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/15 border border-[#176B57]/25 text-xs font-semibold text-[#176B57] transition-colors"
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            Thực đơn thông minh →
+          </button>
+        )}
       </div>
 
       {/* Merged Section 1: Meal Distribution */}

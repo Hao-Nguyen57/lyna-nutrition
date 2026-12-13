@@ -260,11 +260,6 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
                       <span className="text-xs font-bold text-[#176B57] whitespace-nowrap block">
                         {rec.suggestedWeightG} g
                       </span>
-                      {rec.suggestedPortionLabel && (
-                        <span className="text-[10px] text-slate-500 whitespace-nowrap block">
-                          {rec.suggestedPortionLabel}
-                        </span>
-                      )}
                     </div>
                   </div>
 

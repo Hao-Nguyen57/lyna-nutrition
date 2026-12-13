@@ -56,7 +56,8 @@ export function computeNutritionPlan(profile: UserProfile): NutritionPlanSummary
     ree.kcal,
     profile.goal,
     profile.biologicalSex,
-    safety.blockWeightChangeGoal
+    safety.blockWeightChangeGoal,
+    profile.weightChangeRateKgPerWeek
   );
   const macros = calculateMacroTargets({
     weightKg: safeWeight,
