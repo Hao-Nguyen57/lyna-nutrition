@@ -6,18 +6,28 @@ import { UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { UserProfile } from '../types/user';
+import {
+  Vdd2025IronBioavailability,
+  Vdd2025ZincAbsorption,
+} from '../lib/vdd2025/vdd2025Engine';
 import { SafetyBanner } from '../components/common/SafetyBanner';
 import { ProfileForm } from '../components/forms/ProfileForm';
+import { Vdd2025PersonalizedRecommendationCard } from '../components/nutrition/Vdd2025PersonalizedRecommendationCard';
 
 interface ProfilePageProps {
   profile: UserProfile;
   plan: NutritionPlanSummary;
   allFoods?: Food[];
   preferences?: UserFoodPreferences;
+  ironBioavailability?: Vdd2025IronBioavailability;
+  zincAbsorption?: Vdd2025ZincAbsorption;
+  onChangeIronBioavailability?: (val: Vdd2025IronBioavailability) => void;
+  onChangeZincAbsorption?: (val: Vdd2025ZincAbsorption) => void;
   onUpdate: (patch: Partial<UserProfile>) => void;
   onReset: () => void;
   onToggleDietaryPreference?: (prefId: string) => void;
   onToggleExcludedFood?: (foodId: string) => void;
+  onOpenMicronutrients?: () => void;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
@@ -25,10 +35,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   plan,
   allFoods = [],
   preferences,
+  ironBioavailability,
+  zincAbsorption,
+  onChangeIronBioavailability,
+  onChangeZincAbsorption,
   onUpdate,
   onReset,
   onToggleDietaryPreference,
   onToggleExcludedFood,
+  onOpenMicronutrients,
 }) => {
   const [excludeQuery, setExcludeQuery] = useState('');
 
@@ -51,6 +66,19 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     <div className="space-y-6">
       <SafetyBanner safety={plan.safety} />
       <ProfileForm profile={profile} plan={plan} onChange={onUpdate} onReset={onReset} />
+
+      {plan.safety.isValidInput && (
+        <Vdd2025PersonalizedRecommendationCard
+          profile={profile}
+          targetKcal={plan.energy.targetKcal}
+          ironBioavailability={ironBioavailability}
+          zincAbsorption={zincAbsorption}
+          onChangeIronBioavailability={onChangeIronBioavailability}
+          onChangeZincAbsorption={onChangeZincAbsorption}
+          onOpenMicronutrients={onOpenMicronutrients}
+          defaultExpandedTable={false}
+        />
+      )}
 
       {preferences && onToggleDietaryPreference && onToggleExcludedFood && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-5">

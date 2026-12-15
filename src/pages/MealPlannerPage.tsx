@@ -39,9 +39,14 @@ import {
 } from '../lib/diary/redistributionEngine';
 import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEngine';
 import {
+  formatRemovedLockedItemsMessage,
+  formatRemovedRestoredItemsMessage,
   getSwapCandidatesForPlannedItem,
   isMealPlanOutdatedVsProfile,
   MealRegenerationFeedback,
+  RemovedLockedItemNotice,
+  RemovedRestoredItemNotice,
+  resolveMealPlanMicronutrientReferenceSnapshot,
   summarizeMealPlanDay,
   sumPlannedMealNutrients,
 } from '../lib/planner/mealPlannerEngine';
@@ -62,6 +67,10 @@ import {
   SwapCandidatePreview,
 } from '../types/mealPlan';
 import { MicronutrientId } from '../types/micronutrients';
+import {
+  Vdd2025IronBioavailability,
+  Vdd2025ZincAbsorption,
+} from '../lib/vdd2025/vdd2025Engine';
 import { NutritionPlanSummary } from '../types/nutrition';
 import { UserProfile } from '../types/user';
 import { formatNumber } from '../utils/format';
@@ -77,15 +86,26 @@ interface MealPlannerPageProps {
   customRecipes: CustomRecipe[];
   preferences: UserFoodPreferences;
   trackedMicronutrientIds: MicronutrientId[];
+  referenceStandard?: 'vdd2025' | 'nasem_v3';
+  ironBioavailability?: Vdd2025IronBioavailability;
+  zincAbsorption?: Vdd2025ZincAbsorption;
   storageWarning: string | null;
   onCreatePlan: (params: {
     startDate: string;
     durationDays?: MealPlanDurationDays;
     repetitionMode: MealPlanRepetitionMode;
     preserveLockedFromCurrent?: boolean;
-  }) => { ok: boolean; error?: string };
-  onRegenerateAll: () => { ok: boolean; error?: string };
-  onRegenerateDay: (date: string) => void;
+  }) => { ok: boolean; error?: string; removedLockedItems?: RemovedLockedItemNotice[] };
+  onRegenerateAll: () => {
+    ok: boolean;
+    error?: string;
+    removedLockedItems?: RemovedLockedItemNotice[];
+  };
+  onRegenerateDay: (date: string) => {
+    ok: boolean;
+    error?: string;
+    removedLockedItems: RemovedLockedItemNotice[];
+  };
   onRegenerateMeal: (date: string, mealType: MealTypeId) => MealRegenerationFeedback | null;
   onSwapItem: (params: {
     date: string;
@@ -115,7 +135,10 @@ interface MealPlannerPageProps {
     mode?: RedistributionMode,
     customPercentages?: Record<string, number> | null
   ) => void;
-  onRestoreMeal: (date: string, mealType: MealTypeId) => void;
+  onRestoreMeal: (
+    date: string,
+    mealType: MealTypeId
+  ) => { removedItems: RemovedRestoredItemNotice[]; remainingCount: number };
   onChangeDayRedistribution: (
     date: string,
     mode: RedistributionMode,
@@ -181,6 +204,9 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
   customRecipes,
   preferences,
   trackedMicronutrientIds,
+  referenceStandard = 'vdd2025',
+  ironBioavailability = '10',
+  zincAbsorption = 'medium',
   storageWarning,
   onCreatePlan,
   onRegenerateAll,
@@ -257,6 +283,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
 
   // Add food from library modal (reusing existing FoodSearchDialog!)
   const [addFoodMealType, setAddFoodMealType] = useState<MealTypeId | null>(null);
+  const [removedLockedNotice, setRemovedLockedNotice] = useState<string | null>(null);
 
   // Sync setup screen visibility when mealPlan changes (e.g. after backup import or delete)
   useEffect(() => {
@@ -286,14 +313,52 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
 
   const selectedDay = mealPlan?.days[selectedDayIdx] ?? mealPlan?.days[0] ?? null;
 
+  const isEnergyBlockedBySafetyFloor = Boolean(planSummary.energy.isBlockedBySafetyFloor);
+
+  const restrictionOverrideMicroSnap = useMemo(
+    () =>
+      profile.fluidOrElectrolyteRestriction
+        ? resolveMealPlanMicronutrientReferenceSnapshot(profile, {
+            standard: referenceStandard,
+            vddOptions: {
+              ironBioavailability,
+              zincAbsorption,
+            },
+          })
+        : undefined,
+    [profile, referenceStandard, ironBioavailability, zincAbsorption]
+  );
+
   const daySummary = useMemo(
-    () => (selectedDay ? summarizeMealPlanDay(selectedDay, trackedMicronutrientIds) : null),
-    [selectedDay, trackedMicronutrientIds]
+    () =>
+      selectedDay
+        ? summarizeMealPlanDay(
+            selectedDay,
+            trackedMicronutrientIds,
+            restrictionOverrideMicroSnap
+          )
+        : null,
+    [selectedDay, trackedMicronutrientIds, restrictionOverrideMicroSnap]
   );
 
   const outdatedStatus = useMemo(
-    () => isMealPlanOutdatedVsProfile(mealPlan, planSummary, profile),
-    [mealPlan, planSummary, profile]
+    () =>
+      isMealPlanOutdatedVsProfile(mealPlan, planSummary, profile, preferences, {
+        standard: referenceStandard,
+        vddOptions: {
+          ironBioavailability,
+          zincAbsorption,
+        },
+      }),
+    [
+      mealPlan,
+      planSummary,
+      profile,
+      preferences,
+      referenceStandard,
+      ironBioavailability,
+      zincAbsorption,
+    ]
   );
 
   const swapData = useMemo(() => {
@@ -416,20 +481,69 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
         </div>
       )}
 
+      {removedLockedNotice && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-[#E5AD52]/60 bg-[#E5AD52]/12 px-4 py-3 text-xs text-[#8c5d12] flex items-start justify-between gap-3"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#b57c1e]" />
+            <span className="leading-relaxed font-medium">{removedLockedNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRemovedLockedNotice(null)}
+            className="text-[11px] font-semibold text-[#8c5d12] hover:underline shrink-0"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
+      {isEnergyBlockedBySafetyFloor && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-[#C76C58]/50 bg-[#C76C58]/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-[#9a4635]"
+        >
+          <div className="space-y-1">
+            <p className="font-bold flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-[#C76C58]" />
+              Tạm chặn tạo mới / tạo lại / cập nhật thực đơn do tốc độ giảm thấp hơn ngưỡng an toàn
+            </p>
+            <p>
+              {planSummary.energy.safetyAdjustmentReason}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateProfile({
+                goal: 'maintain',
+                weightChangeRateKgPerWeek: null,
+              })
+            }
+            className="px-3.5 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white font-semibold shrink-0"
+          >
+            Chuyển về Duy trì ({formatNumber(planSummary.tdee.kcal)} kcal)
+          </button>
+        </div>
+      )}
+
       {/* Outdated profile target notification */}
       {outdatedStatus.isOutdated && (
         <div className="rounded-2xl border border-[#E5AD52]/60 bg-[#E5AD52]/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-[#8c5d12]">
           <div className="space-y-1">
             <p className="font-bold flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              Thực đơn {mealPlan.durationDays} ngày đang dùng snapshot mục tiêu cũ
+              Thực đơn {mealPlan.durationDays} ngày đang dùng snapshot mục tiêu hoặc bộ lọc cũ
             </p>
             <p>
-              {outdatedStatus.reasons.join(' · ')}. Hệ thống giữ nguyên kế hoạch đã tạo và nhật ký lịch sử; bạn có thể chủ động cập nhật thực đơn theo mục tiêu mới.
+              {outdatedStatus.reasons.join(' · ')}. Hệ thống giữ nguyên kế hoạch đã tạo và nhật ký lịch sử; bạn có thể chủ động cập nhật thực đơn theo thiết lập mới.
             </p>
           </div>
           <button
             type="button"
+            disabled={isEnergyBlockedBySafetyFloor}
             onClick={() => {
               const res = onCreatePlan({
                 startDate: mealPlan.startDate,
@@ -438,12 +552,20 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                 preserveLockedFromCurrent: true,
               });
               if (res.ok) {
-                showToastMsg('ok', 'Đã cập nhật thực đơn theo mục tiêu mới (giữ nguyên các món đã khóa và đã ghi Nhật ký).');
+                const removedMsg = formatRemovedLockedItemsMessage(res.removedLockedItems ?? []);
+                setRemovedLockedNotice(removedMsg);
+                showToastMsg(
+                  removedMsg ? 'warn' : 'ok',
+                  removedMsg
+                    ? `Đã cập nhật thực đơn theo mục tiêu mới. ${removedMsg}`
+                    : 'Đã cập nhật thực đơn theo mục tiêu mới (giữ nguyên các món đã khóa phù hợp và đã ghi Nhật ký).',
+                  removedMsg ? 7000 : 4500
+                );
               } else if (res.error) {
                 showToastMsg('err', res.error);
               }
             }}
-            className="px-3.5 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white font-semibold shrink-0"
+            className="px-3.5 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white font-semibold shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Cập nhật theo mục tiêu mới
           </button>
@@ -498,18 +620,24 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           </button>
           <button
             type="button"
+            disabled={isEnergyBlockedBySafetyFloor}
             onClick={() => {
               const res = onRegenerateAll();
               if (res.ok) {
+                const removedMsg = formatRemovedLockedItemsMessage(res.removedLockedItems ?? []);
+                setRemovedLockedNotice(removedMsg);
                 showToastMsg(
-                  'ok',
-                  `Đã tạo lại thực đơn ${mealPlan.durationDays} ngày (đã giữ nguyên các món đã khóa và đã ghi Nhật ký).`
+                  removedMsg ? 'warn' : 'ok',
+                  removedMsg
+                    ? `Đã tạo lại thực đơn ${mealPlan.durationDays} ngày. ${removedMsg}`
+                    : `Đã tạo lại thực đơn ${mealPlan.durationDays} ngày (đã giữ nguyên các món đã khóa phù hợp và đã ghi Nhật ký).`,
+                  removedMsg ? 7000 : 4500
                 );
               } else if (res.error) {
                 showToastMsg('err', res.error);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57]"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Tạo lại {mealPlan.durationDays} ngày
@@ -712,14 +840,24 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           <div className="flex flex-wrap items-center gap-2 no-print">
             <button
               type="button"
+              disabled={isEnergyBlockedBySafetyFloor}
               onClick={() => {
-                onRegenerateDay(selectedDay.date);
+                const res = onRegenerateDay(selectedDay.date);
+                if (!res.ok) {
+                  if (res.error) showToastMsg('err', res.error, 7000);
+                  return;
+                }
+                const removedMsg = formatRemovedLockedItemsMessage(res.removedLockedItems);
+                setRemovedLockedNotice(removedMsg);
                 showToastMsg(
-                  'ok',
-                  `Đã tạo lại thực đơn ngày ${selectedDay.date} (giữ nguyên các món đã khóa).`
+                  removedMsg ? 'warn' : 'ok',
+                  removedMsg
+                    ? `Đã tạo lại thực đơn ngày ${selectedDay.date}. ${removedMsg}`
+                    : `Đã tạo lại thực đơn ngày ${selectedDay.date} (giữ nguyên các món đã khóa phù hợp).`,
+                  removedMsg ? 7000 : 4500
                 );
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-xs font-semibold text-[#176B57] disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Tạo lại ngày này
@@ -936,6 +1074,16 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
 
           {showMicroDetails && (
             <div className="mt-3 space-y-2.5">
+              {daySummary.micronutrients.referenceSourceLabel && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-600">
+                  <span>
+                    Nguồn mốc đối chiếu:{' '}
+                    <strong className="text-[#176B57]">
+                      {daySummary.micronutrients.referenceSourceLabel}
+                    </strong>
+                  </span>
+                </div>
+              )}
               {daySummary.micronutrients.hasIncompleteMicronutrientData && (
                 <div className="rounded-xl bg-[#E5AD52]/10 border border-[#E5AD52]/40 px-3 py-2 text-[11px] text-[#8c5d12]">
                   <strong>Dữ liệu vi chất chưa đầy đủ:</strong> Một số món chưa có dữ liệu đầy đủ cho toàn bộ 24 vi chất (ví dụ Biotin, Iốt không có trong USDA SR Legacy 2018-04). Không coi dữ liệu thiếu là 0 và không kết luận thực đơn &ldquo;đủ dinh dưỡng&rdquo; toàn diện.
@@ -956,8 +1104,19 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                         : 'Chưa có dữ liệu'}
                     </strong>
                     {mh.percentOfRef !== null && mh.refKind && (
-                      <span className="text-[10px] text-[#176B57] font-medium">
+                      <span className="text-[10px] text-[#176B57] font-semibold block">
                         ~{mh.percentOfRef}% {mh.refKind}
+                      </span>
+                    )}
+                    {mh.refValue !== null && (
+                      <span
+                        className={`text-[10px] block ${
+                          mh.isFallbackSource ? 'text-[#8c5d12] font-medium' : 'text-slate-500'
+                        }`}
+                      >
+                        {mh.nutrientId === 'sodium' ? 'Giới hạn: < ' : 'Mốc: '}
+                        {mh.refValue.toLocaleString('vi-VN')} {mh.unit}
+                        {mh.refSourceLabel ? ` · ${mh.refSourceLabel}` : ''}
                       </span>
                     )}
                   </div>
@@ -1057,8 +1216,22 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onRestoreMeal(selectedDay.date, meal.mealType);
-                        showToastMsg('ok', `Đã khôi phục ${meal.label} và tính lại mục tiêu.`);
+                        const res = onRestoreMeal(selectedDay.date, meal.mealType);
+                        const removedMsg = formatRemovedRestoredItemsMessage(res.removedItems);
+                        if (removedMsg) {
+                          setRemovedLockedNotice(removedMsg);
+                          showToastMsg(
+                            'warn',
+                            `Đã khôi phục ${meal.label} và tính lại mục tiêu. ${removedMsg}${
+                              res.remainingCount === 0
+                                ? ' Bữa hiện không còn món phù hợp — bạn có thể bấm Tạo lại bữa hoặc Thêm món.'
+                                : ''
+                            }`,
+                            7500
+                          );
+                        } else {
+                          showToastMsg('ok', `Đã khôi phục ${meal.label} và tính lại mục tiêu.`);
+                        }
                       }}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                     >
@@ -1070,19 +1243,24 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                       {(Boolean(meal.adjustedTarget) || Math.abs(kcalDiff) >= 60) && (
                         <button
                           type="button"
+                          disabled={isEnergyBlockedBySafetyFloor}
                           onClick={() => {
                             const fb = onRegenerateMeal(selectedDay.date, meal.mealType);
                             if (!fb) return;
+                            const removedMsg = formatRemovedLockedItemsMessage(
+                              fb.removedLockedItems ?? []
+                            );
+                            if (removedMsg) setRemovedLockedNotice(removedMsg);
                             const tone =
-                              fb.status === 'matched'
+                              fb.status === 'matched' && !removedMsg
                                 ? 'ok'
-                                : fb.status === 'deviated'
-                                ? 'warn'
-                                : 'err';
-                            showToastMsg(tone, fb.message, fb.status === 'matched' ? 4500 : 7000);
+                                : fb.status === 'no_suitable_foods'
+                                ? 'err'
+                                : 'warn';
+                            showToastMsg(tone, fb.message, tone === 'ok' ? 4500 : 7000);
                           }}
                           title="Cập nhật món ăn và khẩu phần bữa này theo mục tiêu kcal & Macro hiện tại"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#4D86C5]/15 hover:bg-[#4D86C5]/25 border border-[#4D86C5]/35 text-[#2d629b] text-xs font-semibold transition-colors"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#4D86C5]/15 hover:bg-[#4D86C5]/25 border border-[#4D86C5]/35 text-[#2d629b] text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
                           Cập nhật món ăn

@@ -8,9 +8,17 @@ import {
   MICRONUTRIENT_DEFINITION_MAP,
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../data/micronutrientDefinitions';
+import { DATA_SOURCE_MAP_V3 } from '../data/sourcesV3';
 import { summarizeDailyMicronutrients } from '../lib/micronutrients/micronutrientEngine';
 import { BEVERAGE_TYPE_MAP_V3 } from '../lib/hydration/hydrationEngine';
 import { reconcileMealPlanWithDiaries } from '../lib/planner/mealPlannerEngine';
+import {
+  buildVdd2025ProfileRecommendations,
+  buildVdd2025ReferenceSnapshotForProfile,
+  Vdd2025IronBioavailability,
+  Vdd2025ResolutionOptions,
+  Vdd2025ZincAbsorption,
+} from '../lib/vdd2025/vdd2025Engine';
 import { loadUserProfile, saveUserProfile } from './storage';
 
 export const SCHEMA_VERSION = '4.0.0';
@@ -37,12 +45,21 @@ export interface AppSettingsV2 {
   macroDisplayMode: 'grams' | 'kcal' | 'percent';
   /** User-selected micronutrients to display in UI (all 24 are ALWAYS recorded in background) */
   trackedMicronutrientIds?: MicronutrientId[];
+  /** Shared reference standard across Daily, Period 7/30d, Overview, Needs, Profile & CSV (defaults to VDD 2025) */
+  micronutrientReferenceStandard?: 'vdd2025' | 'nasem_v3';
+  /** Shared VDD 2025 iron bioavailability assumption (10% medium / 15% high) */
+  vddIronBioavailability?: Vdd2025IronBioavailability;
+  /** Shared VDD 2025 zinc absorption assumption (medium 30% / high 50% / low 15%) */
+  vddZincAbsorption?: Vdd2025ZincAbsorption;
 }
 
 export const DEFAULT_APP_SETTINGS_V2: AppSettingsV2 = {
   timezone: 'Asia/Ho_Chi_Minh',
   macroDisplayMode: 'grams',
   trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
+  micronutrientReferenceStandard: 'vdd2025',
+  vddIronBioavailability: '10',
+  vddZincAbsorption: 'medium',
 };
 
 export function normalizeTrackedMicronutrientIds(
@@ -483,6 +500,13 @@ export function loadAppSettingsV2(): AppSettingsV2 {
         ? raw.macroDisplayMode
         : DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
     trackedMicronutrientIds: normalizeTrackedMicronutrientIds(raw.trackedMicronutrientIds),
+    micronutrientReferenceStandard:
+      raw.micronutrientReferenceStandard === 'nasem_v3' ? 'nasem_v3' : 'vdd2025',
+    vddIronBioavailability: raw.vddIronBioavailability === '15' ? '15' : '10',
+    vddZincAbsorption:
+      raw.vddZincAbsorption === 'high' || raw.vddZincAbsorption === 'low'
+        ? raw.vddZincAbsorption
+        : 'medium',
   };
 }
 
@@ -616,6 +640,17 @@ export function validateAndImportDataJson(rawJson: string): {
         trackedMicronutrientIds: normalizeTrackedMicronutrientIds(
           parsed.appSettings?.trackedMicronutrientIds
         ),
+        micronutrientReferenceStandard:
+          parsed.appSettings?.micronutrientReferenceStandard === 'nasem_v3'
+            ? 'nasem_v3'
+            : 'vdd2025',
+        vddIronBioavailability:
+          parsed.appSettings?.vddIronBioavailability === '15' ? '15' : '10',
+        vddZincAbsorption:
+          parsed.appSettings?.vddZincAbsorption === 'high' ||
+          parsed.appSettings?.vddZincAbsorption === 'low'
+            ? parsed.appSettings.vddZincAbsorption
+            : 'medium',
       },
       hydrationLogs: sanitized.hydrationLogs,
       hydrationSettings: normalizedHydrationSettings,
@@ -699,13 +734,32 @@ export function exportDiariesToCsv(diaries: Record<string, DailyDiary>): string 
   return `\uFEFF${csvBody}`;
 }
 
+export interface ExportMicronutrientsCsvOptions {
+  referenceMode?: 'saved_snapshot' | 'vdd2025';
+  profile?: UserProfile;
+  vddOptions?: Vdd2025ResolutionOptions;
+}
+
 /**
- * v0.3 dedicated CSV export for Micronutrients (keeps v0.2 diary CSV columns 100% untouched).
+ * v0.3/v0.4 dedicated CSV export for Micronutrients (keeps v0.2 diary CSV columns 100% untouched).
+ * Supports both saved per-day snapshot mode (NASEM DRI / WHO v0.3) and unified VDD 2025 re-comparison mode
+ * with explicit source, version, scope, fallback labeling, and original saved snapshot preservation.
  */
 export function exportMicronutrientsToCsv(
   diaries: Record<string, DailyDiary>,
-  allFoods: Food[]
+  allFoods: Food[],
+  options?: ExportMicronutrientsCsvOptions
 ): string {
+  const useVdd2025 = options?.referenceMode === 'vdd2025' && Boolean(options?.profile);
+  const vddOverrideSnapshot =
+    useVdd2025 && options?.profile
+      ? buildVdd2025ReferenceSnapshotForProfile(options.profile, options.vddOptions)
+      : undefined;
+  const vddRec =
+    useVdd2025 && options?.profile
+      ? buildVdd2025ProfileRecommendations(options.profile, null, options.vddOptions)
+      : null;
+
   const header = [
     'Ngày',
     'Trạng thái nhật ký',
@@ -719,13 +773,18 @@ export function exportMicronutrientsToCsv(
     'Loại mốc',
     'Trạng thái đánh giá',
     'Ghi chú nguồn/ước tính',
+    'Nguồn mốc tham chiếu',
+    'Phạm vi áp dụng & tuỳ chọn',
+    'Ngưỡng UL & nguồn UL',
+    'Chế độ đối chiếu',
+    'Mốc lịch sử đã lưu',
   ];
 
   const rows: string[][] = [];
   const sortedDates = Object.keys(diaries).sort();
   for (const date of sortedDates) {
     const diary = diaries[date];
-    const summary = summarizeDailyMicronutrients(diary, allFoods);
+    const summary = summarizeDailyMicronutrients(diary, allFoods, undefined, vddOverrideSnapshot);
     if (summary.totalFoodItems === 0) continue;
     const dayStatus = diary.isComplete ? 'Hoàn thành' : 'Đang theo dõi';
 
@@ -734,6 +793,51 @@ export function exportMicronutrientsToCsv(
       if (item.hasEstimatedData) notes.push('Có ước tính');
       if (item.hasUserEnteredData) notes.push('Có dữ liệu người dùng nhập');
       if (summary.hasRetrospectiveEstimate) notes.push('Có ước tính hồi cứu');
+
+      const vddTarget = vddRec?.trackedMicronutrients[item.nutrient.id] ?? null;
+      const savedEntry = diary.micronutrientReferenceSnapshot?.references?.[item.nutrient.id];
+      const savedTargetStr = savedEntry?.target
+        ? `${savedEntry.target.value} ${savedEntry.target.unit} (${savedEntry.target.kind} · ${
+            DATA_SOURCE_MAP_V3[savedEntry.target.sourceId]?.organization ?? savedEntry.target.sourceId
+          })`
+        : diary.micronutrientReferenceSnapshot && !diary.micronutrientReferenceSnapshot.eligible
+        ? 'Tắt mốc tự động trong bản ghi gốc'
+        : '';
+
+      let sourceCell = '';
+      let scopeCell = '';
+      let ulCell = '';
+      let modeCell = '';
+
+      if (useVdd2025 && vddTarget && item.targetRef) {
+        sourceCell = vddTarget.isFallbackSource
+          ? `${vddTarget.sourceLabel} (${vddTarget.sourceVersion}) — ${vddTarget.tableRef} [Nguồn thay thế do thiếu dữ liệu VDD 2025]`
+          : `${vddTarget.sourceLabel} (${vddTarget.sourceVersion}) — ${vddTarget.tableRef}`;
+        scopeCell = vddTarget.sourceScope ?? vddRec?.classification.summaryLabel ?? '';
+        ulCell =
+          vddTarget.ulValue !== null
+            ? `${vddTarget.ulValue} ${vddTarget.unit} — ${
+                vddTarget.isUlFallbackSource
+                  ? `Nguồn thay thế: ${vddTarget.ulSourceLabel} (${vddTarget.ulSourceVersion}; ${vddTarget.ulSourceScope})`
+                  : `${vddTarget.ulSourceLabel} (${vddTarget.ulSourceScope})`
+              }`
+            : 'Chưa thiết lập UL';
+        modeCell = 'Đối chiếu mới theo VDD 2025 (giữ nguyên bản ghi & mốc gốc đã lưu)';
+      } else if (item.targetRef) {
+        const srcRec = DATA_SOURCE_MAP_V3[item.targetRef.sourceId];
+        sourceCell = `${srcRec?.title ?? item.targetRef.sourceId} (${srcRec?.version ?? 'v0.3'}) — ${item.targetRef.locator}`;
+        scopeCell = item.targetRef.assumptions;
+        ulCell = item.ulRef
+          ? `${item.ulRef.value} ${item.ulRef.unit} (${
+              DATA_SOURCE_MAP_V3[item.ulRef.sourceId]?.organization ?? item.ulRef.sourceId
+            }; ${item.ulApplicableToTotalDiet ? 'tổng khẩu phần' : 'chỉ nguồn bổ sung/tiền chất'})`
+          : 'Chưa thiết lập UL';
+        modeCell = 'Theo mốc lịch sử đã lưu (NASEM DRI / WHO v0.3)';
+      } else {
+        modeCell = useVdd2025
+          ? 'Đối chiếu mới theo VDD 2025 (tắt mốc tự động theo chỉ định hạn chế dịch/điện giải)'
+          : 'Theo mốc lịch sử đã lưu (tắt mốc tự động)';
+      }
 
       rows.push([
         date,
@@ -748,6 +852,11 @@ export function exportMicronutrientsToCsv(
         item.targetRef ? item.targetRef.kind : '',
         item.statusLabel,
         notes.join('; '),
+        sourceCell,
+        scopeCell,
+        ulCell,
+        modeCell,
+        savedTargetStr,
       ]);
     }
   }

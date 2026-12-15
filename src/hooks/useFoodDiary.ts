@@ -61,10 +61,13 @@ import {
   markPlannedItemLinkedToDiary,
   MealRegenerationFeedback,
   reconcileMealPlanWithDiaries,
-  regenerateMealPlanDay as regenerateMealPlanDayEngine,
+  regenerateMealPlanDayWithFeedback as regenerateMealPlanDayWithFeedbackEngine,
   regenerateSinglePlannedMealWithFeedback as regenerateSinglePlannedMealWithFeedbackEngine,
+  RemovedLockedItemNotice,
+  RemovedRestoredItemNotice,
+  resolveMealPlanMicronutrientReferenceSnapshot,
   removePlannedItemFromMealPlan,
-  restorePlannedMeal as restorePlannedMealEngine,
+  restorePlannedMealWithFeedback as restorePlannedMealWithFeedbackEngine,
   skipPlannedMeal as skipPlannedMealEngine,
   toggleLockPlannedItem as toggleLockPlannedItemEngine,
 } from '../lib/planner/mealPlannerEngine';
@@ -1186,8 +1189,26 @@ export function useFoodDiary(
   const exportJsonBackup = useCallback(() => exportAllDataJson(), []);
   const exportCsvBackup = useCallback(() => exportDiariesToCsv(diaries), [diaries]);
   const exportMicronutrientsCsv = useCallback(
-    () => exportMicronutrientsToCsv(diaries, allFoods),
-    [diaries, allFoods]
+    () =>
+      exportMicronutrientsToCsv(diaries, allFoods, {
+        referenceMode:
+          appSettings.micronutrientReferenceStandard === 'nasem_v3'
+            ? 'saved_snapshot'
+            : 'vdd2025',
+        profile,
+        vddOptions: {
+          ironBioavailability: appSettings.vddIronBioavailability ?? '10',
+          zincAbsorption: appSettings.vddZincAbsorption ?? 'medium',
+        },
+      }),
+    [
+      diaries,
+      allFoods,
+      appSettings.micronutrientReferenceStandard,
+      appSettings.vddIronBioavailability,
+      appSettings.vddZincAbsorption,
+      profile,
+    ]
   );
   const exportHydrationCsv = useCallback(
     () => exportHydrationToCsv(hydrationLogs),
@@ -1201,7 +1222,7 @@ export function useFoodDiary(
       durationDays?: 7 | 14 | 30;
       repetitionMode: MealPlanRepetitionMode;
       preserveLockedFromCurrent?: boolean;
-    }): { ok: boolean; error?: string } => {
+    }): { ok: boolean; error?: string; removedLockedItems?: RemovedLockedItemNotice[] } => {
       const durationDays = params.durationDays ?? 7;
       const res = generateSevenDayMealPlan({
         profile,
@@ -1214,6 +1235,13 @@ export function useFoodDiary(
         preferences,
         repetitionMode: params.repetitionMode,
         existingPlan: params.preserveLockedFromCurrent ? mealPlanRef.current : null,
+        micronutrientReferenceOptions: {
+          standard: appSettings.micronutrientReferenceStandard ?? 'vdd2025',
+          vddOptions: {
+            ironBioavailability: appSettings.vddIronBioavailability ?? '10',
+            zincAbsorption: appSettings.vddZincAbsorption ?? 'medium',
+          },
+        },
       });
       if (!res.ok || !res.mealPlan) {
         return { ok: false, error: res.error };
@@ -1226,12 +1254,26 @@ export function useFoodDiary(
       }
       mealPlanRef.current = reconciled;
       setMealPlan(reconciled);
-      return { ok: true };
+      return { ok: true, removedLockedItems: res.removedLockedItems ?? [] };
     },
-    [profile, plan, appSettings.timezone, allFoods, customRecipes, preferences]
+    [
+      profile,
+      plan,
+      appSettings.timezone,
+      appSettings.micronutrientReferenceStandard,
+      appSettings.vddIronBioavailability,
+      appSettings.vddZincAbsorption,
+      allFoods,
+      customRecipes,
+      preferences,
+    ]
   );
 
-  const regenerateAllMealPlanDays = useCallback((): { ok: boolean; error?: string } => {
+  const regenerateAllMealPlanDays = useCallback((): {
+    ok: boolean;
+    error?: string;
+    removedLockedItems?: RemovedLockedItemNotice[];
+  } => {
     const cur = mealPlanRef.current;
     if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
     const safeDuration: 7 | 14 | 30 =
@@ -1245,28 +1287,68 @@ export function useFoodDiary(
   }, [createOrGenerateMealPlan]);
 
   const regenerateSingleMealPlanDay = useCallback(
-    (date: string) => {
-      setMealPlan((prev) => {
-        if (!prev) return prev;
-        const next = regenerateMealPlanDayEngine({
-          mealPlan: prev,
-          date,
-          allFoods,
-          customRecipes,
-          preferences,
-        });
-        const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
-        mealPlanRef.current = reconciled;
-        return reconciled;
+    (date: string): { ok: boolean; error?: string; removedLockedItems: RemovedLockedItemNotice[] } => {
+      const prev = mealPlanRef.current;
+      if (!prev) return { ok: false, error: 'Chưa có thực đơn.', removedLockedItems: [] };
+      if (plan.energy.isBlockedBySafetyFloor) {
+        return {
+          ok: false,
+          error:
+            plan.energy.safetyAdjustmentReason ??
+            'Mức năng lượng đã chọn thấp hơn ngưỡng an toàn nên hệ thống tạm chặn tạo lại ngày thực đơn.',
+          removedLockedItems: [],
+        };
+      }
+      const currentMicroRefSnap = resolveMealPlanMicronutrientReferenceSnapshot(profile, {
+        standard: appSettings.micronutrientReferenceStandard ?? 'vdd2025',
+        vddOptions: {
+          ironBioavailability: appSettings.vddIronBioavailability ?? '10',
+          zincAbsorption: appSettings.vddZincAbsorption ?? 'medium',
+        },
       });
+      const { mealPlan: next, removedLockedItems } = regenerateMealPlanDayWithFeedbackEngine({
+        mealPlan: prev,
+        date,
+        allFoods,
+        customRecipes,
+        preferences,
+        micronutrientReferenceSnapshot: currentMicroRefSnap,
+      });
+      const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
+      if (reconciled) {
+        saveMealPlan(reconciled);
+        mealPlanRef.current = reconciled;
+        setMealPlan(reconciled);
+      }
+      return { ok: true, removedLockedItems };
     },
-    [allFoods, customRecipes, preferences]
+    [
+      plan.energy.isBlockedBySafetyFloor,
+      plan.energy.safetyAdjustmentReason,
+      profile,
+      appSettings.micronutrientReferenceStandard,
+      appSettings.vddIronBioavailability,
+      appSettings.vddZincAbsorption,
+      allFoods,
+      customRecipes,
+      preferences,
+    ]
   );
 
   const regenerateSingleMealInMealPlan = useCallback(
     (date: string, mealType: MealTypeId): MealRegenerationFeedback | null => {
       const prev = mealPlanRef.current;
       if (!prev) return null;
+      if (plan.energy.isBlockedBySafetyFloor) {
+        return null;
+      }
+      const currentMicroRefSnap = resolveMealPlanMicronutrientReferenceSnapshot(profile, {
+        standard: appSettings.micronutrientReferenceStandard ?? 'vdd2025',
+        vddOptions: {
+          ironBioavailability: appSettings.vddIronBioavailability ?? '10',
+          zincAbsorption: appSettings.vddZincAbsorption ?? 'medium',
+        },
+      });
       const { mealPlan: next, feedback } = regenerateSinglePlannedMealWithFeedbackEngine({
         mealPlan: prev,
         date,
@@ -1274,6 +1356,7 @@ export function useFoodDiary(
         allFoods,
         customRecipes,
         preferences,
+        micronutrientReferenceSnapshot: currentMicroRefSnap,
       });
       const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
       if (reconciled) {
@@ -1283,7 +1366,16 @@ export function useFoodDiary(
       }
       return feedback;
     },
-    [allFoods, customRecipes, preferences]
+    [
+      plan.energy.isBlockedBySafetyFloor,
+      profile,
+      appSettings.micronutrientReferenceStandard,
+      appSettings.vddIronBioavailability,
+      appSettings.vddZincAbsorption,
+      allFoods,
+      customRecipes,
+      preferences,
+    ]
   );
 
   const swapMealPlanItem = useCallback(
@@ -1406,14 +1498,35 @@ export function useFoodDiary(
     []
   );
 
-  const restoreMealInMealPlan = useCallback((date: string, mealType: MealTypeId) => {
-    setMealPlan((prev) => {
-      if (!prev) return prev;
-      const next = restorePlannedMealEngine(prev, date, mealType);
-      mealPlanRef.current = next;
-      return next;
-    });
-  }, []);
+  const restoreMealInMealPlan = useCallback(
+    (
+      date: string,
+      mealType: MealTypeId
+    ): { removedItems: RemovedRestoredItemNotice[]; remainingCount: number } => {
+      const prev = mealPlanRef.current;
+      if (!prev) return { removedItems: [], remainingCount: 0 };
+      const { mealPlan: next, removedItems, restoredMeal } =
+        restorePlannedMealWithFeedbackEngine({
+          mealPlan: prev,
+          date,
+          mealType,
+          allFoods,
+          customRecipes,
+          preferences,
+        });
+      const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
+      if (reconciled) {
+        saveMealPlan(reconciled);
+        mealPlanRef.current = reconciled;
+        setMealPlan(reconciled);
+      }
+      return {
+        removedItems,
+        remainingCount: restoredMeal?.items.length ?? 0,
+      };
+    },
+    [allFoods, customRecipes, preferences]
+  );
 
   const changeMealPlanDayRedistribution = useCallback(
     (

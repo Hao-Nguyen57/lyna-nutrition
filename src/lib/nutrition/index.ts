@@ -4,6 +4,11 @@ import {
   NutritionPlanSummary,
 } from '../../types/nutrition';
 import { UserProfile } from '../../types/user';
+import {
+  buildVdd2025MacroProposal,
+  classifyProfileForVdd2025,
+  getVdd2025ReferenceEnergy,
+} from '../vdd2025/vdd2025Engine';
 import { calculateBmi } from './bmi';
 import { calculateEnergyGoal } from './energyGoal';
 import { calculateMacroTargets } from './macro';
@@ -49,16 +54,130 @@ export function computeNutritionPlan(profile: UserProfile): NutritionPlanSummary
 
   const bmi = calculateBmi(safeWeight, safeHeight);
   const safety = evaluateSafetyRules(profile, bmi.value);
-  const ree = calculateRee(safeWeight, safeHeight, safeAge, profile.biologicalSex);
-  const tdee = calculateTdee(ree.kcal, profile.activityLevel);
-  const energy = calculateEnergyGoal(
-    tdee.kcal,
-    ree.kcal,
+  const isChildOrAdolescent = safeAge < 18;
+
+  const rawRee = calculateRee(safeWeight, safeHeight, safeAge, profile.biologicalSex);
+  const rawTdee = calculateTdee(rawRee.kcal, profile.activityLevel);
+
+  let ree = rawRee;
+  let tdee = rawTdee;
+  let energy = calculateEnergyGoal(
+    rawTdee.kcal,
+    rawRee.kcal,
     profile.goal,
     profile.biologicalSex,
     safety.blockWeightChangeGoal,
     profile.weightChangeRateKgPerWeek
   );
+
+  let limits = calculateMicronutrientLimits(
+    safeWeight,
+    energy.targetKcal,
+    profile.workoutsPerWeek
+  );
+
+  if (isChildOrAdolescent) {
+    // Mifflin–St Jeor (1990) is an adult equation; for children/adolescents (< 18y) use VDD 2025 Bảng 5 consistently
+    const vddEnergy = getVdd2025ReferenceEnergy(profile);
+    const vddClassification = classifyProfileForVdd2025(profile);
+    const vddMacroProp = buildVdd2025MacroProposal(profile, vddClassification, vddEnergy.kcal);
+
+    ree = {
+      ...rawRee,
+      formulaName: `Mốc năng lượng chuẩn VDD 2025 — Bảng 5 (${vddEnergy.ageBracketLabel}; không dùng công thức Mifflin–St Jeor người lớn)`,
+      referenceId: 'vn-nin-rda-2025',
+    };
+    tdee = {
+      kcal: vddEnergy.kcal,
+      activityFactor: rawTdee.activityFactor,
+      maintenanceKcal: vddEnergy.kcal,
+    };
+    energy = {
+      goal: profile.goal,
+      effectiveGoal: 'maintain',
+      targetKcal: vddEnergy.kcal,
+      deltaKcal: 0,
+      deltaPercent: 0,
+      selectedRateKgPerWeek: null,
+      estimatedWeeklyRateKg: 0,
+      isClampedBySafetyFloor: false,
+      isRestrictedBySafety: profile.goal !== 'maintain',
+      safetyAdjustmentReason:
+        profile.goal !== 'maintain'
+          ? 'Hồ sơ dưới 18 tuổi được giữ ở mức năng lượng tham khảo VDD 2025 (Bảng 5) để đảm bảo an toàn tăng trưởng.'
+          : undefined,
+      energyBasisSource: 'vdd_2025',
+      energyBasisLabel: `Viện Dinh dưỡng VN 2025 — Bảng 5 (${vddEnergy.ageBracketLabel}, ${vddEnergy.palLabel.toLowerCase()})`,
+    };
+
+    const childSodiumMaxMg =
+      vddClassification.ageBracketId === '3_5'
+        ? 1400
+        : vddClassification.ageBracketId === '6_7'
+        ? 1800
+        : 2000;
+    const childSaltMaxGrams =
+      vddClassification.ageBracketId === '3_5'
+        ? 3.5
+        : vddClassification.ageBracketId === '6_7'
+        ? 4.5
+        : 5;
+
+    limits = {
+      fiberGramsMin: vddMacroProp.fiber.minGrams,
+      freeSugarMaxGrams10Pct: vddMacroProp.freeSugars.max10PctGrams,
+      freeSugarIdealGrams5Pct: vddMacroProp.freeSugars.ideal5PctGrams,
+      sodiumMaxMg: childSodiumMaxMg,
+      saltMaxGrams: childSaltMaxGrams,
+      waterMinMl: Math.max(600, vddMacroProp.water.recommendedMl - 150),
+      waterMaxMl: vddMacroProp.water.recommendedMl + 150,
+      waterRecommendedMl: vddMacroProp.water.recommendedMl,
+    };
+  } else {
+    const isFemaleMaternal =
+      profile.biologicalSex === 'female' &&
+      (profile.specialCondition === 'pregnant' || profile.specialCondition === 'breastfeeding');
+    if (isFemaleMaternal) {
+      const vddEnergy = getVdd2025ReferenceEnergy(profile);
+      const maternalDelta = vddEnergy.maternalDeltaKcal;
+      const maternalTargetKcal = rawTdee.kcal + maternalDelta;
+      const maternalLabel =
+        profile.specialCondition === 'pregnant'
+          ? `thai kỳ (${
+              (profile.pregnancyTrimester ?? 2) === 1
+                ? '3 tháng đầu +50 kcal'
+                : (profile.pregnancyTrimester ?? 2) === 2
+                ? '3 tháng giữa +250 kcal'
+                : '3 tháng cuối +450 kcal'
+            })`
+          : 'cho con bú (+500 kcal)';
+      energy = {
+        ...energy,
+        targetKcal: maternalTargetKcal,
+        deltaKcal: maternalDelta,
+        deltaPercent:
+          rawTdee.kcal > 0 ? Math.round((maternalDelta / rawTdee.kcal) * 1000) / 10 : 0,
+        energyBasisSource: 'mifflin_st_jeor',
+        energyBasisLabel: `Duy trì cá thể (Mifflin–St Jeor × PAL) + năng lượng cộng thêm VDD 2025 cho ${maternalLabel}`,
+      };
+    } else {
+      energy = {
+        ...energy,
+        energyBasisSource: 'mifflin_st_jeor',
+        energyBasisLabel:
+          'Mifflin–St Jeor (1990) × PAL (cá thể hóa theo chiều cao/cân nặng; đối chiếu song song Bảng 5 VDD 2025)',
+      };
+    }
+  }
+
+  const finalSafety =
+    energy.isBelowSafetyFloor && energy.safetyAdjustmentReason
+      ? {
+          ...safety,
+          warnings: [...safety.warnings, energy.safetyAdjustmentReason],
+        }
+      : safety;
+
   const macros = calculateMacroTargets({
     weightKg: safeWeight,
     age: safeAge,
@@ -69,14 +188,9 @@ export function computeNutritionPlan(profile: UserProfile): NutritionPlanSummary
     effectiveGoal: energy.effectiveGoal,
     override: profile.macroOverride,
   });
-  const limits = calculateMicronutrientLimits(
-    safeWeight,
-    energy.targetKcal,
-    profile.workoutsPerWeek
-  );
 
   return {
-    safety,
+    safety: finalSafety,
     bmi,
     ree,
     tdee,

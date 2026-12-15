@@ -63,7 +63,10 @@ export function buildTargetSnapshot(plan: NutritionPlanSummary): NutritionTarget
     carbohydrateTarget: plan.macros.carbGrams,
     fatTarget: plan.macros.lipidGrams,
     goalType: plan.energy.effectiveGoal,
-    formulaVersion: 'lyna-engine-v0.1',
+    formulaVersion:
+      plan.energy.energyBasisSource === 'vdd_2025'
+        ? 'vdd-2025-bang5+lyna-v0.4'
+        : 'lyna-engine-v0.1',
   };
 }
 

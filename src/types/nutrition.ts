@@ -42,9 +42,14 @@ export interface EnergyGoalResult {
   selectedRateKgPerWeek?: WeightChangeRateKgPerWeek | null;
   estimatedWeeklyRateKg?: number;
   isClampedBySafetyFloor?: boolean;
+  isBelowSafetyFloor?: boolean;
+  isBlockedBySafetyFloor?: boolean;
+  requestedTargetKcal?: number;
   safetyFloorKcal?: number;
   isRestrictedBySafety: boolean;
   safetyAdjustmentReason?: string;
+  energyBasisSource?: 'mifflin_st_jeor' | 'vdd_2025';
+  energyBasisLabel?: string;
 }
 
 export interface MacroTargets {

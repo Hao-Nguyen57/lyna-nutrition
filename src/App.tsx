@@ -21,7 +21,7 @@ import {
 } from './services/exportService';
 
 const ALWAYS_ALLOWED_TABS: NavTabId[] = ['profile', 'knowledge', 'sources'];
-const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients'];
+const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients', 'needs'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
@@ -30,13 +30,16 @@ export function App() {
   const [plannerFocusDate, setPlannerFocusDate] = useState<string | null>(null);
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
-  const blocked = !plan.safety.isValidInput || plan.safety.requiresMedicalSupervision;
+  const isClinicalHardBlockCondition =
+    profile.specialCondition === 'medical_condition' ||
+    profile.specialCondition === 'eating_disorder_risk';
+  const hardBlocked = !plan.safety.isValidInput || isClinicalHardBlockCondition;
   const allowSupervisedLogging =
     plan.safety.isValidInput &&
-    plan.safety.requiresMedicalSupervision &&
+    isClinicalHardBlockCondition &&
     LOGGING_ALLOWED_WHEN_SUPERVISED.includes(activeTab);
-  const tabBlocked = blocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && !allowSupervisedLogging;
-  const diaryState = useFoodDiary(profile, plan, blocked, replaceProfile);
+  const tabBlocked = hardBlocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && !allowSupervisedLogging;
+  const diaryState = useFoodDiary(profile, plan, hardBlocked, replaceProfile);
 
   useEffect(() => {
     if (!pendingScrollId) return;
@@ -90,7 +93,7 @@ export function App() {
   };
 
   const handleCopySummary = async () => {
-    if (blocked) return false;
+    if (hardBlocked) return false;
     const text = buildNutritionSummaryText(profile, plan, portions, mealDistribution);
     return copySummaryToClipboard(text);
   };
@@ -104,9 +107,9 @@ export function App() {
       }}
       onCopySummary={handleCopySummary}
       onPrint={() => {
-        if (!blocked) triggerPrintPdf();
+        if (!hardBlocked) triggerPrintPdf();
       }}
-      exportDisabled={blocked}
+      exportDisabled={hardBlocked}
       onReset={resetProfile}
     >
       {tabBlocked && (
@@ -115,7 +118,7 @@ export function App() {
           <p className="text-sm text-slate-700 leading-relaxed">
             {!plan.safety.isValidInput
               ? 'Hồ sơ hiện tại chưa hợp lệ nên hệ thống tạm khóa hiển thị và xuất kế hoạch dinh dưỡng cá nhân hóa (không sử dụng giá trị thay thế).'
-              : 'Hồ sơ thuộc nhóm cần giám sát y khoa hoặc nằm ngoài phạm vi độ tuổi hỗ trợ (19–59 tuổi). Hệ thống tạm khóa kế hoạch dinh dưỡng tự động; vui lòng tham vấn bác sĩ hoặc chuyên gia dinh dưỡng trước khi áp dụng.'}
+              : 'Hồ sơ thuộc nhóm có bệnh lý đặc biệt hoặc nguy cơ rối loạn ăn uống cần giám sát y khoa. Hệ thống tạm khóa lập kế hoạch tự động; vui lòng tham vấn bác sĩ hoặc chuyên gia dinh dưỡng trước khi áp dụng.'}
           </p>
           <button
             type="button"
@@ -127,7 +130,14 @@ export function App() {
         </div>
       )}
 
-      {!blocked && activeTab === 'overview' && (
+      {!tabBlocked &&
+        (activeTab === 'diary' ||
+          activeTab === 'planner' ||
+          activeTab === 'micronutrients' ||
+          activeTab === 'history' ||
+          activeTab === 'portions') && <SafetyBanner safety={plan.safety} />}
+
+      {!hardBlocked && activeTab === 'overview' && (
         <OverviewPage
           profile={profile}
           plan={plan}
@@ -138,6 +148,9 @@ export function App() {
           todayHydrationSummary={diaryState.todayHydrationSummary}
           todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
+          ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
+          zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
           onChangeGoal={(goal) =>
             updateProfile({
               goal,
@@ -152,7 +165,7 @@ export function App() {
         />
       )}
 
-      {(!blocked || allowSupervisedLogging) && activeTab === 'diary' && (
+      {(!hardBlocked || allowSupervisedLogging) && activeTab === 'diary' && (
         <FoodDiaryPage
           todayStr={diaryState.todayStr}
           selectedDate={diaryState.selectedDate}
@@ -208,7 +221,7 @@ export function App() {
         />
       )}
 
-      {!blocked && activeTab === 'planner' && (
+      {!hardBlocked && activeTab === 'planner' && (
         <MealPlannerPage
           profile={profile}
           planSummary={plan}
@@ -220,6 +233,9 @@ export function App() {
           customRecipes={diaryState.customRecipes}
           preferences={diaryState.preferences}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
+          ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
+          zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
           storageWarning={diaryState.storageWarning}
           onCreatePlan={diaryState.createOrGenerateMealPlan}
           onRegenerateAll={diaryState.regenerateAllMealPlanDays}
@@ -251,8 +267,9 @@ export function App() {
         />
       )}
 
-      {(!blocked || allowSupervisedLogging) && activeTab === 'micronutrients' && (
+      {(!hardBlocked || allowSupervisedLogging) && activeTab === 'micronutrients' && (
         <MicronutrientsPage
+          profile={profile}
           todayStr={diaryState.todayStr}
           selectedDate={diaryState.selectedDate}
           isSelectedDateFuture={diaryState.isSelectedDateFuture}
@@ -263,6 +280,18 @@ export function App() {
           allFoods={diaryState.allFoods}
           preferences={diaryState.preferences}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
+          ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
+          zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
+          onChangeReferenceStandard={(micronutrientReferenceStandard) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, micronutrientReferenceStandard }))
+          }
+          onChangeIronBioavailability={(vddIronBioavailability) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, vddIronBioavailability }))
+          }
+          onChangeZincAbsorption={(vddZincAbsorption) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, vddZincAbsorption }))
+          }
           onToggleTrackedMicronutrient={diaryState.toggleTrackedMicronutrient}
           onSetTrackedMicronutrients={diaryState.setTrackedMicronutrientIds}
           onResetTrackedMicronutrients={diaryState.resetTrackedMicronutrients}
@@ -276,7 +305,7 @@ export function App() {
         />
       )}
 
-      {!blocked && activeTab === 'history' && (
+      {!hardBlocked && activeTab === 'history' && (
         <HistoryPage
           todayStr={diaryState.todayStr}
           diaries={diaryState.diaries}
@@ -295,27 +324,46 @@ export function App() {
           plan={plan}
           allFoods={diaryState.allFoods}
           preferences={diaryState.preferences}
+          ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
+          zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
+          onChangeIronBioavailability={(vddIronBioavailability) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, vddIronBioavailability }))
+          }
+          onChangeZincAbsorption={(vddZincAbsorption) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, vddZincAbsorption }))
+          }
           onUpdate={updateProfile}
           onReset={resetProfile}
           onToggleDietaryPreference={diaryState.toggleDietaryPreference}
           onToggleExcludedFood={diaryState.toggleExcludedFood}
+          onOpenMicronutrients={() => setActiveTab('micronutrients')}
         />
       )}
 
-      {!blocked && activeTab === 'needs' && (
+      {(!hardBlocked || allowSupervisedLogging) && activeTab === 'needs' && (
         <NutritionNeedsPage
           profile={profile}
           plan={plan}
+          supervisedMode={allowSupervisedLogging}
+          ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
+          zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
+          onChangeIronBioavailability={(vddIronBioavailability) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, vddIronBioavailability }))
+          }
+          onChangeZincAbsorption={(vddZincAbsorption) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, vddZincAbsorption }))
+          }
           onChangeMacroOverride={(macroOverride) => updateProfile({ macroOverride })}
           onChangeWeightRate={(weightChangeRateKgPerWeek) =>
             updateProfile({ weightChangeRateKgPerWeek })
           }
           onOpenMacroProgress={handleSwitchToMacroProgress}
           onOpenMealPlanner={() => handleOpenMealPlanner()}
+          onOpenMicronutrients={() => setActiveTab('micronutrients')}
         />
       )}
 
-      {!blocked && activeTab === 'portions' && (
+      {!hardBlocked && activeTab === 'portions' && (
         <PortionsPage
           profile={profile}
           portions={portions}

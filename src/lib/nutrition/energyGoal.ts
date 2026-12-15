@@ -15,7 +15,7 @@ export function calculateEnergyGoal(
   blockWeightChangeGoal: boolean,
   weightChangeRateKgPerWeek?: WeightChangeRateKgPerWeek | null
 ): EnergyGoalResult {
-  const effectiveGoal: NutritionGoalId = blockWeightChangeGoal ? 'maintain' : goal;
+  let effectiveGoal: NutritionGoalId = blockWeightChangeGoal ? 'maintain' : goal;
 
   const explicitRateDelta =
     effectiveGoal === 'maintain'
@@ -48,26 +48,39 @@ export function calculateEnergyGoal(
     targetKcal = Math.round(tdeeKcal * (1 + adjustmentRatio));
   }
 
+  const rawRequestedTargetKcal = targetKcal;
+  let isBelowSafetyFloor = false;
   let isClampedBySafetyFloor = false;
+  let isBlockedBySafetyFloor = false;
   let safetyFloorKcal: number | undefined;
 
-  // Safe floor for weight loss goals: never below sex-specific minimum or 95% of REE
+  // Enforce safe minimum floor for weight-loss goals:
+  // - Expose `requestedTargetKcal` (e.g. 368 kcal) ONLY to explain why the selected rate is blocked.
+  // - NEVER allow the unsafe below-floor kcal to become the applied `targetKcal` for Diary, Suggestions, Portions, Meal Planner, or Copy Summary.
   if (effectiveGoal === 'lose_weight' || effectiveGoal === 'lose_fat') {
-    const minSafeFloor = Math.max(
+    const sexFloor =
       biologicalSex === 'male'
         ? NUTRITION_CONSTANTS.SAFE_MIN_KCAL_MALE
-        : NUTRITION_CONSTANTS.SAFE_MIN_KCAL_FEMALE,
-      Math.round(reeKcal * 0.95)
-    );
+        : NUTRITION_CONSTANTS.SAFE_MIN_KCAL_FEMALE;
+    const minSafeFloor = Math.max(sexFloor, Math.round(reeKcal * 0.95));
     safetyFloorKcal = minSafeFloor;
-    if (targetKcal < minSafeFloor && tdeeKcal > minSafeFloor) {
-      targetKcal = minSafeFloor;
+
+    if (rawRequestedTargetKcal < minSafeFloor) {
+      isBelowSafetyFloor = true;
       isClampedBySafetyFloor = true;
-    } else if (tdeeKcal <= minSafeFloor) {
-      targetKcal = tdeeKcal;
-      isClampedBySafetyFloor = true;
+      isBlockedBySafetyFloor = true;
+      if (tdeeKcal > minSafeFloor) {
+        // Raised to safety floor, still below maintenance (remains a weight-loss deficit)
+        targetKcal = minSafeFloor;
+      } else {
+        // TDEE itself is at or below safety floor -> applied target equals maintenance (delta = 0)
+        targetKcal = Math.max(1, Math.round(tdeeKcal));
+        effectiveGoal = 'maintain';
+      }
     }
   }
+
+  targetKcal = Math.max(1, targetKcal);
 
   const deltaKcal = targetKcal - tdeeKcal;
   const deltaPercent = tdeeKcal > 0 ? Math.round((deltaKcal / tdeeKcal) * 1000) / 10 : 0;
@@ -79,20 +92,30 @@ export function calculateEnergyGoal(
   if (blockWeightChangeGoal && goal !== 'maintain') {
     safetyAdjustmentReason =
       'Mục tiêu tăng/giảm cân tạm thời được chuyển về mức duy trì năng lượng để đảm bảo an toàn.';
-  } else if (isClampedBySafetyFloor && safetyFloorKcal !== undefined) {
-    safetyAdjustmentReason = `Mức thâm hụt đã chọn xuống thấp hơn ngưỡng an toàn (${safetyFloorKcal} kcal/ngày) nên hệ thống tự động giới hạn năng lượng mục tiêu ở mức ${targetKcal} kcal/ngày.`;
+  } else if (isBlockedBySafetyFloor && safetyFloorKcal !== undefined) {
+    const reqDisplay = Math.max(0, Math.round(rawRequestedTargetKcal)).toLocaleString('vi-VN');
+    const appliedDisplay = targetKcal.toLocaleString('vi-VN');
+    const floorDisplay = safetyFloorKcal.toLocaleString('vi-VN');
+    if (tdeeKcal <= safetyFloorKcal) {
+      safetyAdjustmentReason = `Mức theo tốc độ đã chọn là ${reqDisplay} kcal/ngày — thấp hơn ngưỡng an toàn tối thiểu (${floorDisplay} kcal/ngày) nên tốc độ này bị chặn tạo/cập nhật thực đơn tự động. Mục tiêu áp dụng đã điều chỉnh về mức duy trì an toàn ${appliedDisplay} kcal/ngày (TDEE); Nhật ký vẫn cho ghi lượng ăn thực tế.`;
+    } else {
+      safetyAdjustmentReason = `Mức theo tốc độ đã chọn là ${reqDisplay} kcal/ngày — thấp hơn ngưỡng an toàn tối thiểu (${floorDisplay} kcal/ngày) nên tốc độ này bị chặn tạo/cập nhật thực đơn tự động. Mục tiêu áp dụng đã điều chỉnh về ngưỡng an toàn ${appliedDisplay} kcal/ngày; hãy chọn tốc độ giảm nhẹ hơn để lập thực đơn.`;
+    }
   }
 
   return {
     goal,
     effectiveGoal,
     targetKcal,
+    requestedTargetKcal: rawRequestedTargetKcal,
     deltaKcal,
     deltaPercent,
     selectedRateKgPerWeek:
       effectiveGoal === 'maintain' ? null : (weightChangeRateKgPerWeek ?? null),
     estimatedWeeklyRateKg,
     isClampedBySafetyFloor,
+    isBelowSafetyFloor,
+    isBlockedBySafetyFloor,
     safetyFloorKcal,
     isRestrictedBySafety: blockWeightChangeGoal && goal !== 'maintain',
     safetyAdjustmentReason,

@@ -30,6 +30,17 @@ export const SCIENTIFIC_REFERENCES: ScientificReference[] = [
     note: 'WHO giữ nguyên ngưỡng chẩn đoán toàn cầu 25 và 30, đồng thời khuyến nghị dùng 23 và 27.5 làm ngưỡng lưu ý nguy cơ cho quần thể châu Á.',
   },
   {
+    id: 'vn-nin-rda-2025',
+    title: 'Nhu cầu dinh dưỡng khuyến nghị cho người Việt Nam (Phiên bản năm 2025)',
+    organization: 'Bộ Y tế – Viện Dinh dưỡng Quốc gia (Nhà xuất bản Y học)',
+    year: 2025,
+    version: 'Phiên bản năm 2025 (Chủ biên: PGS. TS. Trần Thanh Dương, Trương Tuyết Mai, Vũ Thị Thu Hiền)',
+    url: 'https://viendinhduong.vn/',
+    scope:
+      'Cập nhật khoảng phân bố AMDR cho người trưởng thành Việt Nam (Glucid 50–65%, Lipid 20–25%, Protein 13–20%; 50–64t: 14–20%; ≥65t: 15–20%), nhu cầu Protein 0,93 g/kg/ngày (PDCAAS VN = 0,89), chất béo theo WHO 2023, chất xơ (>20–21 g nam / >17–18 g nữ), bảng 12 khoáng chất, 14 vitamin, nước, điện giải và Tháp dinh dưỡng người trưởng thành.',
+    note: 'Đã tích hợp đầy đủ bảng số liệu tham khảo toàn văn tại mục Tra cứu VDD 2025 trên trang Nguồn dữ liệu; lưu ý Codex NRVs chỉ dùng ghi nhãn thực phẩm.',
+  },
+  {
     id: 'vn-nin-rda-2016',
     title: 'Nhu cầu dinh dưỡng khuyến nghị cho người Việt Nam',
     organization: 'Viện Dinh dưỡng Quốc gia Việt Nam – Bộ Y tế',

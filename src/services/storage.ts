@@ -24,19 +24,39 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   updatedAt: new Date().toISOString(),
 };
 
+export function sanitizeProfileSexCondition(profile: UserProfile): UserProfile {
+  if (
+    profile.biologicalSex !== 'female' &&
+    (profile.specialCondition === 'pregnant' || profile.specialCondition === 'breastfeeding')
+  ) {
+    return {
+      ...profile,
+      specialCondition: 'none',
+      pregnancyTrimester: undefined,
+    };
+  }
+  if (profile.specialCondition !== 'pregnant' && profile.pregnancyTrimester !== undefined) {
+    return {
+      ...profile,
+      pregnancyTrimester: undefined,
+    };
+  }
+  return profile;
+}
+
 export function loadUserProfile(): UserProfile {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_USER_PROFILE;
     const parsed = JSON.parse(raw) as Partial<UserProfile>;
-    return {
+    return sanitizeProfileSexCondition({
       ...DEFAULT_USER_PROFILE,
       ...parsed,
       selectedFoodIdsByGroup: {
         ...DEFAULT_FOOD_IDS_BY_GROUP,
         ...(parsed.selectedFoodIdsByGroup ?? {}),
       },
-    };
+    });
   } catch {
     return DEFAULT_USER_PROFILE;
   }

@@ -4,6 +4,11 @@ import { NUTRITION_GOALS } from '../data/goals';
 import { DailyDiarySummary } from '../lib/diary/diaryEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
 import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEngine';
+import {
+  buildVdd2025ProfileRecommendations,
+  Vdd2025IronBioavailability,
+  Vdd2025ZincAbsorption,
+} from '../lib/vdd2025/vdd2025Engine';
 import { DailyDiary } from '../types/diary';
 import { DailyPortionPlan } from '../types/food';
 import { DailyHydrationSummary } from '../types/hydration';
@@ -34,6 +39,9 @@ interface OverviewPageProps {
   todayHydrationSummary?: DailyHydrationSummary;
   todayMicronutrientSummary?: DailyMicronutrientSummary;
   trackedMicronutrientIds?: MicronutrientId[];
+  referenceStandard?: 'vdd2025' | 'nasem_v3';
+  ironBioavailability?: Vdd2025IronBioavailability;
+  zincAbsorption?: Vdd2025ZincAbsorption;
   onChangeGoal: (goal: NutritionGoalId) => void;
   onChangeWeightRate?: (rate: WeightChangeRateKgPerWeek | null) => void;
   onNavigate: (tab: string) => void;
@@ -49,11 +57,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   todayHydrationSummary,
   todayMicronutrientSummary,
   trackedMicronutrientIds,
+  referenceStandard = 'vdd2025',
+  ironBioavailability = '10',
+  zincAbsorption = 'medium',
   onChangeGoal,
   onChangeWeightRate,
   onNavigate,
 }) => {
   const effectiveGoalMeta = NUTRITION_GOALS.find((g) => g.id === plan.energy.effectiveGoal);
+  const overviewVddRec = React.useMemo(
+    () =>
+      buildVdd2025ProfileRecommendations(profile, plan.energy.targetKcal, {
+        ironBioavailability,
+        zincAbsorption,
+      }),
+    [profile, plan.energy.targetKcal, ironBioavailability, zincAbsorption]
+  );
   const overviewTrackedIds: MicronutrientId[] =
     trackedMicronutrientIds !== undefined
       ? trackedMicronutrientIds
@@ -140,20 +159,40 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           badgeTone={plan.bmi.asianCategory === 'normal' ? 'secondary' : 'accent'}
         />
         <MetricCard
-          title="REE (Nghỉ ngơi)"
-          value={formatNumber(plan.ree.kcal)}
-          unit="kcal/ngày"
+          title={
+            plan.energy.energyBasisSource === 'vdd_2025'
+              ? 'Chuẩn năng lượng trẻ em'
+              : 'REE (Nghỉ ngơi)'
+          }
+          value={
+            plan.energy.energyBasisSource === 'vdd_2025'
+              ? 'VDD 2025'
+              : formatNumber(plan.ree.kcal)
+          }
+          unit={plan.energy.energyBasisSource === 'vdd_2025' ? 'Bảng 5' : 'kcal/ngày'}
           icon={Activity}
           accentColor="#72B5A0"
-          subtitle="Công thức Mifflin–St Jeor (1990)"
+          subtitle={
+            plan.energy.energyBasisSource === 'vdd_2025'
+              ? 'Không dùng công thức người lớn Mifflin–St Jeor'
+              : 'Công thức Mifflin–St Jeor (1990)'
+          }
         />
         <MetricCard
-          title="TDEE (Duy trì)"
+          title={
+            plan.energy.energyBasisSource === 'vdd_2025'
+              ? 'Năng lượng tham khảo VDD'
+              : 'TDEE (Duy trì)'
+          }
           value={formatNumber(plan.tdee.kcal)}
           unit="kcal/ngày"
           icon={Flame}
           accentColor="#4D86C5"
-          subtitle={`Hệ số vận động x${plan.tdee.activityFactor}`}
+          subtitle={
+            plan.energy.energyBasisSource === 'vdd_2025'
+              ? plan.energy.energyBasisLabel ?? 'Viện Dinh dưỡng VN 2025 (Bảng 5)'
+              : `Hệ số vận động x${plan.tdee.activityFactor}`
+          }
         />
         <MetricCard
           title="Năng lượng mục tiêu"
@@ -163,7 +202,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           accentColor="#176B57"
           subtitle={`Chênh lệch: ${formatSignedKcal(plan.energy.deltaKcal)} (${plan.energy.deltaPercent}%)`}
           badgeText={effectiveGoalMeta?.label}
-          badgeTone={plan.energy.isRestrictedBySafety ? 'warning' : 'primary'}
+          badgeTone={
+            plan.energy.isRestrictedBySafety || plan.energy.isBlockedBySafetyFloor
+              ? 'warning'
+              : 'primary'
+          }
         />
       </div>
 
@@ -233,7 +276,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    {todayHydrationSummary.scientificTotalWaterRefMl
+                    {profile.fluidOrElectrolyteRestriction
+                      ? 'Mốc nước tự động đang tắt theo chỉ định y tế hạn chế dịch/điện giải.'
+                      : referenceStandard === 'vdd2025'
+                      ? `Tham chiếu nước VDD 2025 (Bảng 42): ${overviewVddRec.macros.water.recommendedMl.toLocaleString('vi-VN')} mL/ngày (${overviewVddRec.macros.water.mlPerKg} mL/kg).`
+                      : todayHydrationSummary.scientificTotalWaterRefMl
                       ? `Tham chiếu tổng nước EFSA (đồ uống + thực phẩm): AI ${todayHydrationSummary.scientificTotalWaterRefMl.toLocaleString('vi-VN')} mL/ngày.`
                       : 'Mốc nước tự động đang tắt theo thiết lập hồ sơ.'}
                   </p>
@@ -281,16 +328,27 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                           (x) => x.nutrient.id === nid
                         );
                         if (!it) return null;
+                        const refVal = profile.fluidOrElectrolyteRestriction
+                          ? null
+                          : referenceStandard === 'vdd2025'
+                          ? overviewVddRec.trackedMicronutrients[nid]?.targetValue
+                          : it.targetRef?.value ?? null;
                         return (
                           <div key={nid} className="rounded-xl bg-[#F3F6F5] p-2">
                             <span className="text-[10px] text-slate-500 block truncate">
                               {it.nutrient.shortLabel} ({it.coveredItemCount}/{it.totalItemCount})
                             </span>
-                            <strong className="text-xs text-slate-900">
+                            <strong className="text-xs text-slate-900 block">
                               {it.totalKnown !== null
                                 ? formatMicronutrientAmount(it.totalKnown, it.nutrient.unit)
                                 : 'Chưa có DL'}
                             </strong>
+                            {refVal !== null && (
+                              <span className="text-[10px] text-[#176B57] block">
+                                {nid === 'sodium' ? '< ' : '/ '}
+                                {refVal.toLocaleString('vi-VN')} {it.nutrient.unit}
+                              </span>
+                            )}
                           </div>
                         );
                       })}
@@ -300,7 +358,17 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     {overflowOverviewMicroCount > 0
                       ? `Hiển thị tối đa ${MAX_OVERVIEW_MICRONUTRIENTS} vi chất phù hợp giao diện (+${overflowOverviewMicroCount} vi chất khác ở mục Vitamin & khoáng chất). `
                       : ''}
-                    Nguồn: USDA SR Legacy (2018-04) & mốc NASEM DRI / WHO Natri (&lt; 2.000 mg).
+                    {profile.fluidOrElectrolyteRestriction
+                      ? 'Mốc vi chất tự động đang tạm tắt theo chỉ định y tế hạn chế dịch/điện giải (chỉ hiển thị tổng thực tế đã ghi).'
+                      : referenceStandard === 'vdd2025'
+                      ? `Nguồn: USDA SR Legacy (2018-04) & mốc Viện Dinh dưỡng VN 2025 (Sắt SHK ${ironBioavailability}%, Kẽm ${
+                          zincAbsorption === 'high'
+                            ? '50%'
+                            : zincAbsorption === 'low'
+                            ? '15%'
+                            : '30%'
+                        }).`
+                      : 'Nguồn: USDA SR Legacy (2018-04) & mốc lịch sử NASEM DRI / WHO Natri (< 2.000 mg).'}
                   </p>
                 </div>
               )}

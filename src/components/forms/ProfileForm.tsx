@@ -64,11 +64,11 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Tuổi (ưu tiên 19–59 tuổi)
+              Tuổi (3–100 tuổi; khuyến nghị chuẩn trưởng thành 18–59 tuổi)
             </label>
             <input
               type="number"
-              min={10}
+              min={3}
               max={100}
               value={profile.age || ''}
               onChange={(e) => onChange({ age: Number(e.target.value) })}
@@ -90,7 +90,18 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => onChange({ biologicalSex: item.id })}
+                  onClick={() => {
+                    const patch: Partial<UserProfile> = { biologicalSex: item.id };
+                    if (
+                      item.id !== 'female' &&
+                      (profile.specialCondition === 'pregnant' ||
+                        profile.specialCondition === 'breastfeeding')
+                    ) {
+                      patch.specialCondition = 'none';
+                      patch.pregnancyTrimester = undefined;
+                    }
+                    onChange(patch);
+                  }}
                   className={`py-2.5 px-3 rounded-xl text-sm font-medium border transition-colors ${
                     profile.biologicalSex === item.id
                       ? 'bg-[#176B57] text-white border-[#176B57]'
@@ -109,7 +120,7 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
             </label>
             <input
               type="number"
-              min={120}
+              min={80}
               max={230}
               value={profile.heightCm || ''}
               onChange={(e) => onChange({ heightCm: Number(e.target.value) })}
@@ -124,7 +135,7 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
             <input
               type="number"
               step="0.1"
-              min={30}
+              min={10}
               max={250}
               value={profile.weightKg || ''}
               onChange={(e) => onChange({ weightKg: Number(e.target.value) })}
@@ -139,7 +150,7 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
             <input
               type="number"
               step="0.1"
-              min={30}
+              min={10}
               max={250}
               value={profile.targetWeightKg || ''}
               onChange={(e) => onChange({ targetWeightKg: Number(e.target.value) })}
@@ -229,19 +240,75 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
               Tình trạng sức khỏe đặc biệt (Sàng lọc an toàn)
             </label>
             <select
-              value={profile.specialCondition}
-              onChange={(e) =>
-                onChange({ specialCondition: e.target.value as SpecialConditionId })
+              value={
+                profile.biologicalSex !== 'female' &&
+                (profile.specialCondition === 'pregnant' ||
+                  profile.specialCondition === 'breastfeeding')
+                  ? 'none'
+                  : profile.specialCondition
               }
+              onChange={(e) => {
+                const nextCondition = e.target.value as SpecialConditionId;
+                onChange({
+                  specialCondition: nextCondition,
+                  ...(nextCondition === 'pregnant' && !profile.pregnancyTrimester
+                    ? { pregnancyTrimester: 2 }
+                    : nextCondition !== 'pregnant'
+                    ? { pregnancyTrimester: undefined }
+                    : {}),
+                });
+              }}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#176B57]/30 focus:border-[#176B57]"
             >
-              <option value="none">Người trưởng thành khỏe mạnh (Không có yếu tố đặc biệt)</option>
-              <option value="pregnant">Phụ nữ đang mang thai</option>
-              <option value="breastfeeding">Phụ nữ đang cho con bú</option>
+              <option value="none">Khỏe mạnh (Không có yếu tố bệnh lý đặc biệt)</option>
+              {profile.biologicalSex === 'female' && (
+                <>
+                  <option value="pregnant">Phụ nữ đang mang thai</option>
+                  <option value="breastfeeding">Phụ nữ đang cho con bú</option>
+                </>
+              )}
               <option value="medical_condition">Có bệnh lý cần chế độ dinh dưỡng đặc biệt</option>
               <option value="eating_disorder_risk">Có nguy cơ / tiền sử rối loạn ăn uống</option>
             </select>
+            {profile.biologicalSex !== 'female' && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                Tùy chọn mang thai hoặc cho con bú chỉ áp dụng khi giới tính sinh học là Nữ.
+              </p>
+            )}
           </div>
+
+          {profile.biologicalSex === 'female' && profile.specialCondition === 'pregnant' && (
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Giai đoạn thai kỳ (áp dụng đề xuất tham khảo Viện Dinh dưỡng VN 2025)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 1, label: '3 tháng đầu' },
+                    { id: 2, label: '3 tháng giữa' },
+                    { id: 3, label: '3 tháng cuối' },
+                  ] as const
+                ).map((tri) => {
+                  const active = (profile.pregnancyTrimester ?? 2) === tri.id;
+                  return (
+                    <button
+                      key={tri.id}
+                      type="button"
+                      onClick={() => onChange({ pregnancyTrimester: tri.id })}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                        active
+                          ? 'bg-[#176B57] text-white border-[#176B57]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {tri.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="sm:col-span-2">
             <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-[#F3F6F5]/60 p-3 cursor-pointer">
