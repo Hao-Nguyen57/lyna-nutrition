@@ -1,10 +1,17 @@
 import { getCategoryLabelV2 } from '../../data/foodCategoriesV2';
 import { getFoodMicronutrientProfile } from '../../data/foodMicronutrientsV3';
+import { getLynaProductById, isLynaProductId } from '../../data/lynaProducts';
 import {
   MICRONUTRIENT_DEFINITION_MAP,
   MICRONUTRIENT_DEFINITIONS,
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../../data/micronutrientDefinitions';
+import { LynaProduct } from '../../types/lynaProduct';
+import {
+  createPlannedItemFromLynaProduct,
+  rescaleLynaPlannedItem,
+  summarizeDailyFattyAcidsFromPlanDay,
+} from '../lyna/lynaProductEngine';
 import { DATA_SOURCE_MAP_V3 } from '../../data/sourcesV3';
 import {
   CustomRecipe,
@@ -788,6 +795,36 @@ function evaluatePlannedItemFilterSafety(params: {
   preferences: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'>;
 }): { safe: boolean; reason: string | null } {
   const { item, allFoods, allFoodMap, recipeById, preferences } = params;
+  // v0.5 Lyna product safety validation using verified label allergens
+  if (item.lynaProductSnapshot || isLynaProductId(item.foodId)) {
+    if (preferences.excludedFoodIds.includes(item.foodId)) {
+      return { safe: false, reason: 'nằm trong danh sách loại trừ' };
+    }
+    const lynaProd = getLynaProductById(item.foodId);
+    const activePrefs = new Set(
+      (preferences.dietaryPreferences ?? []).map((p) => p.toLowerCase().trim())
+    );
+    const allergens = lynaProd?.verifiedAllergens ?? (item.foodSnapshot.allergenTags ?? []);
+    if (
+      (activePrefs.has('dairy_free') || activePrefs.has('khong_sua')) &&
+      allergens.includes('dairy')
+    ) {
+      return { safe: false, reason: 'không phù hợp bộ lọc Không dùng sữa / Lactose' };
+    }
+    if (
+      (activePrefs.has('seafood_free') || activePrefs.has('di_ung_hai_san')) &&
+      allergens.includes('seafood')
+    ) {
+      return { safe: false, reason: 'không phù hợp bộ lọc Dị ứng cá & hải sản' };
+    }
+    if (
+      (activePrefs.has('vegetarian') || activePrefs.has('chay')) &&
+      (allergens.includes('seafood') || allergens.includes('animal_gelatine'))
+    ) {
+      return { safe: false, reason: 'không phù hợp chế độ Ăn chay (chứa dầu cá/hải cầu/gelatine)' };
+    }
+    return { safe: true, reason: null };
+  }
   if (item.recipeId) {
     const recipe = recipeById.get(item.recipeId);
     if (recipe) {
@@ -2518,6 +2555,112 @@ export function addFoodToPlannedMeal(params: {
   };
 }
 
+/**
+ * Adds a user-selected Lyna product to an ACTIVE meal inside a MealPlan.
+ * - Strictly rejects skipped meals (advises user to choose an active meal or restore first).
+ * - Never replaces regular meals; appends as a separate planned item with frozen snapshot.
+ */
+export function addLynaProductToPlannedMeal(params: {
+  mealPlan: MealPlan;
+  date: string;
+  mealType: MealTypeId;
+  product: LynaProduct;
+  servings: number;
+}): { ok: boolean; error?: string; mealPlan: MealPlan; addedItem?: PlannedMealItem } {
+  const { mealPlan, date, mealType, product, servings } = params;
+  if (!Number.isFinite(servings) || servings <= 0) {
+    return { ok: false, error: 'Khẩu phần sản phẩm phải lớn hơn 0.', mealPlan };
+  }
+  const day = mealPlan.days.find((d) => d.date === date);
+  const meal = day?.meals.find((m) => m.mealType === mealType);
+  if (!day || !meal) {
+    return { ok: false, error: 'Không tìm thấy bữa ăn trong thực đơn.', mealPlan };
+  }
+  if (meal.status === 'skipped') {
+    return {
+      ok: false,
+      error: `${meal.label} đang ở trạng thái bỏ bữa. Vui lòng chọn một bữa đang hoạt động hoặc khôi phục bữa trước khi thêm sản phẩm Lyna.`,
+      mealPlan,
+    };
+  }
+
+  const newItem = createPlannedItemFromLynaProduct({
+    product,
+    servings,
+    locked: false,
+  });
+
+  return {
+    ok: true,
+    addedItem: newItem,
+    mealPlan: {
+      ...mealPlan,
+      days: mealPlan.days.map((d) => {
+        if (d.date !== date) return d;
+        const updated: MealPlanDay = {
+          ...d,
+          meals: d.meals.map((m) => {
+            if (m.mealType !== mealType) return m;
+            return {
+              ...m,
+              items: [...m.items, newItem],
+            };
+          }),
+        };
+        return recomputePlanDayRedistribution(updated);
+      }),
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+/**
+ * Updates the planned serving count of a Lyna product item inside a MealPlan.
+ * Never mutates any already-logged DailyDiary record!
+ */
+export function updateLynaProductServingsInMealPlan(params: {
+  mealPlan: MealPlan;
+  date: string;
+  mealType: MealTypeId;
+  stableItemId: string;
+  newServings: number;
+}): { ok: boolean; error?: string; mealPlan: MealPlan } {
+  const { mealPlan, date, mealType, stableItemId, newServings } = params;
+  if (!Number.isFinite(newServings) || newServings <= 0) {
+    return { ok: false, error: 'Khẩu phần sản phẩm phải lớn hơn 0.', mealPlan };
+  }
+  const day = mealPlan.days.find((d) => d.date === date);
+  const meal = day?.meals.find((m) => m.mealType === mealType);
+  const item = meal?.items.find((it) => it.stableItemId === stableItemId);
+  if (!day || !meal || !item || !item.lynaProductSnapshot) {
+    return { ok: false, error: 'Không tìm thấy sản phẩm Lyna cần chỉnh khẩu phần.', mealPlan };
+  }
+
+  return {
+    ok: true,
+    mealPlan: {
+      ...mealPlan,
+      days: mealPlan.days.map((d) => {
+        if (d.date !== date) return d;
+        const updated: MealPlanDay = {
+          ...d,
+          meals: d.meals.map((m) => {
+            if (m.mealType !== mealType) return m;
+            return {
+              ...m,
+              items: m.items.map((it) =>
+                it.stableItemId === stableItemId ? rescaleLynaPlannedItem(it, newServings) : it
+              ),
+            };
+          }),
+        };
+        return recomputePlanDayRedistribution(updated);
+      }),
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
 export function removePlannedItemFromMealPlan(params: {
   mealPlan: MealPlan;
   date: string;
@@ -3067,6 +3210,8 @@ export function summarizeMealPlanDay(
       .filter((it) => Boolean(it.diaryEntryId)).length,
     plannedTotals: totals,
     hasIncompleteMacros,
+    hasIncompleteEnergy: activeItems.some((it) => Boolean(it.incompleteEnergy)),
+    fattyAcids: summarizeDailyFattyAcidsFromPlanDay(day),
     variance,
     mealsNeedingFoods: activeMeals
       .filter((m) => m.needsMoreFoods || m.items.length === 0)

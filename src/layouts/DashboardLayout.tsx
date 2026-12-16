@@ -103,7 +103,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <h1 className="text-sm font-bold tracking-tight text-slate-900">
                 LYNA NUTRITION
               </h1>
-              <p className="text-[11px] text-slate-500">v0.4 · Lyna Pharmtech</p>
+              <p className="text-[11px] text-slate-500">v0.5 · Lyna Pharmtech</p>
             </div>
           </div>
         </div>

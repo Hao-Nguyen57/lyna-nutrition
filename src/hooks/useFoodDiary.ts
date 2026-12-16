@@ -26,8 +26,12 @@ import {
   summarizeDailyDiary,
   syncActiveTodayTargetSnapshot,
   syncMealsWithProfilePreserveItems,
+  updateLynaMealItemServings,
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
+import { getLynaProductById } from '../data/lynaProducts';
+import { createMealItemFromLynaProduct } from '../lib/lyna/lynaProductEngine';
+import { LynaProduct } from '../types/lynaProduct';
 import { generateDailyInsights } from '../lib/diary/insightsEngine';
 import { generateFoodRecommendations } from '../lib/diary/recommendationEngine';
 import {
@@ -55,6 +59,7 @@ import {
 } from '../data/micronutrientDefinitions';
 import {
   addFoodToPlannedMeal as addFoodToMealPlanEngine,
+  addLynaProductToPlannedMeal as addLynaProductToMealPlanEngine,
   applySwapPlannedItem,
   changePlanDayRedistributionMode as changePlanDayRedistEngine,
   generateSevenDayMealPlan,
@@ -70,6 +75,7 @@ import {
   restorePlannedMealWithFeedback as restorePlannedMealWithFeedbackEngine,
   skipPlannedMeal as skipPlannedMealEngine,
   toggleLockPlannedItem as toggleLockPlannedItemEngine,
+  updateLynaProductServingsInMealPlan as updateLynaServingsInMealPlanEngine,
 } from '../lib/planner/mealPlannerEngine';
 import { customRecipeToPlannerFood } from '../lib/planner/allergySafety';
 import {
@@ -552,6 +558,118 @@ export function useFoodDiary(
       return { ok: true };
     },
     [selectedDate, appSettings.timezone, ensureDiaryForMutation, mutateSelectedDiary]
+  );
+
+  const addLynaProductToDiaryMeal = useCallback(
+    (params: {
+      date?: string;
+      mealType: MealTypeId;
+      product: LynaProduct;
+      servings: number;
+      mixingWaterMl?: number | null;
+      entryMethod?: EntryMethod;
+      allowRapidDuplicate?: boolean;
+    }): { ok: boolean; error?: string } => {
+      const targetDate = params.date ?? selectedDate;
+      if (isFutureDateString(targetDate, appSettings.timezone)) {
+        return { ok: false, error: 'Không thể ghi sản phẩm cho ngày tương lai.' };
+      }
+      if (!Number.isFinite(params.servings) || params.servings <= 0) {
+        return { ok: false, error: 'Khẩu phần sản phẩm phải lớn hơn 0.' };
+      }
+
+      const currentBase = ensureDiaryForMutation(diariesRef.current, targetDate);
+      const eligibility = canAddFoodToMeal(currentBase, params.mealType);
+      if (!eligibility.ok) {
+        return { ok: false, error: eligibility.error };
+      }
+
+      const confirmedMixingWaterMl =
+        params.product.hydrationSpec?.isPowderMixDrink &&
+        typeof params.mixingWaterMl === 'number' &&
+        Number.isFinite(params.mixingWaterMl) &&
+        params.mixingWaterMl > 0
+          ? Math.round(params.mixingWaterMl)
+          : null;
+
+      const nowMs = Date.now();
+      let linkId: string | null = null;
+      if (confirmedMixingWaterMl !== null) {
+        hydrationLinkSeqRef.current += 1;
+        linkId = `hlink_lyna_${nowMs}_${hydrationLinkSeqRef.current}_${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      const item = createMealItemFromLynaProduct({
+        product: params.product,
+        servings: params.servings,
+        entryMethod: params.entryMethod ?? 'recommendation',
+        mixingWaterMl: confirmedMixingWaterMl,
+        hydrationLinkId: linkId,
+      });
+
+      if (confirmedMixingWaterMl !== null && linkId) {
+        const currentHydLog =
+          hydrationLogsRef.current[targetDate] ??
+          createEmptyHydrationLog(targetDate, profile, hydrationSettings);
+        const hydCheck = addHydrationEntryToLog(currentHydLog, {
+          volumeMl: confirmedMixingWaterMl,
+          time: getCurrentLocalTimeHHMM(appSettings.timezone, new Date(nowMs)),
+          beverageType: 'other_beverage',
+          label: `Nước nguội pha ${params.product.shortName}`,
+          notes: `Nước nguội dùng để pha ${item.portionLabelSnapshot ?? params.product.shortName} (tách riêng với lượng bột & không cộng trùng)`,
+          linkedMealType: params.mealType,
+          linkedMealItemId: item.id,
+          hydrationLinkId: linkId,
+          explicitMixingWaterMl: confirmedMixingWaterMl,
+          allowRapidDuplicate: true,
+          nowMs,
+        });
+        if (!hydCheck.ok || !hydCheck.entry) {
+          return { ok: false, error: hydCheck.error ?? 'Không thể ghi lượng nước pha đã xác nhận.' };
+        }
+        const committedHyd = hydCheck.entry;
+        hydrationLogsRef.current = { ...hydrationLogsRef.current, [targetDate]: hydCheck.log };
+        setHydrationLogs((prev) => {
+          const baseLog =
+            prev[targetDate] ?? createEmptyHydrationLog(targetDate, profile, hydrationSettings);
+          if (baseLog.entries.some((e) => e.id === committedHyd.id)) return prev;
+          return {
+            ...prev,
+            [targetDate]: {
+              ...baseLog,
+              entries: [...baseLog.entries, committedHyd],
+              updatedAt: committedHyd.updatedAt,
+            },
+          };
+        });
+      }
+
+      mutateSelectedDiary(targetDate, (base) =>
+        addMealItemToDiary(base, params.mealType, item, {
+          allowRapidDuplicate: params.allowRapidDuplicate,
+        })
+      );
+
+      return { ok: true };
+    },
+    [
+      selectedDate,
+      appSettings.timezone,
+      ensureDiaryForMutation,
+      mutateSelectedDiary,
+      profile,
+      hydrationSettings,
+    ]
+  );
+
+  const updateLynaDiaryItemServings = useCallback(
+    (mealType: MealTypeId, itemId: string, newServings: number) => {
+      if (!Number.isFinite(newServings) || newServings <= 0) return;
+      mutateSelectedDiary(selectedDate, (base) =>
+        updateLynaMealItemServings(base, mealType, itemId, newServings)
+      );
+    },
+    [selectedDate, mutateSelectedDiary]
   );
 
   const updateItemWeight = useCallback(
@@ -1161,6 +1279,34 @@ export function useFoodDiary(
     });
   }, []);
 
+  const toggleHideLynaProduct = useCallback((productId: string) => {
+    setPreferences((prev) => {
+      const current = prev.hiddenLynaProductIds ?? [];
+      const exists = current.includes(productId);
+      return {
+        ...prev,
+        hiddenLynaProductIds: exists
+          ? current.filter((id) => id !== productId)
+          : [...current, productId],
+      };
+    });
+  }, []);
+
+  const toggleHideLynaSuggestions = useCallback(() => {
+    setPreferences((prev) => ({
+      ...prev,
+      hideLynaSuggestions: !prev.hideLynaSuggestions,
+    }));
+  }, []);
+
+  const resetHiddenLynaProducts = useCallback(() => {
+    setPreferences((prev) => ({
+      ...prev,
+      hiddenLynaProductIds: [],
+      hideLynaSuggestions: false,
+    }));
+  }, []);
+
   const addCustomFood = useCallback((food: Food) => {
     setCustomFoods((prev) => [food, ...prev]);
   }, []);
@@ -1454,6 +1600,54 @@ export function useFoodDiary(
     []
   );
 
+  const addLynaProductToMealPlanMeal = useCallback(
+    (params: {
+      date: string;
+      mealType: MealTypeId;
+      product: LynaProduct;
+      servings: number;
+    }): { ok: boolean; error?: string } => {
+      const cur = mealPlanRef.current;
+      if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
+      const res = addLynaProductToMealPlanEngine({
+        mealPlan: cur,
+        date: params.date,
+        mealType: params.mealType,
+        product: params.product,
+        servings: params.servings,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      mealPlanRef.current = res.mealPlan;
+      setMealPlan(res.mealPlan);
+      return { ok: true };
+    },
+    []
+  );
+
+  const updateLynaMealPlanItemServings = useCallback(
+    (params: {
+      date: string;
+      mealType: MealTypeId;
+      stableItemId: string;
+      newServings: number;
+    }): { ok: boolean; error?: string } => {
+      const cur = mealPlanRef.current;
+      if (!cur) return { ok: false, error: 'Chưa có thực đơn.' };
+      const res = updateLynaServingsInMealPlanEngine({
+        mealPlan: cur,
+        date: params.date,
+        mealType: params.mealType,
+        stableItemId: params.stableItemId,
+        newServings: params.newServings,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      mealPlanRef.current = res.mealPlan;
+      setMealPlan(res.mealPlan);
+      return { ok: true };
+    },
+    []
+  );
+
   const removeItemFromMealPlan = useCallback(
     (params: {
       date: string;
@@ -1562,6 +1756,8 @@ export function useFoodDiary(
       mealType: MealTypeId;
       stableItemId: string;
       actualWeightG: number;
+      actualServings?: number;
+      mixingWaterMl?: number | null;
       linkExistingMealItemId?: string | null;
     }): { ok: boolean; error?: string; diaryEntryId?: string } => {
       const curPlan = mealPlanRef.current;
@@ -1575,15 +1771,21 @@ export function useFoodDiary(
         };
       }
 
-      if (!Number.isFinite(params.actualWeightG) || params.actualWeightG <= 0) {
-        return { ok: false, error: 'Khối lượng thực tế phải lớn hơn 0 g.' };
-      }
-
       const day = curPlan.days.find((d) => d.date === params.date);
       const meal = day?.meals.find((m) => m.mealType === params.mealType);
       const plannedItem = meal?.items.find((it) => it.stableItemId === params.stableItemId);
       if (!day || !meal || !plannedItem) {
         return { ok: false, error: 'Không tìm thấy món cần xác nhận trong thực đơn.' };
+      }
+
+      const isLynaItem = Boolean(plannedItem.lynaProductSnapshot);
+      if (isLynaItem) {
+        const safeServ = params.actualServings ?? plannedItem.lynaProductSnapshot?.servings ?? 1;
+        if (!Number.isFinite(safeServ) || safeServ <= 0) {
+          return { ok: false, error: 'Khẩu phần thực tế phải lớn hơn 0.' };
+        }
+      } else if (!Number.isFinite(params.actualWeightG) || params.actualWeightG <= 0) {
+        return { ok: false, error: 'Khối lượng thực tế phải lớn hơn 0 g.' };
       }
 
       const baseDiary = ensureDiaryForMutation(diariesRef.current, params.date);
@@ -1654,40 +1856,96 @@ export function useFoodDiary(
         return { ok: false, error: eligibility.error };
       }
 
-      const catalogFood = allFoods.find((f) => f.id === plannedItem.foodId);
-      const recipe = plannedItem.recipeId
-        ? customRecipes.find((r) => r.id === plannedItem.recipeId) ?? null
-        : null;
-      const foodForLog: Food =
-        catalogFood ??
-        (recipe ? customRecipeToPlannerFood(recipe) : {
-          id: plannedItem.foodSnapshot.id,
-          name: plannedItem.foodSnapshot.name,
-          aliases: [],
-          category: plannedItem.foodSnapshot.category,
-          preparationState: plannedItem.foodSnapshot.preparationState,
-          nutrientsPer100g: plannedItem.foodSnapshot.nutrientsPer100g,
-          portions: [],
-          source: plannedItem.foodSnapshot.source,
-          dataVersion: plannedItem.foodSnapshot.dataVersion,
-          verificationStatus: plannedItem.foodSnapshot.verificationStatus,
-          isCustom: plannedItem.foodSnapshot.kind === 'custom_recipe',
-          incompleteMacros: plannedItem.incompleteMacros,
-        });
+      const lynaProduct = isLynaItem ? getLynaProductById(plannedItem.foodId) : null;
+      const confirmedMixingWaterMl =
+        lynaProduct?.hydrationSpec?.isPowderMixDrink &&
+        typeof params.mixingWaterMl === 'number' &&
+        Number.isFinite(params.mixingWaterMl) &&
+        params.mixingWaterMl > 0
+          ? Math.round(params.mixingWaterMl)
+          : null;
 
-      const newMealItem = createMealItemFromFood({
-        food: foodForLog,
-        weightG: params.actualWeightG,
-        quantity: params.actualWeightG,
-        portionId: null,
-        portionLabel:
-          Math.abs(params.actualWeightG - plannedItem.portion.weightG) < 0.5
-            ? plannedItem.portion.portionLabel ?? undefined
-            : `${Math.round(params.actualWeightG * 10) / 10} g`,
-        entryMethod: 'planned_confirmed',
-        plannedItemId: plannedItem.stableItemId,
-        mealPlanId: curPlan.id,
-      });
+      const nowMs = Date.now();
+      let lynaHydLinkId: string | null = null;
+      if (confirmedMixingWaterMl !== null) {
+        hydrationLinkSeqRef.current += 1;
+        lynaHydLinkId = `hlink_lyna_${nowMs}_${hydrationLinkSeqRef.current}_${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      let newMealItem: ReturnType<typeof createMealItemFromFood>;
+      if (isLynaItem && lynaProduct) {
+        const actualServings =
+          params.actualServings ?? plannedItem.lynaProductSnapshot?.servings ?? lynaProduct.defaultServings;
+        newMealItem = createMealItemFromLynaProduct({
+          product: lynaProduct,
+          servings: actualServings,
+          entryMethod: 'planned_confirmed',
+          mixingWaterMl: confirmedMixingWaterMl,
+          hydrationLinkId: lynaHydLinkId,
+          plannedItemId: plannedItem.stableItemId,
+          mealPlanId: curPlan.id,
+        });
+      } else {
+        const catalogFood = allFoods.find((f) => f.id === plannedItem.foodId);
+        const recipe = plannedItem.recipeId
+          ? customRecipes.find((r) => r.id === plannedItem.recipeId) ?? null
+          : null;
+        const foodForLog: Food =
+          catalogFood ??
+          (recipe ? customRecipeToPlannerFood(recipe) : {
+            id: plannedItem.foodSnapshot.id,
+            name: plannedItem.foodSnapshot.name,
+            aliases: [],
+            category: plannedItem.foodSnapshot.category,
+            preparationState: plannedItem.foodSnapshot.preparationState,
+            nutrientsPer100g: plannedItem.foodSnapshot.nutrientsPer100g,
+            portions: [],
+            source: plannedItem.foodSnapshot.source,
+            dataVersion: plannedItem.foodSnapshot.dataVersion,
+            verificationStatus: plannedItem.foodSnapshot.verificationStatus,
+            isCustom: plannedItem.foodSnapshot.kind === 'custom_recipe',
+            incompleteMacros: plannedItem.incompleteMacros,
+          });
+
+        newMealItem = createMealItemFromFood({
+          food: foodForLog,
+          weightG: params.actualWeightG,
+          quantity: params.actualWeightG,
+          portionId: null,
+          portionLabel:
+            Math.abs(params.actualWeightG - plannedItem.portion.weightG) < 0.5
+              ? plannedItem.portion.portionLabel ?? undefined
+              : `${Math.round(params.actualWeightG * 10) / 10} g`,
+          entryMethod: 'planned_confirmed',
+          plannedItemId: plannedItem.stableItemId,
+          mealPlanId: curPlan.id,
+        });
+      }
+
+      // If Ultra Colostrum with user-confirmed mixing water, validate hydration BEFORE saving diary
+      let pendingHydLog: DailyHydrationLog | null = null;
+      if (confirmedMixingWaterMl !== null && lynaHydLinkId && lynaProduct) {
+        const currentHydLog =
+          hydrationLogsRef.current[params.date] ??
+          createEmptyHydrationLog(params.date, profile, hydrationSettings);
+        const hydRes = addHydrationEntryToLog(currentHydLog, {
+          volumeMl: confirmedMixingWaterMl,
+          time: getCurrentLocalTimeHHMM(appSettings.timezone, new Date(nowMs)),
+          beverageType: 'other_beverage',
+          label: `Nước nguội pha ${lynaProduct.shortName}`,
+          notes: `Nước nguội dùng để pha ${newMealItem.portionLabelSnapshot ?? lynaProduct.shortName} (xác nhận từ Thực đơn, không cộng trùng)`,
+          linkedMealType: params.mealType,
+          linkedMealItemId: newMealItem.id,
+          hydrationLinkId: lynaHydLinkId,
+          explicitMixingWaterMl: confirmedMixingWaterMl,
+          allowRapidDuplicate: true,
+          nowMs,
+        });
+        if (!hydRes.ok) {
+          return { ok: false, error: hydRes.error ?? 'Không thể ghi lượng nước pha đã xác nhận.' };
+        }
+        pendingHydLog = hydRes.log;
+      }
 
       const modifiedDiary = addMealItemToDiary(baseDiary, params.mealType, newMealItem, {
         allowRapidDuplicate: true,
@@ -1706,6 +1964,13 @@ export function useFoodDiary(
       diariesRef.current = nextDiaries;
       setDiaries(nextDiaries);
 
+      if (pendingHydLog) {
+        const nextHydLogs = { ...hydrationLogsRef.current, [params.date]: pendingHydLog };
+        saveHydrationLogs(nextHydLogs);
+        hydrationLogsRef.current = nextHydLogs;
+        setHydrationLogs(nextHydLogs);
+      }
+
       const nextPlan = markPlannedItemLinkedToDiary({
         mealPlan: curPlan,
         date: params.date,
@@ -1719,7 +1984,15 @@ export function useFoodDiary(
 
       return { ok: true, diaryEntryId: newMealItem.id };
     },
-    [appSettings.timezone, allFoods, customRecipes, ensureDiaryForMutation, redistributionOpts]
+    [
+      appSettings.timezone,
+      allFoods,
+      customRecipes,
+      ensureDiaryForMutation,
+      redistributionOpts,
+      profile,
+      hydrationSettings,
+    ]
   );
 
   /**
@@ -1734,6 +2007,8 @@ export function useFoodDiary(
         stableItemId: string;
         foodName: string;
         actualWeightG: number;
+        actualServings?: number;
+        mixingWaterMl?: number | null;
         linkExistingMealItemId?: string | null;
       }>;
     }): {
@@ -1750,6 +2025,8 @@ export function useFoodDiary(
           mealType: params.mealType,
           stableItemId: entry.stableItemId,
           actualWeightG: entry.actualWeightG,
+          actualServings: entry.actualServings,
+          mixingWaterMl: entry.mixingWaterMl,
           linkExistingMealItemId: entry.linkExistingMealItemId,
         });
         if (res.ok) {
@@ -1834,7 +2111,9 @@ export function useFoodDiary(
     activeHydrationSummary,
     todayHydrationSummary,
     addFoodToMeal,
+    addLynaProductToDiaryMeal,
     updateItemWeight,
+    updateLynaDiaryItemServings,
     removeItem,
     replaceMealItem,
     duplicateItem,
@@ -1857,6 +2136,9 @@ export function useFoodDiary(
     toggleFavoriteFood,
     toggleDietaryPreference,
     toggleExcludedFood,
+    toggleHideLynaProduct,
+    toggleHideLynaSuggestions,
+    resetHiddenLynaProducts,
     addCustomFood,
     saveRecipe,
     deleteRecipe,
@@ -1875,6 +2157,8 @@ export function useFoodDiary(
     swapMealPlanItem,
     toggleLockMealPlanItem,
     addFoodToMealPlanMeal,
+    addLynaProductToMealPlanMeal,
+    updateLynaMealPlanItemServings,
     removeItemFromMealPlan,
     skipMealInMealPlan,
     restoreMealInMealPlan,

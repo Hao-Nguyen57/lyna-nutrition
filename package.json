@@ -1,8 +1,8 @@
 {
   "name": "lyna-nutrition-lite",
   "private": true,
-  "version": "0.4.0",
-  "description": "LYNA NUTRITION v0.4 - Hệ thống đánh giá thể trạng, lập thực đơn 7 ngày, nhật ký ăn uống & nước uống, vi chất dinh dưỡng và phân bổ bữa ăn thông minh",
+  "version": "0.5.0",
+  "description": "LYNA NUTRITION v0.5 - Tích hợp 3 sản phẩm Lyna (Ultra Colostrum, Nordic Seal Omega-3 S2 & S3), Thực đơn 7/14/30 ngày, Nhật ký ăn uống & nước uống, Vi chất & Axit béo thiết yếu",
   "type": "module",
   "scripts": {
     "dev": "vite",

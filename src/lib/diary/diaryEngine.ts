@@ -19,6 +19,7 @@ import {
   buildMealItemMicronutrientsSnapshot,
   scaleMealItemMicronutrients,
 } from '../micronutrients/micronutrientEngine';
+import { rescaleLynaDiaryItem } from '../lyna/lynaProductEngine';
 import { buildDailyMicronutrientReferenceSnapshot } from '../micronutrients/referenceResolver';
 
 export const MEAL_TYPE_LABELS: Record<MealTypeId, string> = {
@@ -586,6 +587,38 @@ export function updateMealItemWeight(
     };
   });
 
+  return {
+    ...diary,
+    meals: nextMeals,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Updates servings of a logged Lyna product item in DailyDiary.
+ * Recalculates macros, verified micronutrients, and fatty acids proportionally from the product spec
+ * without mutating other items or breaking 1:1 links.
+ */
+export function updateLynaMealItemServings(
+  diary: DailyDiary,
+  mealType: MealTypeId,
+  itemId: string,
+  newServings: number
+): DailyDiary {
+  if (!Number.isFinite(newServings) || newServings <= 0) return diary;
+  const now = new Date().toISOString();
+  const nextMeals = diary.meals.map((meal) => {
+    if (meal.mealType !== mealType) return meal;
+    const nextItems = meal.items.map((it) => {
+      if (it.id !== itemId || !it.lynaProductSnapshot) return it;
+      return rescaleLynaDiaryItem(it, newServings);
+    });
+    return {
+      ...meal,
+      items: nextItems,
+      actualItems: nextItems,
+    };
+  });
   return {
     ...diary,
     meals: nextMeals,

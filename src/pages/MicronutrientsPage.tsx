@@ -17,6 +17,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { DateNavigator } from '../components/diary/DateNavigator';
+import { LynaProductDetailModal } from '../components/lyna/LynaProductDetailModal';
+import {
+  ActiveMealOption,
+  LynaProductPreviewModal,
+} from '../components/lyna/LynaProductPreviewModal';
+import { LynaProductSuggestionSection } from '../components/lyna/LynaProductSuggestionSection';
 import {
   MICRONUTRIENT_DEFINITION_MAP,
   MICRONUTRIENT_DEFINITIONS,
@@ -30,6 +36,11 @@ import {
 import {
   formatMicronutrientAmount,
 } from '../lib/micronutrients/micronutrientEngine';
+import { sumNutrients } from '../lib/diary/portionMath';
+import {
+  countDailyLynaServingsInDiary,
+  summarizeDailyFattyAcidsFromDiary,
+} from '../lib/lyna/lynaProductEngine';
 import { buildMicronutrientPeriodReport } from '../lib/micronutrients/micronutrientHistoryEngine';
 import {
   generateMicronutrientFoodSuggestions,
@@ -49,6 +60,7 @@ import {
 import { DailyDiary, MealTypeId, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { DailyHydrationSummary } from '../types/hydration';
+import { LynaProduct } from '../types/lynaProduct';
 import {
   DailyMicronutrientSummary,
   MicronutrientFoodSuggestion,
@@ -87,6 +99,15 @@ interface MicronutrientsPageProps {
     portionId: string | null;
     entryMethod: 'recommendation';
   }) => void;
+  onAddLynaProduct?: (params: {
+    mealType: MealTypeId;
+    product: LynaProduct;
+    servings: number;
+    mixingWaterMl?: number | null;
+  }) => { ok: boolean; error?: string };
+  onHideLynaProduct?: (productId: string) => void;
+  onToggleHideLynaSuggestions?: () => void;
+  onResetHiddenLynaProducts?: () => void;
   onReplaceMealItem: (params: {
     mealType: MealTypeId;
     oldItemId: string;
@@ -134,6 +155,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   onSelectDate,
   onToggleComplete,
   onAddFood,
+  onAddLynaProduct,
+  onHideLynaProduct,
+  onToggleHideLynaSuggestions,
+  onResetHiddenLynaProducts,
   onReplaceMealItem,
   onApplyRetrospectiveEstimate,
   onExportMicronutrientsCsv,
@@ -181,6 +206,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [replaceItemId, setReplaceItemId] = useState<string>('');
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [lynaDetailProduct, setLynaDetailProduct] = useState<LynaProduct | null>(null);
+  const [lynaPreviewProduct, setLynaPreviewProduct] = useState<LynaProduct | null>(null);
 
   const trackedSet = useMemo(() => new Set(trackedMicronutrientIds), [trackedMicronutrientIds]);
   const allVitaminIds = useMemo(
@@ -249,6 +276,34 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         : buildNasemEssentialFattyAcidTargets(profile),
     [referenceStandard, vddComparison.essentialFattyAcids, profile]
   );
+
+  const dailyFattyAcids = useMemo(
+    () => summarizeDailyFattyAcidsFromDiary(activeDiary),
+    [activeDiary]
+  );
+
+  const microMealOptions: ActiveMealOption[] = useMemo(
+    () =>
+      activeDiary.meals.map((m) => ({
+        mealType: m.mealType,
+        label: m.label,
+        isSkipped: m.status === 'SKIPPED',
+        isCompleted: m.status === 'COMPLETED',
+        currentTotals: sumNutrients(m.items.map((it) => it.nutrientsSnapshot)).totals,
+      })),
+    [activeDiary.meals]
+  );
+
+  const microDayTotals = useMemo(
+    () =>
+      sumNutrients(activeDiary.meals.flatMap((m) => m.items.map((it) => it.nutrientsSnapshot)))
+        .totals,
+    [activeDiary]
+  );
+
+  const lynaSameDayUsage = lynaPreviewProduct
+    ? countDailyLynaServingsInDiary(activeDiary, lynaPreviewProduct.id)
+    : { totalServings: 0, mealLabels: [] };
 
   const periodReport = useMemo(
     () =>
@@ -898,8 +953,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   <strong>0%</strong> hay kết luận thiếu/đạt.{' '}
                   {activeSummary.totalFoodItems > 0 ? (
                     <span className="text-slate-600">
-                      Ngày {selectedDate} đã ghi {activeSummary.totalFoodItems} món ăn, hiện chưa có
-                      dữ liệu axit béo cho các món này.
+                      Ngày {selectedDate} đã ghi {activeSummary.totalFoodItems} mục
+                      {dailyFattyAcids.contributors.length > 0
+                        ? ` (trong đó ${dailyFattyAcids.contributors.length} sản phẩm Lyna có dữ liệu Omega-3/DHA/EPA đã xác minh; các món ăn thường chưa có dữ liệu axit béo).`
+                        : ', hiện chưa có dữ liệu axit béo cho các món ăn thường này.'}
                     </span>
                   ) : (
                     <span className="text-slate-600">
@@ -971,6 +1028,83 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             {efa.targetDisplay}
                           </strong>
                         </div>
+
+                        {/* v0.5 Verified fatty acid intake from logged Lyna products — strictly rule-compliant */}
+                        {(() => {
+                          if (efa.id === 'dha_epa') {
+                            if (dailyFattyAcids.dhaPlusEpaMg !== null) {
+                              return (
+                                <div className="rounded-xl bg-[#176B57]/8 border border-[#176B57]/25 px-3 py-2 space-y-0.5 text-[11px]">
+                                  <div className="flex items-baseline justify-between gap-2">
+                                    <span className="text-[#176B57] font-semibold">
+                                      Đã ghi (sản phẩm Lyna)
+                                    </span>
+                                    <strong className="text-[#176B57]">
+                                      {dailyFattyAcids.dhaPlusEpaMg.toLocaleString('vi-VN')} mg
+                                    </strong>
+                                  </div>
+                                  <p className="text-[10px] text-slate-600">
+                                    DHA {dailyFattyAcids.dhaMg?.toLocaleString('vi-VN') ?? '—'} mg ·
+                                    EPA {dailyFattyAcids.epaMg?.toLocaleString('vi-VN') ?? '—'} mg (
+                                    {dailyFattyAcids.dhaPlusEpaCoveredCount}/
+                                    {dailyFattyAcids.totalItemsCount} mục có DL; món ăn thường chưa
+                                    có DL nên không kết luận tổng khẩu phần).
+                                  </p>
+                                </div>
+                              );
+                            }
+                            return null;
+                          }
+                          if (efa.id === 'omega_3') {
+                            // Rule 6.4: Under NASEM (ALA), NEVER add DHA/EPA into ALA!
+                            if (referenceStandard === 'nasem_v3') {
+                              if (dailyFattyAcids.contributors.length > 0) {
+                                return (
+                                  <div className="rounded-xl bg-slate-100/80 border border-slate-200/80 px-3 py-2 text-[10px] text-slate-600">
+                                    <strong>ALA đã ghi: Chưa có dữ liệu.</strong> DHA/EPA và Tổng
+                                    Omega-3 từ sản phẩm Lyna không được cộng vào mốc ALA (NASEM).
+                                  </div>
+                                );
+                              }
+                              return null;
+                            }
+                            // Rule 6.5: Under VDD (Total Omega-3), use verified Total Omega-3 strictly (never default to DHA+EPA)
+                            if (dailyFattyAcids.totalOmega3Mg !== null) {
+                              const omega3G =
+                                Math.round((dailyFattyAcids.totalOmega3Mg / 1000) * 100) / 100;
+                              return (
+                                <div className="rounded-xl bg-[#176B57]/8 border border-[#176B57]/25 px-3 py-2 space-y-0.5 text-[11px]">
+                                  <div className="flex items-baseline justify-between gap-2">
+                                    <span className="text-[#176B57] font-semibold">
+                                      Đã ghi (sản phẩm Lyna)
+                                    </span>
+                                    <strong className="text-[#176B57]">
+                                      {omega3G.toLocaleString('vi-VN')} g (
+                                      {dailyFattyAcids.totalOmega3Mg.toLocaleString('vi-VN')} mg)
+                                    </strong>
+                                  </div>
+                                  <p className="text-[10px] text-slate-600">
+                                    Tính theo Tổng Omega-3 ghi trên nhãn (
+                                    {dailyFattyAcids.totalOmega3CoveredCount}/
+                                    {dailyFattyAcids.totalItemsCount} mục có DL; món ăn thường chưa
+                                    có DL nên không quy đổi thành 0 hay kết luận đạt/chưa đạt).
+                                  </p>
+                                </div>
+                              );
+                            }
+                            return null;
+                          }
+                          // Rule 6.6: Omega-6 is NEVER inferred
+                          if (efa.id === 'omega_6' && dailyFattyAcids.contributors.length > 0) {
+                            return (
+                              <div className="rounded-xl bg-slate-100/80 border border-slate-200/80 px-3 py-2 text-[10px] text-slate-600">
+                                <strong>Omega-6 đã ghi: Chưa có dữ liệu.</strong> Nhãn sản phẩm Lyna
+                                và món ăn hiện chưa công bố Omega-6.
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
 
                         {/* Allergy-filtered individual food sources */}
                         <div className="space-y-1">
@@ -1757,6 +1891,28 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
       {/* ===== SUBVIEW 3: SMART MICRONUTRIENT FOOD SUGGESTIONS ===== */}
       {subView === 'suggestions' && (
         <div className="space-y-4">
+          {/* v0.5 Priority Lyna Products Suggestion Group at top of Micronutrient Suggestions */}
+          {onAddLynaProduct && (
+            <LynaProductSuggestionSection
+              profile={profile}
+              preferences={preferences}
+              mealLabel={targetMeal?.label}
+              disabled={isDayLocked || !targetMealType}
+              disabledReason={
+                !targetMealType
+                  ? 'Không còn bữa ăn nào đang mở trong ngày này.'
+                  : isDayLocked
+                  ? 'Ngày này đã khóa hoàn thành hoặc là ngày tương lai.'
+                  : null
+              }
+              onSelectAdd={(prod) => setLynaPreviewProduct(prod)}
+              onSelectDetail={(prod) => setLynaDetailProduct(prod)}
+              onHideProduct={onHideLynaProduct}
+              onToggleCollapseGlobal={onToggleHideLynaSuggestions}
+              onResetHidden={onResetHiddenLynaProducts}
+            />
+          )}
+
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
             <div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900">
@@ -2085,6 +2241,50 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {/* v0.5 Lyna Product Modals inside MicronutrientsPage */}
+      <LynaProductDetailModal
+        product={lynaDetailProduct}
+        profile={profile}
+        preferences={preferences}
+        canAddToMeal={Boolean(onAddLynaProduct && !isDayLocked && targetMealType)}
+        onClose={() => setLynaDetailProduct(null)}
+        onRequestAdd={(prod) => setLynaPreviewProduct(prod)}
+      />
+
+      {onAddLynaProduct && (
+        <LynaProductPreviewModal
+          isOpen={Boolean(lynaPreviewProduct)}
+          mode="diary_add"
+          date={selectedDate}
+          product={lynaPreviewProduct}
+          initialMealType={targetMealType ?? 'lunch'}
+          mealOptions={microMealOptions}
+          currentDayTotals={microDayTotals}
+          currentDayFattyAcids={dailyFattyAcids}
+          existingSameDayServings={lynaSameDayUsage.totalServings}
+          existingSameDayMealLabels={lynaSameDayUsage.mealLabels}
+          profile={profile}
+          preferences={preferences}
+          isDateFuture={isSelectedDateFuture}
+          onClose={() => setLynaPreviewProduct(null)}
+          onOpenDetail={(prod) => setLynaDetailProduct(prod)}
+          onConfirm={({ mealType, product, servings, mixingWaterMl }) => {
+            const res = onAddLynaProduct({
+              mealType,
+              product,
+              servings,
+              mixingWaterMl,
+            });
+            if (res.ok) {
+              setActionToast(
+                `Đã ghi ${product.name} vào nhật ký ngày ${selectedDate}.`
+              );
+            }
+            return res;
+          }}
+        />
       )}
     </div>
   );

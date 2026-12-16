@@ -225,6 +225,8 @@ export function addHydrationEntryToLog(
     linkedMealType?: MealTypeId | null;
     linkedMealItemId?: string | null;
     hydrationLinkId?: string | null;
+    /** Optional v0.5 verified cold water (mL) explicitly confirmed by user for mixing a powdered product */
+    explicitMixingWaterMl?: number | null;
     allowRapidDuplicate?: boolean;
     nowMs?: number;
   }
@@ -264,7 +266,17 @@ export function addHydrationEntryToLog(
   }
 
   const meta = BEVERAGE_TYPE_MAP_V3[beverageType];
-  const waterEst = estimateWaterForBeverage(beverageType, volumeMl, params.linkedFood);
+  const waterEst =
+    typeof params.explicitMixingWaterMl === 'number' &&
+    Number.isFinite(params.explicitMixingWaterMl) &&
+    params.explicitMixingWaterMl > 0
+      ? {
+          estimatedWaterMl: Math.round(params.explicitMixingWaterMl * 10) / 10,
+          status: 'verified' as const,
+          sourceId: 'user_mixing_water_confirmed',
+          recordId: 'MIXING_WATER_CONFIRMED',
+        }
+      : estimateWaterForBeverage(beverageType, volumeMl, params.linkedFood);
   const nowIso = new Date(nowMs).toISOString();
   hydrationEntrySeq += 1;
   const entry: HydrationEntry = {

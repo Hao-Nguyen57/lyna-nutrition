@@ -1,4 +1,5 @@
 import { NutrientValues } from './food';
+import { FattyAcidsSnapshot, LynaProductItemSnapshot } from './lynaProduct';
 import {
   DailyMicronutrientReferenceSnapshot,
   FoodNutrientStatus,
@@ -41,8 +42,14 @@ export interface MealItem {
   weightG: number;
   nutrientsSnapshot: NutrientValues;
   incompleteMacros?: boolean;
+  /** True when the item's label does not declare energy (kcal) — NEVER display 0 kcal as verified! */
+  incompleteEnergy?: boolean;
   /** Frozen v0.3 micronutrient snapshot captured at log time (never auto-backfilled on old v0.2 records) */
   micronutrientsSnapshot?: MealItemMicronutrientsSnapshot;
+  /** Frozen v0.5 essential fatty acids snapshot (DHA, EPA, DHA+EPA, Total Omega-3; never inferred) */
+  fattyAcidsSnapshot?: FattyAcidsSnapshot;
+  /** Frozen v0.5 Lyna product metadata snapshot captured at log time */
+  lynaProductSnapshot?: LynaProductItemSnapshot;
   /** Frozen v0.3 estimated water content (g ≈ mL) from food moisture at log time */
   waterContentG?: number | null;
   waterContentStatus?: FoodNutrientStatus;
@@ -213,6 +220,10 @@ export interface UserFoodPreferences {
   recentFoodIds: string[];
   excludedFoodIds: string[];
   dietaryPreferences: string[];
+  /** Optional v0.5 list of Lyna product IDs the user chose to hide from suggestions */
+  hiddenLynaProductIds?: string[];
+  /** Optional v0.5 preference to collapse/hide the Lyna suggestions block */
+  hideLynaSuggestions?: boolean;
 }
 
 export type NutritionStatusId =

@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { Database, ExternalLink, FlaskConical, ShieldCheck } from 'lucide-react';
+import { Database, ExternalLink, FlaskConical, Package, ShieldCheck } from 'lucide-react';
 import { Vdd2025ReferencePanel } from '../components/sources/Vdd2025ReferencePanel';
 import { FOOD_DATABASE_V2 } from '../data/foodsV2';
+import { LYNA_PRODUCTS, LYNA_PRODUCTS_DATA_VERSION } from '../data/lynaProducts';
 import { DATA_SOURCES_V3 } from '../data/sourcesV3';
 import { SCIENTIFIC_REFERENCES } from '../data/standards';
 import { getFoodMicronutrientCoverageTable } from '../lib/micronutrients/micronutrientEngine';
@@ -64,6 +65,72 @@ export const SourcesPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* v0.5 Official Lyna Products Source & Verification Transparency */}
+      <div className="bg-white rounded-2xl border border-[#176B57]/25 p-5 sm:p-6 space-y-4">
+        <div className="flex items-start gap-2.5">
+          <Package className="w-5 h-5 text-[#176B57] shrink-0 mt-0.5" />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Nguồn thông tin 3 sản phẩm Lyna (v0.5)
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-[#176B57]/10 text-[#176B57] text-[11px] font-semibold">
+                {LYNA_PRODUCTS_DATA_VERSION}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Đối chiếu trực tiếp từ nhãn sản phẩm và tài liệu DOCX chính thức do Lyna cung cấp. Không tự bịa số liệu, không coi trường thiếu là 0 và không gắn công dụng điều trị bệnh.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {LYNA_PRODUCTS.map((p) => (
+            <div
+              key={p.id}
+              className="rounded-xl border border-slate-200/80 bg-[#F9FBFA] p-4 space-y-2 text-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{p.name}</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {p.brand} · <code>{p.id}</code>
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                    p.verificationStatus === 'verified'
+                      ? 'bg-[#54A987]/15 text-[#176B57]'
+                      : 'bg-[#E5AD52]/20 text-[#8c5d12]'
+                  }`}
+                >
+                  {p.verificationStatus === 'verified' ? 'Đã xác minh' : 'Cần xác nhận'}
+                </span>
+              </div>
+              <p className="text-slate-700">{p.verificationSummary}</p>
+              <div className="text-[11px] text-slate-600 space-y-0.5">
+                <strong className="text-slate-800 block">Tài liệu đối chiếu ({p.updatedAt}):</strong>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {p.sourceDocuments.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              </div>
+              {p.pendingConfirmations.length > 0 && (
+                <div className="rounded-lg bg-[#E5AD52]/10 border border-[#E5AD52]/40 p-2 text-[11px] text-[#8c5d12] space-y-0.5">
+                  <strong className="block">Mục cần Lyna xác nhận thêm:</strong>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {p.pendingConfirmations.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* VDD 2025 Interactive Reference Data Lookup */}
       <Vdd2025ReferencePanel />
 

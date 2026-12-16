@@ -6,12 +6,14 @@ import {
   CheckCircle2,
   Copy,
   Edit3,
+  PackagePlus,
   Plus,
   RotateCcw,
   SkipForward,
   Trash2,
   Utensils,
 } from 'lucide-react';
+import { getLynaProductById } from '../../data/lynaProducts';
 import { MEAL_STATUS_LABELS } from '../../lib/diary/diaryEngine';
 import { sumNutrients } from '../../lib/diary/portionMath';
 import { Meal, MealTypeId } from '../../types/diary';
@@ -21,11 +23,17 @@ interface MealDiaryCardProps {
   isLocked: boolean;
   canCopyPrevDay: boolean;
   onAddFood: (mealType: MealTypeId) => void;
+  onAddLynaProduct?: (mealType: MealTypeId) => void;
   onUpdateWeight: (
     mealType: MealTypeId,
     itemId: string,
     newWeightG: number,
     foodId: string
+  ) => void;
+  onUpdateLynaServings?: (
+    mealType: MealTypeId,
+    itemId: string,
+    newServings: number
   ) => void;
   onRemoveItem: (mealType: MealTypeId, itemId: string) => void;
   onDuplicateItem?: (mealType: MealTypeId, itemId: string) => void;
@@ -42,7 +50,9 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
   isLocked,
   canCopyPrevDay,
   onAddFood,
+  onAddLynaProduct,
   onUpdateWeight,
+  onUpdateLynaServings,
   onRemoveItem,
   onDuplicateItem,
   onCopyPrevDay,
@@ -209,15 +219,30 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
           )}
 
           {!isSkipped && !isCompleted && (
-            <button
-              type="button"
-              disabled={mealActionsDisabled}
-              onClick={() => onAddFood(meal.mealType)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] text-white text-xs font-semibold hover:bg-[#135948] disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Thêm món
-            </button>
+            <>
+              {onAddLynaProduct && (
+                <button
+                  type="button"
+                  disabled={mealActionsDisabled}
+                  onClick={() => onAddLynaProduct(meal.mealType)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#176B57]/10 hover:bg-[#176B57]/20 border border-[#176B57]/25 text-[#176B57] text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={`Thêm sản phẩm Lyna vào ${meal.label}`}
+                >
+                  <PackagePlus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">+ Thêm sản phẩm Lyna</span>
+                  <span className="sm:hidden">SP Lyna</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={mealActionsDisabled}
+                onClick={() => onAddFood(meal.mealType)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] text-white text-xs font-semibold hover:bg-[#135948] disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Thêm món
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -325,38 +350,75 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
         <div className="divide-y divide-slate-100">
           {meal.items.map((item) => {
             const isEditing = editingItemId === item.id;
+            const isLynaItem = Boolean(item.lynaProductSnapshot);
+            const lynaProd = isLynaItem ? getLynaProductById(item.foodId) : null;
             return (
               <div
                 key={item.id}
-                className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                className={`py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
+                  isLynaItem ? 'bg-[#F3F8F6]/60 -mx-2 px-2 rounded-xl my-1' : ''
+                }`}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs sm:text-sm font-medium text-slate-900">
                       {item.foodNameSnapshot}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
-                      {item.preparationStateSnapshot === 'raw'
-                        ? 'Sống'
-                        : item.preparationStateSnapshot === 'cooked'
-                        ? 'Chín'
-                        : 'Ăn liền'}
-                    </span>
-                    {item.incompleteMacros && (
+                    {isLynaItem ? (
+                      <>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#176B57] text-white font-semibold">
+                          Sản phẩm Lyna
+                        </span>
+                        {item.lynaProductSnapshot?.productRole === 'omega3_supplement' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 font-medium">
+                            Bổ sung kèm bữa
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
+                        {item.preparationStateSnapshot === 'raw'
+                          ? 'Sống'
+                          : item.preparationStateSnapshot === 'cooked'
+                          ? 'Chín'
+                          : 'Ăn liền'}
+                      </span>
+                    )}
+                    {item.incompleteMacros && !isLynaItem && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
                         Thiếu Macro
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {item.weightG} g ·{' '}
+                    {item.lynaProductSnapshot
+                      ? item.lynaProductSnapshot.servingDisplayLabel
+                      : `${item.weightG} g`}{' '}
+                    ·{' '}
                     <strong className="text-slate-700">
-                      {item.nutrientsSnapshot.energyKcal} kcal
+                      {item.incompleteEnergy
+                        ? 'Chưa có DL kcal'
+                        : `${item.nutrientsSnapshot.energyKcal} kcal`}
                     </strong>{' '}
                     · P {item.nutrientsSnapshot.proteinG ?? '—'}g / C{' '}
                     {item.nutrientsSnapshot.carbohydrateG ?? '—'}g / L{' '}
                     {item.nutrientsSnapshot.fatG ?? '—'}g
                   </p>
+                  {item.fattyAcidsSnapshot &&
+                    (item.fattyAcidsSnapshot.dhaPlusEpaMg !== null ||
+                      item.fattyAcidsSnapshot.totalOmega3Mg !== null) && (
+                      <p className="text-[10px] text-[#176B57] font-medium mt-0.5">
+                        Tổng Omega-3:{' '}
+                        {item.fattyAcidsSnapshot.totalOmega3Mg?.toLocaleString('vi-VN')} mg · DHA{' '}
+                        {item.fattyAcidsSnapshot.dhaMg?.toLocaleString('vi-VN')} mg · EPA{' '}
+                        {item.fattyAcidsSnapshot.epaMg?.toLocaleString('vi-VN')} mg
+                      </p>
+                    )}
+                  {item.lynaProductSnapshot?.mixingWaterMl && (
+                    <p className="text-[10px] text-[#2d629b] mt-0.5">
+                      Đã ghi kèm {item.lynaProductSnapshot.mixingWaterMl} mL nước nguội pha (liên kết 1:1 mục Nước uống)
+                    </p>
+                  )}
                 </div>
 
                 {!isLocked && !isCompleted && (
@@ -365,17 +427,26 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                       <>
                         <input
                           type="number"
-                          min={1}
+                          min={isLynaItem ? lynaProd?.minServings ?? 0.5 : 1}
+                          step={isLynaItem ? lynaProd?.servingStep ?? 0.5 : 1}
                           value={editWeight}
                           onChange={(e) => setEditWeight(Number(e.target.value))}
                           className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs"
-                          aria-label="Khối lượng mới (g)"
+                          aria-label={
+                            isLynaItem
+                              ? `Số ${lynaProd?.servingUnitShort ?? 'khẩu phần'} mới`
+                              : 'Khối lượng mới (g)'
+                          }
                         />
                         <button
                           type="button"
                           onClick={() => {
                             if (editWeight > 0) {
-                              onUpdateWeight(meal.mealType, item.id, editWeight, item.foodId);
+                              if (isLynaItem && onUpdateLynaServings) {
+                                onUpdateLynaServings(meal.mealType, item.id, editWeight);
+                              } else {
+                                onUpdateWeight(meal.mealType, item.id, editWeight, item.foodId);
+                              }
                             }
                             setEditingItemId(null);
                           }}
@@ -390,7 +461,11 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                           type="button"
                           onClick={() => {
                             setEditingItemId(item.id);
-                            setEditWeight(item.weightG);
+                            setEditWeight(
+                              isLynaItem
+                                ? item.lynaProductSnapshot?.servings ?? 1
+                                : item.weightG
+                            );
                           }}
                           className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
                           title="Điều chỉnh khẩu phần"

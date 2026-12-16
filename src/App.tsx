@@ -167,6 +167,7 @@ export function App() {
 
       {(!hardBlocked || allowSupervisedLogging) && activeTab === 'diary' && (
         <FoodDiaryPage
+          profile={profile}
           todayStr={diaryState.todayStr}
           selectedDate={diaryState.selectedDate}
           isSelectedDateFuture={diaryState.isSelectedDateFuture}
@@ -191,7 +192,12 @@ export function App() {
           mealPlanDurationDays={diaryState.mealPlan?.durationDays ?? null}
           onOpenMealPlanner={handleOpenMealPlanner}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
+          onAddLynaProduct={(params) => diaryState.addLynaProductToDiaryMeal(params)}
           onUpdateItemWeight={diaryState.updateItemWeight}
+          onUpdateLynaServings={diaryState.updateLynaDiaryItemServings}
+          onHideLynaProduct={diaryState.toggleHideLynaProduct}
+          onToggleHideLynaSuggestions={diaryState.toggleHideLynaSuggestions}
+          onResetHiddenLynaProducts={diaryState.resetHiddenLynaProducts}
           onRemoveItem={diaryState.removeItem}
           onDuplicateItem={diaryState.duplicateItem}
           onCopyMealPrevDay={diaryState.copyMealFromPreviousDay}
@@ -244,6 +250,11 @@ export function App() {
           onSwapItem={diaryState.swapMealPlanItem}
           onToggleLockItem={diaryState.toggleLockMealPlanItem}
           onAddFoodToPlanMeal={diaryState.addFoodToMealPlanMeal}
+          onAddLynaProductToPlanMeal={diaryState.addLynaProductToMealPlanMeal}
+          onUpdateLynaPlanItemServings={diaryState.updateLynaMealPlanItemServings}
+          onHideLynaProduct={diaryState.toggleHideLynaProduct}
+          onToggleHideLynaSuggestions={diaryState.toggleHideLynaSuggestions}
+          onResetHiddenLynaProducts={diaryState.resetHiddenLynaProducts}
           onRemoveItemFromPlan={diaryState.removeItemFromMealPlan}
           onSkipMeal={diaryState.skipMealInMealPlan}
           onRestoreMeal={diaryState.restoreMealInMealPlan}
@@ -298,6 +309,10 @@ export function App() {
           onSelectDate={diaryState.setSelectedDate}
           onToggleComplete={diaryState.toggleDayComplete}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
+          onAddLynaProduct={(params) => diaryState.addLynaProductToDiaryMeal(params)}
+          onHideLynaProduct={diaryState.toggleHideLynaProduct}
+          onToggleHideLynaSuggestions={diaryState.toggleHideLynaSuggestions}
+          onResetHiddenLynaProducts={diaryState.resetHiddenLynaProducts}
           onReplaceMealItem={diaryState.replaceMealItem}
           onApplyRetrospectiveEstimate={diaryState.applyRetrospectiveMicronutrientEstimate}
           onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}

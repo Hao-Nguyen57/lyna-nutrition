@@ -11,7 +11,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { shiftDateString } from '../lib/diary/dateUtils';
-import { DailyDiarySummary } from '../lib/diary/diaryEngine';
+import { DailyDiarySummary, MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
+import { sumNutrients } from '../lib/diary/portionMath';
+import {
+  countDailyLynaServingsInDiary,
+  summarizeDailyFattyAcidsFromDiary,
+} from '../lib/lyna/lynaProductEngine';
 import {
   evaluateLowCalorieSnackPrompt,
   RecommendationOutput,
@@ -28,6 +33,8 @@ import {
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
+import { LynaProduct } from '../types/lynaProduct';
+import { UserProfile } from '../types/user';
 import {
   BeverageTypeId,
   DailyHydrationLog,
@@ -44,8 +51,15 @@ import { MealDiaryCard } from '../components/diary/MealDiaryCard';
 import { MealRedistributionSummary } from '../components/diary/MealRedistributionSummary';
 import { SkipMealModal } from '../components/diary/SkipMealModal';
 import { HydrationTrackerCard } from '../components/hydration/HydrationTrackerCard';
+import { LynaProductDetailModal } from '../components/lyna/LynaProductDetailModal';
+import {
+  ActiveMealOption,
+  LynaProductPreviewModal,
+} from '../components/lyna/LynaProductPreviewModal';
+import { LYNA_PRODUCTS } from '../data/lynaProducts';
 
 interface FoodDiaryPageProps {
+  profile: UserProfile;
   todayStr: string;
   selectedDate: string;
   isSelectedDateFuture: boolean;
@@ -76,12 +90,26 @@ interface FoodDiaryPageProps {
     portionLabel?: string;
     entryMethod: EntryMethod;
   }) => { ok: boolean; error?: string } | void;
+  onAddLynaProduct: (params: {
+    mealType: MealTypeId;
+    product: LynaProduct;
+    servings: number;
+    mixingWaterMl?: number | null;
+  }) => { ok: boolean; error?: string };
   onUpdateItemWeight: (
     mealType: MealTypeId,
     itemId: string,
     newWeightG: number,
     foodId: string
   ) => void;
+  onUpdateLynaServings: (
+    mealType: MealTypeId,
+    itemId: string,
+    newServings: number
+  ) => void;
+  onHideLynaProduct?: (productId: string) => void;
+  onToggleHideLynaSuggestions?: () => void;
+  onResetHiddenLynaProducts?: () => void;
   onRemoveItem: (mealType: MealTypeId, itemId: string) => void;
   onDuplicateItem?: (mealType: MealTypeId, itemId: string) => void;
   onCopyMealPrevDay: (mealType: MealTypeId) => boolean;
@@ -148,6 +176,7 @@ interface FoodDiaryPageProps {
 }
 
 export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
+  profile,
   todayStr,
   selectedDate,
   isSelectedDateFuture,
@@ -170,7 +199,12 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   mealPlanDurationDays = null,
   onOpenMealPlanner,
   onAddFood,
+  onAddLynaProduct,
   onUpdateItemWeight,
+  onUpdateLynaServings,
+  onHideLynaProduct,
+  onToggleHideLynaSuggestions,
+  onResetHiddenLynaProducts,
   onRemoveItem,
   onDuplicateItem,
   onCopyMealPrevDay,
@@ -204,6 +238,16 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   const [showSnackSuggestions, setShowSnackSuggestions] = useState(false);
   const [snackBatchIndex, setSnackBatchIndex] = useState(0);
   const [snackAddedId, setSnackAddedId] = useState<string | null>(null);
+  const [lynaPickerMeal, setLynaPickerMeal] = useState<MealTypeId | null>(null);
+  const [lynaDetailTarget, setLynaDetailTarget] = useState<{
+    product: LynaProduct;
+    mealType: MealTypeId | null;
+  } | null>(null);
+  const [lynaPreviewTarget, setLynaPreviewTarget] = useState<{
+    product: LynaProduct;
+    mealType: MealTypeId;
+  } | null>(null);
+  const [lynaToast, setLynaToast] = useState<string | null>(null);
 
   const prevDateStr = shiftDateString(selectedDate, -1);
   const prevDiary = diaries[prevDateStr];
@@ -247,12 +291,52 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   const target = activeDiary.nutritionTargetSnapshot;
   const isDayLocked = isSelectedDateFuture || activeDiary.isComplete;
 
+  const diaryMealOptions: ActiveMealOption[] = useMemo(
+    () =>
+      activeDiary.meals.map((m) => ({
+        mealType: m.mealType,
+        label: m.label,
+        isSkipped: m.status === 'SKIPPED',
+        isCompleted: m.status === 'COMPLETED',
+        currentTotals: sumNutrients(m.items.map((it) => it.nutrientsSnapshot)).totals,
+      })),
+    [activeDiary.meals]
+  );
+
+  const diaryFattyAcids = useMemo(
+    () => summarizeDailyFattyAcidsFromDiary(activeDiary),
+    [activeDiary]
+  );
+
+  const lynaSameDayUsage = lynaPreviewTarget
+    ? countDailyLynaServingsInDiary(activeDiary, lynaPreviewTarget.product.id)
+    : { totalServings: 0, mealLabels: [] };
+
   return (
     <div className="space-y-6 pb-14 lg:pb-0">
       {storageWarning && (
         <div className="rounded-2xl border border-[#C76C58]/40 bg-[#C76C58]/10 p-4 flex items-center gap-2.5 text-xs text-[#9a4635]">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{storageWarning}</span>
+        </div>
+      )}
+
+      {lynaToast && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#54A987]/40 bg-[#54A987]/15 px-4 py-3 text-xs font-semibold text-[#176B57] flex items-center justify-between gap-2"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            {lynaToast}
+          </span>
+          <button
+            type="button"
+            onClick={() => setLynaToast(null)}
+            className="text-[11px] underline"
+          >
+            Đóng
+          </button>
         </div>
       )}
 
@@ -587,7 +671,11 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                 isLocked={isDayLocked}
                 canCopyPrevDay={hasPrevItems}
                 onAddFood={handleOpenAdd}
+                onAddLynaProduct={(mt) => {
+                  if (!isDayLocked) setLynaPickerMeal(mt);
+                }}
                 onUpdateWeight={onUpdateItemWeight}
+                onUpdateLynaServings={onUpdateLynaServings}
                 onRemoveItem={onRemoveItem}
                 onDuplicateItem={onDuplicateItem}
                 onCopyPrevDay={onCopyMealPrevDay}
@@ -631,9 +719,10 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         onConfirmEaten={handleConfirmRecommendation}
       />
 
-      {/* Overall Smart Food Recommendation (open meals ONLY + single batch "Đổi món") */}
+      {/* Overall Smart Food Recommendation (Lyna products prioritized first + open meals ONLY) */}
       <FoodRecommendationCard
         output={activeRecommendations}
+        profile={profile}
         diary={activeDiary}
         summary={activeSummary}
         allFoods={allFoods}
@@ -643,6 +732,11 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         )}
         isLocked={isDayLocked || activeRedistribution.isDayEndedNoMealsLeft}
         onConfirmAdd={handleConfirmRecommendation}
+        onSelectLynaAdd={(product, mealType) => setLynaPreviewTarget({ product, mealType })}
+        onSelectLynaDetail={(product, mealType) => setLynaDetailTarget({ product, mealType })}
+        onHideLynaProduct={onHideLynaProduct}
+        onToggleHideLynaSuggestions={onToggleHideLynaSuggestions}
+        onResetHiddenLynaProducts={onResetHiddenLynaProducts}
       />
 
       {/* Mobile Floating Quick-Add Button */}
@@ -683,6 +777,146 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         onSaveCustomFood={onSaveCustomFood}
         onSaveRecipe={onSaveRecipe}
         onDeleteRecipe={onDeleteRecipe}
+      />
+
+      {/* Quick picker modal when user clicks "+ Thêm sản phẩm Lyna" on a specific diary meal */}
+      {lynaPickerMeal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setLynaPickerMeal(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chọn sản phẩm Lyna để thêm vào bữa"
+        >
+          <div
+            className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-xl p-4 sm:p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                  Chọn sản phẩm Lyna — {MEAL_TYPE_LABELS[lynaPickerMeal]}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Xem trước dinh dưỡng, hướng dẫn dùng và xác nhận trước khi ghi vào nhật ký.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLynaPickerMeal(null)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600"
+              >
+                Đóng
+              </button>
+            </div>
+            <div className="space-y-2">
+              {LYNA_PRODUCTS.map((prod) => (
+                <div
+                  key={prod.id}
+                  className="rounded-xl border border-slate-200/80 bg-[#F3F8F6]/60 p-3 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {prod.imageUrl && (
+                      <img
+                        src={prod.imageUrl}
+                        alt={prod.imageCaption}
+                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                        {prod.name}
+                      </p>
+                      <p className="text-[11px] text-slate-600 truncate">
+                        {prod.servingBasisLabel}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const mt = lynaPickerMeal;
+                        setLynaPickerMeal(null);
+                        setLynaDetailTarget({ product: prod, mealType: mt });
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
+                    >
+                      Chi tiết
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const mt = lynaPickerMeal;
+                        setLynaPickerMeal(null);
+                        setLynaPreviewTarget({ product: prod, mealType: mt });
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#176B57] text-white text-[11px] font-semibold"
+                    >
+                      Chọn
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <LynaProductDetailModal
+        product={lynaDetailTarget?.product ?? null}
+        profile={profile}
+        preferences={preferences}
+        canAddToMeal={!isDayLocked && Boolean(lynaDetailTarget?.mealType)}
+        addButtonLabel="Thêm vào bữa"
+        onClose={() => setLynaDetailTarget(null)}
+        onRequestAdd={(prod) => {
+          const mt =
+            lynaDetailTarget?.mealType ??
+            activeDiary.meals.find((m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS')
+              ?.mealType ??
+            'breakfast';
+          setLynaPreviewTarget({ product: prod, mealType: mt });
+        }}
+      />
+
+      <LynaProductPreviewModal
+        isOpen={Boolean(lynaPreviewTarget)}
+        mode="diary_add"
+        date={selectedDate}
+        product={lynaPreviewTarget?.product ?? null}
+        initialMealType={lynaPreviewTarget?.mealType ?? 'breakfast'}
+        mealOptions={diaryMealOptions}
+        currentDayTotals={activeSummary.consumed}
+        currentDayFattyAcids={diaryFattyAcids}
+        existingSameDayServings={lynaSameDayUsage.totalServings}
+        existingSameDayMealLabels={lynaSameDayUsage.mealLabels}
+        profile={profile}
+        preferences={preferences}
+        isDateFuture={isSelectedDateFuture}
+        onClose={() => setLynaPreviewTarget(null)}
+        onOpenDetail={(prod) =>
+          setLynaDetailTarget({
+            product: prod,
+            mealType: lynaPreviewTarget?.mealType ?? null,
+          })
+        }
+        onConfirm={({ mealType, product, servings, mixingWaterMl }) => {
+          const res = onAddLynaProduct({
+            mealType,
+            product,
+            servings,
+            mixingWaterMl,
+          });
+          if (res.ok) {
+            setLynaToast(
+              `Đã ghi ${product.name} vào ${MEAL_TYPE_LABELS[mealType]} ngày ${selectedDate}${
+                mixingWaterMl ? ` (kèm ${mixingWaterMl} mL nước nguội pha liên kết 1:1)` : ''
+              }.`
+            );
+          }
+          return res;
+        }}
       />
     </div>
   );

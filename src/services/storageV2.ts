@@ -21,7 +21,7 @@ import {
 } from '../lib/vdd2025/vdd2025Engine';
 import { loadUserProfile, saveUserProfile } from './storage';
 
-export const SCHEMA_VERSION = '4.0.0';
+export const SCHEMA_VERSION = '5.0.0';
 
 export const STORAGE_KEYS_V2 = {
   SCHEMA_VERSION: 'lyna_nutrition_schema_version',
@@ -90,7 +90,24 @@ export const DEFAULT_FOOD_PREFERENCES: UserFoodPreferences = {
   recentFoodIds: [],
   excludedFoodIds: [],
   dietaryPreferences: [],
+  hiddenLynaProductIds: [],
+  hideLynaSuggestions: false,
 };
+
+export function normalizeFoodPreferences(
+  raw?: Partial<UserFoodPreferences> | null
+): UserFoodPreferences {
+  return {
+    favoriteFoodIds: Array.isArray(raw?.favoriteFoodIds) ? raw.favoriteFoodIds : [],
+    recentFoodIds: Array.isArray(raw?.recentFoodIds) ? raw.recentFoodIds : [],
+    excludedFoodIds: Array.isArray(raw?.excludedFoodIds) ? raw.excludedFoodIds : [],
+    dietaryPreferences: Array.isArray(raw?.dietaryPreferences) ? raw.dietaryPreferences : [],
+    hiddenLynaProductIds: Array.isArray(raw?.hiddenLynaProductIds)
+      ? raw.hiddenLynaProductIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    hideLynaSuggestions: Boolean(raw?.hideLynaSuggestions),
+  };
+}
 
 function safeGetJson<T>(key: string, fallback: T): T {
   try {
@@ -398,10 +415,11 @@ export function saveCustomRecipes(recipes: CustomRecipe[]) {
 }
 
 export function loadFoodPreferences(): UserFoodPreferences {
-  return safeGetJson<UserFoodPreferences>(
+  const raw = safeGetJson<Partial<UserFoodPreferences>>(
     STORAGE_KEYS_V2.PREFERENCES,
     DEFAULT_FOOD_PREFERENCES
   );
+  return normalizeFoodPreferences(raw);
 }
 
 export function saveFoodPreferences(prefs: UserFoodPreferences) {
@@ -632,7 +650,7 @@ export function validateAndImportDataJson(rawJson: string): {
       diaries: sanitized.diaries,
       customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
       customRecipes: Array.isArray(parsed.customRecipes) ? parsed.customRecipes : [],
-      preferences: parsed.preferences ?? DEFAULT_FOOD_PREFERENCES,
+      preferences: normalizeFoodPreferences(parsed.preferences),
       appSettings: {
         timezone: parsed.appSettings?.timezone ?? DEFAULT_APP_SETTINGS_V2.timezone,
         macroDisplayMode:
@@ -709,8 +727,10 @@ export function exportDiariesToCsv(diaries: Record<string, DailyDiary>): string 
             : item.preparationStateSnapshot === 'cooked'
             ? 'Chín'
             : 'Ăn liền',
-          String(item.weightG),
-          String(item.nutrientsSnapshot.energyKcal),
+          item.lynaProductSnapshot
+            ? item.lynaProductSnapshot.servingDisplayLabel
+            : String(item.weightG),
+          item.incompleteEnergy ? '' : String(item.nutrientsSnapshot.energyKcal),
           item.nutrientsSnapshot.proteinG !== null ? String(item.nutrientsSnapshot.proteinG) : '',
           item.nutrientsSnapshot.carbohydrateG !== null
             ? String(item.nutrientsSnapshot.carbohydrateG)
