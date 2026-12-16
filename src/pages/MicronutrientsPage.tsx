@@ -37,8 +37,11 @@ import {
   formatMicronutrientAmount,
 } from '../lib/micronutrients/micronutrientEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
+import { LYNA_PRODUCTS } from '../data/lynaProducts';
 import {
   countDailyLynaServingsInDiary,
+  generateLynaMicronutrientRecommendations,
+  MicronutrientDeficitInput,
   summarizeDailyFattyAcidsFromDiary,
 } from '../lib/lyna/lynaProductEngine';
 import { buildMicronutrientPeriodReport } from '../lib/micronutrients/micronutrientHistoryEngine';
@@ -60,7 +63,7 @@ import {
 import { DailyDiary, MealTypeId, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { DailyHydrationSummary } from '../types/hydration';
-import { LynaProduct } from '../types/lynaProduct';
+import { LynaProduct, LynaProductId } from '../types/lynaProduct';
 import {
   DailyMicronutrientSummary,
   MicronutrientFoodSuggestion,
@@ -207,7 +210,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   const [replaceItemId, setReplaceItemId] = useState<string>('');
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [lynaDetailProduct, setLynaDetailProduct] = useState<LynaProduct | null>(null);
-  const [lynaPreviewProduct, setLynaPreviewProduct] = useState<LynaProduct | null>(null);
+  const [lynaPreviewState, setLynaPreviewState] = useState<{
+    product: LynaProduct;
+    initialServings?: number;
+  } | null>(null);
 
   const trackedSet = useMemo(() => new Set(trackedMicronutrientIds), [trackedMicronutrientIds]);
   const allVitaminIds = useMemo(
@@ -301,9 +307,41 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     [activeDiary]
   );
 
-  const lynaSameDayUsage = lynaPreviewProduct
-    ? countDailyLynaServingsInDiary(activeDiary, lynaPreviewProduct.id)
+  const lynaSameDayUsage = lynaPreviewState
+    ? countDailyLynaServingsInDiary(activeDiary, lynaPreviewState.product.id)
     : { totalServings: 0, mealLabels: [] };
+
+  const usedTodayByProductId = useMemo(() => {
+    const map: Partial<Record<LynaProductId, number>> = {};
+    for (const prod of LYNA_PRODUCTS) {
+      map[prod.id] = countDailyLynaServingsInDiary(activeDiary, prod.id).totalServings;
+    }
+    return map;
+  }, [activeDiary]);
+
+  const dailyMicronutrientDeficits = useMemo(() => {
+    const map: Partial<Record<MicronutrientId, MicronutrientDeficitInput>> = {};
+    if (referenceStandard === 'vdd2025') {
+      for (const cmp of vddComparison.items) {
+        map[cmp.nutrientId] = {
+          nutrientId: cmp.nutrientId,
+          targetValue: vddComparison.eligibleForReferences ? cmp.vddTarget.targetValue : null,
+          totalKnown: cmp.totalKnown,
+          unit: cmp.vddTarget.unit,
+        };
+      }
+    } else {
+      for (const item of activeSummary.items) {
+        map[item.nutrient.id] = {
+          nutrientId: item.nutrient.id,
+          targetValue: item.targetRef?.value ?? null,
+          totalKnown: item.totalKnown,
+          unit: item.nutrient.unit,
+        };
+      }
+    }
+    return map;
+  }, [referenceStandard, vddComparison, activeSummary.items]);
 
   const periodReport = useMemo(
     () =>
@@ -387,6 +425,26 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
       )
       .map((r) => r.nutrient.id);
   }, [periodReport.rows, activeSummary.eligibleForReferences, trackedSet]);
+
+  const lynaMicronutrientRecs = useMemo(
+    () =>
+      generateLynaMicronutrientRecommendations({
+        selectedSelection: effectiveSuggestionSelection,
+        trackedNutrientIds: selectableSuggestionNutrients.map((d) => d.id),
+        deficits: dailyMicronutrientDeficits,
+        profile,
+        preferences,
+        usedTodayByProductId,
+      }),
+    [
+      effectiveSuggestionSelection,
+      selectableSuggestionNutrients,
+      dailyMicronutrientDeficits,
+      profile,
+      preferences,
+      usedTodayByProductId,
+    ]
+  );
 
   const suggestions: Array<MicronutrientFoodSuggestion | MultiMicronutrientFoodSuggestion> =
     useMemo(() => {
@@ -1891,12 +1949,16 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
       {/* ===== SUBVIEW 3: SMART MICRONUTRIENT FOOD SUGGESTIONS ===== */}
       {subView === 'suggestions' && (
         <div className="space-y-4">
-          {/* v0.5 Priority Lyna Products Suggestion Group at top of Micronutrient Suggestions */}
+          {/* v0.5 Deficit-based Lyna Products Suggestion Group (exact dose matching remaining vitamin/mineral deficit) */}
           {onAddLynaProduct && (
             <LynaProductSuggestionSection
               profile={profile}
               preferences={preferences}
               mealLabel={targetMeal?.label}
+              usedTodayByProductId={usedTodayByProductId}
+              micronutrientRecommendations={lynaMicronutrientRecs}
+              sectionTitle="Gợi ý sản phẩm Lyna theo vi chất còn thiếu"
+              sectionSubtitle="Đề xuất sản phẩm Lyna chứa đúng vitamin/khoáng chất còn thiếu với khẩu phần phù hợp theo độ tuổi và phần còn lại trong ngày."
               disabled={isDayLocked || !targetMealType}
               disabledReason={
                 !targetMealType
@@ -1905,7 +1967,9 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   ? 'Ngày này đã khóa hoàn thành hoặc là ngày tương lai.'
                   : null
               }
-              onSelectAdd={(prod) => setLynaPreviewProduct(prod)}
+              onSelectAdd={(prod, suggestedServings) =>
+                setLynaPreviewState({ product: prod, initialServings: suggestedServings })
+              }
               onSelectDetail={(prod) => setLynaDetailProduct(prod)}
               onHideProduct={onHideLynaProduct}
               onToggleCollapseGlobal={onToggleHideLynaSuggestions}
@@ -2250,16 +2314,17 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         preferences={preferences}
         canAddToMeal={Boolean(onAddLynaProduct && !isDayLocked && targetMealType)}
         onClose={() => setLynaDetailProduct(null)}
-        onRequestAdd={(prod) => setLynaPreviewProduct(prod)}
+        onRequestAdd={(prod) => setLynaPreviewState({ product: prod })}
       />
 
       {onAddLynaProduct && (
         <LynaProductPreviewModal
-          isOpen={Boolean(lynaPreviewProduct)}
+          isOpen={Boolean(lynaPreviewState)}
           mode="diary_add"
           date={selectedDate}
-          product={lynaPreviewProduct}
+          product={lynaPreviewState?.product ?? null}
           initialMealType={targetMealType ?? 'lunch'}
+          initialServings={lynaPreviewState?.initialServings}
           mealOptions={microMealOptions}
           currentDayTotals={microDayTotals}
           currentDayFattyAcids={dailyFattyAcids}
@@ -2268,7 +2333,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
           profile={profile}
           preferences={preferences}
           isDateFuture={isSelectedDateFuture}
-          onClose={() => setLynaPreviewProduct(null)}
+          onClose={() => setLynaPreviewState(null)}
           onOpenDetail={(prod) => setLynaDetailProduct(prod)}
           onConfirm={({ mealType, product, servings, mixingWaterMl }) => {
             const res = onAddLynaProduct({

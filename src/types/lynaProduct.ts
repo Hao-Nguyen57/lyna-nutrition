@@ -87,8 +87,12 @@ export interface LynaProduct {
   productLine: string;
   categoryGroup: string;
   productRole: LynaProductRole;
+  /** Main product cover image displayed on suggestion cards & headers */
   imageUrl: string | null;
   imageCaption: string;
+  /** Official nutrition label image displayed inside Product Detail modal */
+  labelImageUrl?: string | null;
+  labelImageCaption?: string;
   accentColor: string;
   visible: boolean;
   /** Serving unit & label basis */
@@ -102,7 +106,13 @@ export interface LynaProduct {
   maxServings: number;
   servingStep: number;
   /**
-   * Weight in grams per 1 serving unit when known on label (16 g for Ultra Colostrum).
+   * Reference base weight (g) corresponding to `perServingUnit` & `perServingMicronutrients`
+   * when product nutrition is scaled by powder weight (e.g. 16 g for Ultra Colostrum).
+   */
+  referenceBaseGrams?: number | null;
+  /**
+   * Weight in grams per 1 serving unit when known on label (10 g per 1 scoop for Ultra Colostrum;
+   * 1.5 scoops = 16 g exact label serving).
    * Null when serving unit is capsules without declared net weight per capsule.
    */
   gramsPerServingUnit: number | null;
@@ -197,6 +207,44 @@ export interface LynaProductSuitability {
   reasons: string[];
   ageWarning: string | null;
   profileCaution: string | null;
+}
+
+export interface LynaAgeDoseRule {
+  eligibleByAge: boolean;
+  perDoseServings: number;
+  maxDailyServings: number;
+  maxSuggestCount: number;
+  doseDescription: string;
+}
+
+export interface LynaDailyAllowance {
+  eligibleByAge: boolean;
+  perDoseServings: number;
+  maxDailyServings: number;
+  usedTodayServings: number;
+  remainingServings: number;
+  suggestedServingsForNextMeal: number;
+  isDailyMaxReached: boolean;
+  doseDescription: string;
+}
+
+export interface LynaMicronutrientRecommendation {
+  product: LynaProduct;
+  suggestedServings: number;
+  servingDisplayLabel: string;
+  primaryNutrientId: MicronutrientId;
+  primaryNutrientLabel: string;
+  primaryNutrientUnit: string;
+  deficitAmount: number | null;
+  providedAmount: number;
+  matchedNutrients: Array<{
+    nutrientId: MicronutrientId;
+    shortLabel: string;
+    amount: number;
+    unit: string;
+  }>;
+  reason: string;
+  allowance: LynaDailyAllowance;
 }
 
 export interface DailyFattyAcidsSummary {

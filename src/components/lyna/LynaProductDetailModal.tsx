@@ -14,6 +14,7 @@ import {
 import {
   calculateLynaProductForServings,
   evaluateLynaProductSuitability,
+  getAgeBasedLynaDoseRule,
   getLynaMicronutrientHighlights,
 } from '../../lib/lyna/lynaProductEngine';
 import { formatMicronutrientAmount } from '../../lib/micronutrients/micronutrientEngine';
@@ -52,8 +53,13 @@ export const LynaProductDetailModal: React.FC<LynaProductDetailModalProps> = ({
   if (!product) return null;
 
   const suitability = evaluateLynaProductSuitability(product, profile, preferences);
-  const calcDefault = calculateLynaProductForServings(product, product.defaultServings);
-  const microList = getLynaMicronutrientHighlights(product, product.defaultServings);
+  const ageRule = getAgeBasedLynaDoseRule(product, profile.age);
+  const displayServings =
+    ageRule.eligibleByAge && ageRule.perDoseServings > 0
+      ? ageRule.perDoseServings
+      : product.defaultServings;
+  const calcDefault = calculateLynaProductForServings(product, displayServings);
+  const microList = getLynaMicronutrientHighlights(product, displayServings);
 
   return (
     <div
@@ -143,17 +149,35 @@ export const LynaProductDetailModal: React.FC<LynaProductDetailModalProps> = ({
             </div>
           )}
 
-          {/* Official label image preview */}
-          {product.imageUrl && (
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-2">
-              <p className="text-[11px] font-semibold text-slate-600">{product.imageCaption}</p>
-              <div className="flex justify-center bg-white rounded-lg border border-slate-200/60 p-2">
-                <img
-                  src={product.imageUrl}
-                  alt={product.imageCaption}
-                  className="max-h-60 w-auto object-contain rounded"
-                />
-              </div>
+          {/* Official product cover + label image preview */}
+          {(product.imageUrl || product.labelImageUrl) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {product.imageUrl && (
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-slate-600">{product.imageCaption}</p>
+                  <div className="flex justify-center bg-white rounded-lg border border-slate-200/60 p-2">
+                    <img
+                      src={product.imageUrl}
+                      alt={product.imageCaption}
+                      className="max-h-52 w-auto object-contain rounded"
+                    />
+                  </div>
+                </div>
+              )}
+              {product.labelImageUrl && (
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    {product.labelImageCaption ?? 'Nhãn dinh dưỡng chính thức'}
+                  </p>
+                  <div className="flex justify-center bg-white rounded-lg border border-slate-200/60 p-2">
+                    <img
+                      src={product.labelImageUrl}
+                      alt={product.labelImageCaption ?? 'Nhãn dinh dưỡng chính thức'}
+                      className="max-h-52 w-auto object-contain rounded"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

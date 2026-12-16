@@ -11,6 +11,9 @@ import { NutrientValues } from '../../types/food';
 import {
   DailyFattyAcidsSummary,
   FattyAcidsSnapshot,
+  LynaAgeDoseRule,
+  LynaDailyAllowance,
+  LynaMicronutrientRecommendation,
   LynaProduct,
   LynaProductId,
   LynaProductItemSnapshot,
@@ -34,15 +37,128 @@ function scaleNullable(val: number | null, factor: number, decimals = 2): number
   return Math.round(val * factor * pow) / pow;
 }
 
+/**
+ * Resolves exact powder weight (g) from scoop count for Ultra Colostrum:
+ * - 1 muỗng = 10 g bột
+ * - 1,5 muỗng = 16 g bột (exact 1 label serving)
+ * - 3 muỗng = 32 g bột (exact 2 label servings)
+ */
+export function resolveLynaPowderGrams(product: LynaProduct, servings: number): number | null {
+  if (product.gramsPerServingUnit === null) return null;
+  const safe = Math.max(product.minServings, r2(servings));
+  if (product.id === 'lyna-ultra-colostrum') {
+    if (Math.abs(safe - 1.5) < 0.01) return 16;
+    if (Math.abs(safe - 3) < 0.01) return 32;
+    if (Math.abs(safe - 2.5) < 0.01) return 26;
+    return r1(safe * 10);
+  }
+  return r1(safe * product.gramsPerServingUnit);
+}
+
+/**
+ * Age-based standard dose & daily maximum rules:
+ * - Ultra Colostrum:
+ *   - 3–12 tuổi: 1 muỗng (10 g)/lần, tối đa 2 muỗng/ngày
+ *   - > 12 tuổi: 1,5 muỗng (16 g)/lần, tối đa 3 muỗng/ngày
+ *   - < 3 tuổi: không đề xuất
+ * - Omega-3 S2 & S3:
+ *   - ≥ 18 tuổi: chuẩn 2 viên/ngày, tách 1 viên/lần × tối đa 2 lần/ngày
+ *   - < 18 tuổi: không đề xuất
+ */
+export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): LynaAgeDoseRule {
+  const safeAge = Number.isFinite(age) ? age : 28;
+  if (product.id === 'lyna-ultra-colostrum') {
+    if (safeAge < 3) {
+      return {
+        eligibleByAge: false,
+        perDoseServings: 0,
+        maxDailyServings: 0,
+        maxSuggestCount: 0,
+        doseDescription: 'Dưới 3 tuổi — chưa thuộc độ tuổi hướng dẫn trên nhãn (≥ 3 tuổi).',
+      };
+    }
+    if (safeAge <= 12) {
+      return {
+        eligibleByAge: true,
+        perDoseServings: 1,
+        maxDailyServings: 2,
+        maxSuggestCount: 2,
+        doseDescription: 'Trẻ 3–12 tuổi: 1 muỗng (10 g)/lần · tối đa 2 muỗng/ngày',
+      };
+    }
+    return {
+      eligibleByAge: true,
+      perDoseServings: 1.5,
+      maxDailyServings: 3,
+      maxSuggestCount: 2,
+      doseDescription: 'Trên 12 tuổi: 1,5 muỗng (16 g)/lần · tối đa 3 muỗng/ngày',
+    };
+  }
+
+  // Omega-3 S2 & S3
+  if (safeAge < 18) {
+    return {
+      eligibleByAge: false,
+      perDoseServings: 0,
+      maxDailyServings: 0,
+      maxSuggestCount: 0,
+      doseDescription: 'Dưới 18 tuổi — nhãn dành cho người trưởng thành từ 18 tuổi trở lên.',
+    };
+  }
+  return {
+    eligibleByAge: true,
+    perDoseServings: 1,
+    maxDailyServings: 2,
+    maxSuggestCount: 2,
+    doseDescription: 'Chuẩn 2 viên/ngày · tách 1 viên/lần × tối đa 2 bữa/ngày',
+  };
+}
+
+/**
+ * Computes remaining daily allowance and next-meal suggested dose for a product on a given day.
+ * When `usedTodayServings >= maxDailyServings`, `isDailyMaxReached = true` so subsequent meals
+ * in that day will NOT keep suggesting the product.
+ */
+export function resolveDailyLynaAllowance(
+  product: LynaProduct,
+  age: number,
+  usedTodayServings: number
+): LynaDailyAllowance {
+  const rule = getAgeBasedLynaDoseRule(product, age);
+  const safeUsed = Number.isFinite(usedTodayServings) && usedTodayServings > 0 ? r2(usedTodayServings) : 0;
+  if (!rule.eligibleByAge) {
+    return {
+      ...rule,
+      usedTodayServings: safeUsed,
+      remainingServings: 0,
+      suggestedServingsForNextMeal: 0,
+      isDailyMaxReached: true,
+    };
+  }
+  const remaining = Math.max(0, r2(rule.maxDailyServings - safeUsed));
+  const isDailyMaxReached = remaining < product.minServings - 0.001;
+  const suggested = isDailyMaxReached
+    ? 0
+    : r2(Math.min(rule.perDoseServings, remaining));
+
+  return {
+    ...rule,
+    usedTodayServings: safeUsed,
+    remainingServings: remaining,
+    suggestedServingsForNextMeal: suggested,
+    isDailyMaxReached,
+  };
+}
+
 export function formatLynaServingLabel(product: LynaProduct, servings: number): string {
   const safeServings = Math.max(product.minServings, r2(servings));
   const formattedQty = safeServings.toLocaleString('vi-VN', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   });
-  if (product.gramsPerServingUnit !== null) {
-    const powderG = r1(safeServings * product.gramsPerServingUnit);
-    return `${formattedQty} khẩu phần (${powderG.toLocaleString('vi-VN')} g bột)`;
+  const powderG = resolveLynaPowderGrams(product, safeServings);
+  if (powderG !== null) {
+    return `${formattedQty} ${product.servingUnitShort} (${powderG.toLocaleString('vi-VN')} g bột)`;
   }
   return `${formattedQty} ${product.servingUnitShort}`;
 }
@@ -75,20 +191,28 @@ export function calculateLynaProductForServings(
   const safeServings =
     Number.isFinite(servings) && servings > 0 ? Math.max(0.25, r2(servings)) : product.defaultServings;
 
+  const powderWeightG = resolveLynaPowderGrams(product, safeServings);
+  // For Ultra Colostrum, perServingUnit & perServingMicronutrients are anchored to the official 16 g label serving.
+  // Scaling by `powderWeightG / 16` gives exact label values at 1,5 muỗng (16 g) and exact 10 g values at 1 muỗng!
+  const scaleFactor =
+    product.referenceBaseGrams && product.referenceBaseGrams > 0 && powderWeightG !== null
+      ? powderWeightG / product.referenceBaseGrams
+      : safeServings;
+
   const base = product.perServingUnit;
   const energyDeclared = base.energyKcal !== null && Number.isFinite(base.energyKcal);
-  const energyKj = scaleNullable(base.energyKj, safeServings, 1);
-  const energyKcalExact = scaleNullable(base.energyKcal, safeServings, 1);
+  const energyKj = scaleNullable(base.energyKj, scaleFactor, 1);
+  const energyKcalExact = scaleNullable(base.energyKcal, scaleFactor, 1);
 
   const nutrients: NutrientValues = {
     energyKcal: energyDeclared && energyKcalExact !== null ? Math.round(energyKcalExact) : 0,
-    proteinG: scaleNullable(base.proteinG, safeServings, 1),
-    carbohydrateG: scaleNullable(base.carbohydrateG, safeServings, 1),
-    fatG: scaleNullable(base.fatG, safeServings, 2),
-    fiberG: scaleNullable(base.fiberG, safeServings, 1),
-    totalSugarG: scaleNullable(base.sugarG, safeServings, 1),
+    proteinG: scaleNullable(base.proteinG, scaleFactor, 1),
+    carbohydrateG: scaleNullable(base.carbohydrateG, scaleFactor, 1),
+    fatG: scaleNullable(base.fatG, scaleFactor, 2),
+    fiberG: scaleNullable(base.fiberG, scaleFactor, 1),
+    totalSugarG: scaleNullable(base.sugarG, scaleFactor, 1),
     sodiumMg:
-      base.sodiumMg !== null ? Math.round(base.sodiumMg * safeServings) : null,
+      base.sodiumMg !== null ? Math.round(base.sodiumMg * scaleFactor) : null,
   };
 
   const incompleteMacros =
@@ -101,7 +225,7 @@ export function calculateLynaProductForServings(
     const field = product.perServingMicronutrients[def.id];
     if (field && Number.isFinite(field.amountPerServing)) {
       micronutrientsSnapshot[def.id] = {
-        amount: r2(field.amountPerServing * safeServings),
+        amount: r2(field.amountPerServing * scaleFactor),
         unit: def.unit,
         status: 'verified',
         sourceId: `lyna_label:${product.id}`,
@@ -111,18 +235,18 @@ export function calculateLynaProductForServings(
   }
 
   const fa = product.perServingFattyAcids;
-  const dhaMg = scaleNullable(fa.dhaMg, safeServings, 1);
-  const epaMg = scaleNullable(fa.epaMg, safeServings, 1);
+  const dhaMg = scaleNullable(fa.dhaMg, scaleFactor, 1);
+  const epaMg = scaleNullable(fa.epaMg, scaleFactor, 1);
   // Rule 6.3: Compute DHA+EPA ONLY when both DHA and EPA are verified on the same serving basis
   const dhaPlusEpaMg =
     dhaMg !== null && epaMg !== null && fa.verificationStatus === 'verified'
       ? r1(dhaMg + epaMg)
       : null;
   // Rule 6.5: Total Omega-3 is read strictly from declared Total Omega-3 (NEVER defaulted to DHA+EPA)
-  const totalOmega3Mg = scaleNullable(fa.totalOmega3Mg, safeServings, 1);
+  const totalOmega3Mg = scaleNullable(fa.totalOmega3Mg, scaleFactor, 1);
   // Rule 6.4 & 6.6: ALA and Omega-6 are NEVER inferred from DHA/EPA
-  const alaMg = scaleNullable(fa.alaMg, safeServings, 1);
-  const omega6Mg = scaleNullable(fa.omega6Mg, safeServings, 1);
+  const alaMg = scaleNullable(fa.alaMg, scaleFactor, 1);
+  const omega6Mg = scaleNullable(fa.omega6Mg, scaleFactor, 1);
 
   const fattyAcids: FattyAcidsSnapshot = {
     dhaMg,
@@ -138,18 +262,16 @@ export function calculateLynaProductForServings(
 
   const bioactiveHighlights = product.bioactiveComponents.map((b) => ({
     name: b.name,
-    amount: r1(b.amountPerServing * safeServings),
+    amount: r1(b.amountPerServing * scaleFactor),
     unit: b.unit,
   }));
-
-  const powderWeightG =
-    product.gramsPerServingUnit !== null ? r1(safeServings * product.gramsPerServingUnit) : null;
 
   return {
     servings: safeServings,
     servingDisplayLabel: formatLynaServingLabel(product, safeServings),
     powderWeightG,
-    internalWeightG: r1(safeServings * product.internalWeightGPerUnit),
+    internalWeightG:
+      powderWeightG !== null ? powderWeightG : r1(safeServings * product.internalWeightGPerUnit),
     energyDeclared,
     energyKj,
     nutrients,
@@ -797,4 +919,171 @@ export function getLynaMicronutrientHighlights(
 
 export function countMealLynaProducts(meal: PlannedMeal): number {
   return meal.items.filter((it) => Boolean(it.lynaProductSnapshot)).length;
+}
+
+export interface MicronutrientDeficitInput {
+  nutrientId: MicronutrientId;
+  targetValue: number | null;
+  totalKnown: number | null;
+  unit: string;
+}
+
+/**
+ * Recommends matching Lyna products and optimal serving sizes for deficient / selected micronutrients.
+ * Example: if daily diet is still short by 600 mg Calcium, recommends Ultra Colostrum at 1 muỗng (10 g bột = 625 mg Ca),
+ * strictly bounded by age-based remaining daily allowance and verified allergy filters!
+ */
+export function generateLynaMicronutrientRecommendations(params: {
+  selectedSelection: 'ALL_TRACKED' | MicronutrientId | null;
+  trackedNutrientIds: MicronutrientId[];
+  deficits: Partial<Record<MicronutrientId, MicronutrientDeficitInput>>;
+  profile: UserProfile;
+  preferences: UserFoodPreferences;
+  usedTodayByProductId: Partial<Record<LynaProductId, number>>;
+}): LynaMicronutrientRecommendation[] {
+  const {
+    selectedSelection,
+    trackedNutrientIds,
+    deficits,
+    profile,
+    preferences,
+    usedTodayByProductId,
+  } = params;
+
+  if (!selectedSelection) return [];
+
+  const targetIds: MicronutrientId[] =
+    selectedSelection === 'ALL_TRACKED'
+      ? trackedNutrientIds.filter((id) => id !== 'sodium')
+      : selectedSelection === 'sodium'
+      ? []
+      : [selectedSelection];
+
+  if (targetIds.length === 0) return [];
+
+  const visibleProducts = getVisibleLynaProducts(preferences);
+  const results: LynaMicronutrientRecommendation[] = [];
+
+  for (const product of visibleProducts) {
+    const suitability = evaluateLynaProductSuitability(product, profile, preferences);
+    if (suitability.blockedByVerifiedAllergy || suitability.isExcluded) continue;
+
+    const usedToday = usedTodayByProductId[product.id] ?? 0;
+    const allowance = resolveDailyLynaAllowance(product, profile.age, usedToday);
+    if (allowance.isDailyMaxReached || allowance.remainingServings <= 0) continue;
+
+    // Collect target nutrients that this product actually contains verified amounts of
+    const matchedIds = targetIds.filter((nid) => {
+      const f = product.perServingMicronutrients[nid];
+      return Boolean(f && Number.isFinite(f.amountPerServing) && f.amountPerServing > 0);
+    });
+    if (matchedIds.length === 0) continue;
+
+    // Determine primary nutrient to size the serving against
+    let primaryId = matchedIds[0];
+    let primaryDeficit: number | null = null;
+    if (selectedSelection !== 'ALL_TRACKED') {
+      primaryId = selectedSelection;
+      const d = deficits[primaryId];
+      if (d && d.targetValue !== null && d.targetValue > 0) {
+        const gap = d.targetValue - (d.totalKnown ?? 0);
+        primaryDeficit = gap > 0 ? r2(gap) : 0;
+      }
+    } else {
+      // Rank by highest remaining deficit ratio (prioritizing genuinely deficient nutrients!)
+      let bestScore = -1;
+      for (const nid of matchedIds) {
+        const d = deficits[nid];
+        if (!d || d.targetValue === null || d.targetValue <= 0) continue;
+        const gap = d.targetValue - (d.totalKnown ?? 0);
+        if (gap <= 0) continue;
+        const gapRatio = gap / d.targetValue;
+        // Slight boost for primary minerals/vitamins like Calcium, Vit D, Iron, Magnesium
+        const priorityBoost = MICRONUTRIENT_DEFINITION_MAP[nid].priority === 'primary' ? 0.15 : 0;
+        const score = gapRatio + priorityBoost;
+        if (score > bestScore) {
+          bestScore = score;
+          primaryId = nid;
+          primaryDeficit = r2(gap);
+        }
+      }
+      // If in ALL_TRACKED mode and NONE of the matched nutrients have a deficit (all met), skip suggesting
+      if (bestScore < 0) continue;
+    }
+
+    // Choose optimal serving size within remaining daily allowance
+    const candidateSteps: number[] = [];
+    for (
+      let s = product.minServings;
+      s <= allowance.remainingServings + 0.001;
+      s = r2(s + product.servingStep)
+    ) {
+      candidateSteps.push(s);
+    }
+    if (candidateSteps.length === 0) continue;
+
+    let bestServing = allowance.suggestedServingsForNextMeal;
+    if (primaryDeficit !== null && primaryDeficit > 0) {
+      let bestErr = Number.POSITIVE_INFINITY;
+      for (const cand of candidateSteps) {
+        // Keep single recommendation practical (prefer <= perDoseServings unless deficit strongly requires more and remaining allows)
+        if (cand > Math.max(allowance.perDoseServings, allowance.remainingServings)) continue;
+        const calcCand = calculateLynaProductForServings(product, cand);
+        const amt = calcCand.micronutrientsSnapshot[primaryId]?.amount ?? 0;
+        if (amt <= 0) continue;
+        const diff = amt - primaryDeficit;
+        // Slight penalty for big overshoot (> 25%) and slight penalty for exceeding single-dose guidance
+        const overshootPenalty = diff > primaryDeficit * 0.25 ? diff * 0.6 : 0;
+        const multiDosePenalty = cand > allowance.perDoseServings ? primaryDeficit * 0.25 : 0;
+        const err = Math.abs(diff) + overshootPenalty + multiDosePenalty;
+        if (err < bestErr) {
+          bestErr = err;
+          bestServing = cand;
+        }
+      }
+    }
+
+    const finalCalc = calculateLynaProductForServings(product, bestServing);
+    const primaryDef = MICRONUTRIENT_DEFINITION_MAP[primaryId];
+    const providedAmount = finalCalc.micronutrientsSnapshot[primaryId]?.amount ?? 0;
+
+    const matchedNutrients = matchedIds
+      .map((nid) => {
+        const entry = finalCalc.micronutrientsSnapshot[nid];
+        if (!entry || entry.amount === null || entry.amount <= 0) return null;
+        return {
+          nutrientId: nid,
+          shortLabel: MICRONUTRIENT_DEFINITION_MAP[nid].shortLabel,
+          amount: entry.amount,
+          unit: entry.unit,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    const fmtNum = (n: number) =>
+      n >= 100
+        ? Math.round(n).toLocaleString('vi-VN')
+        : (Math.round(n * 10) / 10).toLocaleString('vi-VN');
+
+    const reason =
+      primaryDeficit !== null && primaryDeficit > 0
+        ? `Còn thiếu ${fmtNum(primaryDeficit)} ${primaryDef.unit} ${primaryDef.labelVi} · Đề xuất ${finalCalc.servingDisplayLabel} bổ sung ${fmtNum(providedAmount)} ${primaryDef.unit} ${primaryDef.shortLabel}`
+        : `Bổ sung ${fmtNum(providedAmount)} ${primaryDef.unit} ${primaryDef.labelVi} (${allowance.doseDescription})`;
+
+    results.push({
+      product,
+      suggestedServings: bestServing,
+      servingDisplayLabel: finalCalc.servingDisplayLabel,
+      primaryNutrientId: primaryId,
+      primaryNutrientLabel: primaryDef.labelVi,
+      primaryNutrientUnit: primaryDef.unit,
+      deficitAmount: primaryDeficit,
+      providedAmount,
+      matchedNutrients,
+      reason,
+      allowance,
+    });
+  }
+
+  return results;
 }

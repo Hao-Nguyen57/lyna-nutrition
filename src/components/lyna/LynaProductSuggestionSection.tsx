@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -15,10 +16,17 @@ import { LYNA_PRODUCTS } from '../../data/lynaProducts';
 import {
   calculateLynaProductForServings,
   evaluateLynaProductSuitability,
+  getLynaMicronutrientHighlights,
   getVisibleLynaProducts,
+  resolveDailyLynaAllowance,
 } from '../../lib/lyna/lynaProductEngine';
+import { formatMicronutrientAmount } from '../../lib/micronutrients/micronutrientEngine';
 import { UserFoodPreferences } from '../../types/diary';
-import { LynaProduct } from '../../types/lynaProduct';
+import {
+  LynaMicronutrientRecommendation,
+  LynaProduct,
+  LynaProductId,
+} from '../../types/lynaProduct';
 import { UserProfile } from '../../types/user';
 
 interface LynaProductSuggestionSectionProps {
@@ -28,7 +36,13 @@ interface LynaProductSuggestionSectionProps {
   compact?: boolean;
   disabled?: boolean;
   disabledReason?: string | null;
-  onSelectAdd: (product: LynaProduct) => void;
+  /** Daily already-added servings per product ID (used to split doses & auto-hide once daily max is reached) */
+  usedTodayByProductId?: Partial<Record<LynaProductId, number>>;
+  /** Optional deficit-based micronutrient recommendations (used on MicronutrientsPage) */
+  micronutrientRecommendations?: LynaMicronutrientRecommendation[] | null;
+  sectionTitle?: string;
+  sectionSubtitle?: string;
+  onSelectAdd: (product: LynaProduct, suggestedServings: number) => void;
   onSelectDetail: (product: LynaProduct) => void;
   onHideProduct?: (productId: string) => void;
   onToggleCollapseGlobal?: () => void;
@@ -42,6 +56,10 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
   compact = false,
   disabled = false,
   disabledReason = null,
+  usedTodayByProductId = {},
+  micronutrientRecommendations = null,
+  sectionTitle = 'Gợi ý sản phẩm Lyna',
+  sectionSubtitle,
   onSelectAdd,
   onSelectDetail,
   onHideProduct,
@@ -51,8 +69,66 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
   const [localCollapsed, setLocalCollapsed] = useState<boolean>(false);
   const isCollapsed = Boolean(preferences.hideLynaSuggestions) || localCollapsed;
 
-  const visibleProducts = getVisibleLynaProducts(preferences);
-  const hiddenCount = LYNA_PRODUCTS.length - visibleProducts.length;
+  const isMicroDeficitMode = micronutrientRecommendations !== null;
+  const visibleCatalogProducts = getVisibleLynaProducts(preferences);
+  const hiddenCount = LYNA_PRODUCTS.length - visibleCatalogProducts.length;
+
+  // Build normalized card entries respecting age-based serving & daily max cap
+  const cards = isMicroDeficitMode
+    ? micronutrientRecommendations.map((rec) => ({
+        product: rec.product,
+        suggestedServings: rec.suggestedServings,
+        allowance: rec.allowance,
+        subtitle: rec.reason,
+        priorityMicroList: rec.matchedNutrients,
+      }))
+    : visibleCatalogProducts
+        .map((product) => {
+          const used = usedTodayByProductId[product.id] ?? 0;
+          const allowance = resolveDailyLynaAllowance(product, profile.age, used);
+          if (!allowance.eligibleByAge || allowance.isDailyMaxReached) {
+            return null;
+          }
+          const subtitle = mealLabel
+            ? `Bổ sung phù hợp cho ${mealLabel} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`
+            : `${allowance.doseDescription} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`;
+          return {
+            product,
+            suggestedServings: allowance.suggestedServingsForNextMeal,
+            allowance,
+            subtitle,
+            priorityMicroList: null,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  const reachedMaxCount = !isMicroDeficitMode
+    ? visibleCatalogProducts.filter((p) => {
+        const a = resolveDailyLynaAllowance(p, profile.age, usedTodayByProductId[p.id] ?? 0);
+        return a.eligibleByAge && a.isDailyMaxReached;
+      }).length
+    : 0;
+
+  // If in meal planner compact mode and EVERY eligible product already reached daily max (and none hidden), hide cards cleanly!
+  if (!isMicroDeficitMode && cards.length === 0 && reachedMaxCount > 0 && hiddenCount === 0) {
+    return (
+      <div
+        className="rounded-xl border border-[#176B57]/20 bg-[#F3F8F6] px-3 py-2 flex items-center gap-2 text-[11px] text-[#176B57]"
+        data-testid="lyna-suggestion-max-reached"
+      >
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <span>
+          Các sản phẩm Lyna phù hợp độ tuổi đã đạt khẩu phần đề xuất tối đa trong ngày hôm nay nên
+          không hiển thị gợi ý lặp ở bữa này.
+        </span>
+      </div>
+    );
+  }
+
+  // In micronutrient deficit mode, if no Lyna product matches the selected/deficient nutrient(s), render nothing
+  if (isMicroDeficitMode && cards.length === 0) {
+    return null;
+  }
 
   const handleToggleCollapse = () => {
     if (onToggleCollapseGlobal) {
@@ -64,7 +140,7 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
 
   return (
     <div
-      className={`rounded-2xl border border-[#176B57]/25 bg-gradient-to-br from-[#F3F8F6] to-white ${
+      className={`rounded-2xl border border-[#176B57]/25 bg-[#F3F8F6]/70 ${
         compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'
       }`}
       data-testid="lyna-suggestion-section"
@@ -77,25 +153,24 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h4 className="text-xs sm:text-sm font-bold text-[#176B57]">
-                Gợi ý sản phẩm Lyna
-              </h4>
+              <h4 className="text-xs sm:text-sm font-bold text-[#176B57]">{sectionTitle}</h4>
               <span className="px-2 py-0.5 rounded-full bg-[#176B57]/12 text-[#176B57] text-[10px] font-semibold">
-                Ưu tiên · Chủ động chọn
+                Ưu tiên
               </span>
             </div>
             {!compact && (
               <p className="text-[11px] text-slate-600 mt-0.5">
-                {mealLabel
-                  ? `Bổ sung tùy chọn cho ${mealLabel} — chỉ thêm khi bạn xem trước và xác nhận.`
-                  : 'Sản phẩm chính thức Lyna — không tự thêm vào thực đơn hay nhật ký nếu bạn chưa xác nhận.'}
+                {sectionSubtitle ??
+                  (mealLabel
+                    ? `Đề xuất theo độ tuổi (${profile.age} tuổi) cho ${mealLabel} — chủ động chọn trước khi thêm.`
+                    : `Đề xuất khẩu phần theo độ tuổi (${profile.age} tuổi) và phần còn lại trong ngày.`)}
               </p>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-1.5">
-          {hiddenCount > 0 && onResetHidden && (
+          {hiddenCount > 0 && onResetHidden && !isMicroDeficitMode && (
             <button
               type="button"
               onClick={onResetHidden}
@@ -113,7 +188,7 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
           >
             {isCollapsed ? (
               <>
-                Mở gợi ý ({visibleProducts.length})
+                Mở gợi ý ({cards.length})
                 <ChevronDown className="w-3.5 h-3.5" />
               </>
             ) : (
@@ -135,157 +210,166 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
             </div>
           )}
 
-          {visibleProducts.length === 0 ? (
+          {cards.length === 0 ? (
             <div className="rounded-xl bg-white border border-slate-200/80 p-3 text-center text-xs text-slate-500 space-y-1.5">
-              <p>Bạn đã ẩn toàn bộ sản phẩm Lyna trong khu vực gợi ý.</p>
-              {onResetHidden && (
+              <p>Hiện không có sản phẩm Lyna nào cần đề xuất thêm cho độ tuổi / ngày này.</p>
+              {hiddenCount > 0 && onResetHidden && (
                 <button
                   type="button"
                   onClick={onResetHidden}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176B57] text-white text-xs font-semibold"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Hiện lại 3 sản phẩm Lyna
+                  Hiện lại sản phẩm đã ẩn
                 </button>
               )}
             </div>
           ) : (
             <div
               className={`grid grid-cols-1 ${
-                compact ? 'md:grid-cols-3 gap-2.5' : 'md:grid-cols-3 gap-3'
-              }`}
+                cards.length === 1 ? 'md:grid-cols-1' : 'md:grid-cols-2'
+              } gap-3`}
             >
-              {visibleProducts.map((product) => {
-                const calc = calculateLynaProductForServings(product, product.defaultServings);
+              {cards.map(({ product, suggestedServings, subtitle, priorityMicroList }) => {
+                const calc = calculateLynaProductForServings(product, suggestedServings);
                 const suitability = evaluateLynaProductSuitability(product, profile, preferences);
                 const addBlocked = disabled || suitability.blockedByVerifiedAllergy;
+                const microHighlights =
+                  priorityMicroList && priorityMicroList.length > 0
+                    ? priorityMicroList
+                    : getLynaMicronutrientHighlights(product, suggestedServings);
 
                 return (
                   <div
                     key={product.id}
-                    className="rounded-xl border border-slate-200/90 bg-white p-3 flex flex-col justify-between gap-2.5 hover:border-[#176B57]/40 transition-colors"
+                    className="rounded-xl border border-slate-200/90 bg-white p-3.5 flex flex-col justify-between gap-2.5 hover:border-[#176B57]/40 transition-colors"
                   >
                     <div className="space-y-2">
-                      {/* Top row: image + title + hide */}
-                      <div className="flex items-start gap-2.5">
-                        {product.imageUrl ? (
-                          <img
-                            src={product.imageUrl}
-                            alt={product.imageCaption}
-                            className="w-11 h-11 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
-                          />
-                        ) : (
-                          <div className="w-11 h-11 rounded-lg bg-[#176B57]/10 text-[#176B57] flex items-center justify-center shrink-0">
-                            <Package className="w-5 h-5" />
+                      {/* Reference-matched Header: Cover Image + Category & Title + Right-aligned Serving */}
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          {product.imageUrl ? (
+                            <img
+                              src={product.imageUrl}
+                              alt={product.imageCaption}
+                              className="w-14 h-14 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                            />
+                          ) : (
+                            <div className="w-14 h-14 rounded-xl bg-[#176B57]/10 text-[#176B57] flex items-center justify-center shrink-0">
+                              <Package className="w-6 h-6" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-[#176B57]">
+                                SẢN PHẨM LYNA
+                              </span>
+                              {onHideProduct && !isMicroDeficitMode && (
+                                <button
+                                  type="button"
+                                  onClick={() => onHideProduct(product.id)}
+                                  className="p-0.5 rounded text-slate-400 hover:text-slate-600"
+                                  title={`Ẩn gợi ý ${product.shortName}`}
+                                  aria-label={`Ẩn gợi ý ${product.shortName}`}
+                                >
+                                  <EyeOff className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                            <h5 className="text-sm font-bold text-slate-900 mt-0.5 leading-snug">
+                              {product.name}
+                            </h5>
+                            <p className="text-xs text-slate-600 mt-0.5 leading-snug">{subtitle}</p>
                           </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="px-1.5 py-0.5 rounded bg-[#176B57]/12 text-[#176B57] text-[10px] font-bold">
-                              Sản phẩm Lyna
-                            </span>
-                            {onHideProduct && (
-                              <button
-                                type="button"
-                                onClick={() => onHideProduct(product.id)}
-                                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-                                title={`Ẩn gợi ý ${product.shortName}`}
-                                aria-label={`Ẩn gợi ý ${product.shortName}`}
-                              >
-                                <EyeOff className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                          <h5 className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 leading-snug">
-                            {product.name}
-                          </h5>
                         </div>
-                      </div>
 
-                      {/* Serving & verified nutrition highlights */}
-                      <div className="rounded-lg bg-[#F3F6F5] px-2.5 py-2 space-y-1 text-[11px]">
-                        <p className="font-semibold text-slate-800">
-                          Khẩu phần chuẩn: <span className="text-[#176B57]">{calc.servingDisplayLabel}</span>
-                        </p>
-                        {product.productRole === 'nutrition_drink_powder' ? (
-                          <p className="text-slate-700">
-                            <strong>~{calc.nutrients.energyKcal} kcal</strong> ({calc.energyKj} kJ) ·
-                            P {calc.nutrients.proteinG}g · C {calc.nutrients.carbohydrateG}g · Ca{' '}
-                            <strong>1.000 mg</strong> · IgG 301 mg
-                          </p>
-                        ) : (
-                          <p className="text-slate-700">
-                            Tổng Omega-3:{' '}
-                            <strong>
-                              {calc.fattyAcids.totalOmega3Mg?.toLocaleString('vi-VN')} mg
-                            </strong>{' '}
-                            · DHA <strong>{calc.fattyAcids.dhaMg?.toLocaleString('vi-VN')} mg</strong>{' '}
-                            · EPA <strong>{calc.fattyAcids.epaMg?.toLocaleString('vi-VN')} mg</strong>
-                            <span className="block text-[10px] text-slate-500 mt-0.5">
-                              Năng lượng / Macro: Chưa có dữ liệu · Bổ sung kèm bữa
-                            </span>
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Usage & verification / missing badges */}
-                      <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                        {product.dailyRecommendedText}
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-1">
-                        {product.verificationStatus === 'needs_confirmation' ? (
-                          <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] text-[10px] font-semibold">
-                            Cần xác nhận 1 số chỉ tiêu
-                          </span>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded bg-[#54A987]/15 text-[#176B57] text-[10px] font-semibold">
-                            Đã xác minh nhãn
-                          </span>
-                        )}
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
-                          Có chỉ tiêu thiếu DL
+                        <span className="text-xs font-bold text-[#176B57] whitespace-nowrap shrink-0 text-right">
+                          {calc.servingDisplayLabel}
                         </span>
                       </div>
 
-                      {/* Suitability warning if not clean available */}
-                      {suitability.status !== 'available' && (
-                        <div
-                          className={`rounded-lg px-2 py-1.5 text-[10px] flex items-start gap-1 ${
-                            suitability.blockedByVerifiedAllergy || suitability.isExcluded
-                              ? 'bg-[#C76C58]/10 text-[#9a4635]'
-                              : 'bg-[#E5AD52]/15 text-[#8c5d12]'
-                          }`}
-                        >
-                          <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                          <span className="font-medium leading-snug">
-                            {suitability.badgeLabel}
-                            {suitability.reasons[0] ? ` — ${suitability.reasons[0]}` : ''}
-                          </span>
+                      {/* Macro Line (matching image.png concise inline format) */}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-700">
+                        {calc.energyDeclared ? (
+                          <>
+                            <strong className="text-slate-900">
+                              ~{calc.nutrients.energyKcal} kcal
+                            </strong>
+                            <span>· P {calc.nutrients.proteinG ?? '—'}g</span>
+                            <span>· C {calc.nutrients.carbohydrateG ?? '—'}g</span>
+                            <span>· L {calc.nutrients.fatG ?? '—'}g</span>
+                          </>
+                        ) : (
+                          <>
+                            <strong className="text-slate-900">
+                              Tổng Omega-3{' '}
+                              {calc.fattyAcids.totalOmega3Mg?.toLocaleString('vi-VN')} mg
+                            </strong>
+                            <span className="text-[#176B57] font-medium">
+                              · DHA {calc.fattyAcids.dhaMg?.toLocaleString('vi-VN')} mg
+                            </span>
+                            <span className="text-[#176B57] font-medium">
+                              · EPA {calc.fattyAcids.epaMg?.toLocaleString('vi-VN')} mg
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              (Kcal/Macro: Chưa có dữ liệu)
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Vitamins & Minerals accompanied line */}
+                      {microHighlights.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-700">
+                          {microHighlights.slice(0, 6).map((m) => (
+                            <span
+                              key={m.nutrientId}
+                              className="px-2 py-0.5 rounded-md bg-[#F3F6F5] text-slate-700"
+                            >
+                              {m.shortLabel}{' '}
+                              <strong className="text-[#176B57]">
+                                {formatMicronutrientAmount(m.amount, m.unit)}
+                              </strong>
+                            </span>
+                          ))}
+                          {microHighlights.length > 6 && (
+                            <span className="text-[11px] text-[#176B57] font-semibold">
+                              +{microHighlights.length - 6} vi chất
+                            </span>
+                          )}
                         </div>
+                      )}
+
+                      {/* Only show compact allergy block if verified allergy conflicts */}
+                      {suitability.blockedByVerifiedAllergy && (
+                        <p className="text-[11px] text-[#9a4635] bg-[#C76C58]/10 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                          <span>{suitability.reasons[0]}</span>
+                        </p>
                       )}
                     </div>
 
-                    {/* Action buttons (large enough for mobile touch) */}
-                    <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                    {/* Reference-matched Bottom Action Bar */}
+                    <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-200/70">
                       <button
                         type="button"
                         onClick={() => onSelectDetail(product)}
-                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         Xem chi tiết
                       </button>
+
                       <button
                         type="button"
                         disabled={addBlocked}
-                        onClick={() => onSelectAdd(product)}
+                        onClick={() => onSelectAdd(product, suggestedServings)}
                         title={
                           suitability.blockedByVerifiedAllergy
                             ? suitability.reasons[0]
                             : disabledReason ?? `Thêm ${product.shortName} vào bữa`
                         }
-                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Thêm vào bữa

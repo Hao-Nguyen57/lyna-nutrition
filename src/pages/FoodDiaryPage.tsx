@@ -246,6 +246,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   const [lynaPreviewTarget, setLynaPreviewTarget] = useState<{
     product: LynaProduct;
     mealType: MealTypeId;
+    initialServings?: number;
   } | null>(null);
   const [lynaToast, setLynaToast] = useState<string | null>(null);
 
@@ -732,7 +733,9 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         )}
         isLocked={isDayLocked || activeRedistribution.isDayEndedNoMealsLeft}
         onConfirmAdd={handleConfirmRecommendation}
-        onSelectLynaAdd={(product, mealType) => setLynaPreviewTarget({ product, mealType })}
+        onSelectLynaAdd={(product, mealType, initialServings) =>
+          setLynaPreviewTarget({ product, mealType, initialServings })
+        }
         onSelectLynaDetail={(product, mealType) => setLynaDetailTarget({ product, mealType })}
         onHideLynaProduct={onHideLynaProduct}
         onToggleHideLynaSuggestions={onToggleHideLynaSuggestions}
@@ -886,6 +889,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         date={selectedDate}
         product={lynaPreviewTarget?.product ?? null}
         initialMealType={lynaPreviewTarget?.mealType ?? 'breakfast'}
+        initialServings={lynaPreviewTarget?.initialServings}
         mealOptions={diaryMealOptions}
         currentDayTotals={activeSummary.consumed}
         currentDayFattyAcids={diaryFattyAcids}

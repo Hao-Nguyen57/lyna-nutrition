@@ -14,6 +14,7 @@ import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 import {
   calculateLynaProductForServings,
   evaluateLynaProductSuitability,
+  getAgeBasedLynaDoseRule,
   getLynaMicronutrientHighlights,
 } from '../../lib/lyna/lynaProductEngine';
 import { formatMicronutrientAmount } from '../../lib/micronutrients/micronutrientEngine';
@@ -90,13 +91,27 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
 
   useEffect(() => {
     if (isOpen && product) {
+      const rule = getAgeBasedLynaDoseRule(product, profile.age);
+      const defaultDose =
+        initialServings ??
+        (rule.eligibleByAge && rule.perDoseServings > 0
+          ? rule.perDoseServings
+          : product.defaultServings);
       setSelectedMealType(initialMealType);
-      setServings(initialServings ?? product.defaultServings);
+      setServings(defaultDose);
       setLogMixingWater(false);
-      setMixingWaterMl(product.hydrationSpec?.mixingPresets[0]?.waterMl ?? 150);
+      setMixingWaterMl(
+        product.id === 'lyna-ultra-colostrum'
+          ? defaultDose <= 0.5
+            ? 50
+            : defaultDose <= 1
+            ? 100
+            : 150
+          : product.hydrationSpec?.mixingPresets[0]?.waterMl ?? 150
+      );
       setErrorMsg(null);
     }
-  }, [isOpen, product, initialMealType, initialServings]);
+  }, [isOpen, product, initialMealType, initialServings, profile.age]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -181,11 +196,15 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   const afterDayF =
     deltaF !== null ? r1(Math.max(0, (currentDayTotals.fatG ?? 0) + deltaF)) : currentDayTotals.fatG;
 
+  const ageDoseRule = getAgeBasedLynaDoseRule(product, profile.age);
+  const effectiveMaxDaily =
+    ageDoseRule.eligibleByAge && ageDoseRule.maxDailyServings > 0
+      ? ageDoseRule.maxDailyServings
+      : product.maxDailyRecommendedServings;
   const projectedDailyServings = r1(
     Math.max(0, existingSameDayServings - oldServingsForDelta) + calc.servings
   );
-  const exceedsRecommendedDaily =
-    projectedDailyServings > product.maxDailyRecommendedServings + 0.01;
+  const exceedsRecommendedDaily = projectedDailyServings > effectiveMaxDaily + 0.01;
   const hasMultipleSameDay = existingSameDayServings > 0 && mode !== 'planner_edit';
 
   const currentDhaEpa = currentDayFattyAcids?.dhaPlusEpaMg ?? 0;
@@ -415,7 +434,7 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                 type="button"
                 onClick={() =>
                   setServings((v) =>
-                    Math.min(product.maxServings, r1(v + product.servingStep))
+                    Math.min(effectiveMaxDaily, r1(v + product.servingStep))
                   )
                 }
                 className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700"
@@ -446,9 +465,10 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                     ` (đã có ở ${existingSameDayMealLabels.join(', ')})`}
                 </p>
                 <p>
-                  Hướng dẫn đã xác minh: <strong>{product.dailyRecommendedText}</strong>
+                  Đề xuất theo độ tuổi ({profile.age} tuổi):{' '}
+                  <strong>{ageDoseRule.doseDescription}</strong>
                   {exceedsRecommendedDaily
-                    ? ' — Đang vượt mức khuyến nghị hằng ngày trên nhãn, vui lòng kiểm tra lại.'
+                    ? ` — Đang vượt mức tối đa ${effectiveMaxDaily.toLocaleString('vi-VN')} ${product.servingUnitShort}/ngày, vui lòng kiểm tra lại.`
                     : ''}
                 </p>
               </div>

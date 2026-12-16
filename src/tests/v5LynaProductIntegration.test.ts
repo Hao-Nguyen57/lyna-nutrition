@@ -23,7 +23,11 @@ import {
   countDailyLynaServingsInPlanDay,
   createMealItemFromLynaProduct,
   evaluateLynaProductSuitability,
+  generateLynaMicronutrientRecommendations,
+  getAgeBasedLynaDoseRule,
   getVisibleLynaProducts,
+  resolveDailyLynaAllowance,
+  resolveLynaPowderGrams,
   summarizeDailyFattyAcidsFromDiary,
   summarizeDailyFattyAcidsFromPlanDay,
 } from '../lib/lyna/lynaProductEngine';
@@ -299,13 +303,19 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(summary.hasIncompleteMacros).toBe(true);
     });
 
-    it('updates daily calories, macros, and verified micronutrients when adding & editing Ultra Colostrum', () => {
+    it('updates daily calories, macros, and verified micronutrients when adding & editing Ultra Colostrum scoops', () => {
       const planSummary = computeNutritionPlan(TEST_PROFILE);
       let diary = createDailyDiary('2026-12-16', TEST_PROFILE, planSummary);
       const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+
+      // 1 muỗng = 10 g bột (~31 kcal, 625 mg Canxi); 1,5 muỗng = 16 g bột (~50 kcal, 1.000 mg Canxi)
+      expect(resolveLynaPowderGrams(colostrum, 1)).toBe(10);
+      expect(resolveLynaPowderGrams(colostrum, 1.5)).toBe(16);
+      expect(resolveLynaPowderGrams(colostrum, 3)).toBe(32);
+
       const colItem = createMealItemFromLynaProduct({
         product: colostrum,
-        servings: 1,
+        servings: 1.5, // 1,5 muỗng = 16 g bột chuẩn nhãn
       });
       diary = addMealItemToDiary(diary, 'breakfast', colItem, { allowRapidDuplicate: true });
 
@@ -322,13 +332,119 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(biotin?.totalKnown).toBe(53);
       expect(vitC?.totalKnown).toBeNull(); // Disputed Vitamin C stays excluded!
 
-      // Edit serving to 2 servings (32 g)
-      diary = updateLynaMealItemServings(diary, 'breakfast', colItem.id, 2);
+      // Edit serving to 1 muỗng (10 g bột) -> 625 mg Canxi, 31 kcal
+      diary = updateLynaMealItemServings(diary, 'breakfast', colItem.id, 1);
       sum = summarizeDailyDiary(diary);
-      expect(sum.consumed.energyKcal).toBe(99); // 49.7 * 2 = 99.4 -> 99
+      expect(sum.consumed.energyKcal).toBe(31);
+      expect(sum.consumed.proteinG).toBe(1.6);
+      micro = summarizeDailyMicronutrients(diary, FOOD_DATABASE_V2);
+      expect(micro.items.find((i) => i.nutrient.id === 'calcium')?.totalKnown).toBe(625);
+
+      // Edit serving to 3 muỗng (32 g bột) -> 2000 mg Canxi, 99 kcal
+      diary = updateLynaMealItemServings(diary, 'breakfast', colItem.id, 3);
+      sum = summarizeDailyDiary(diary);
+      expect(sum.consumed.energyKcal).toBe(99);
       expect(sum.consumed.proteinG).toBe(5.2);
       micro = summarizeDailyMicronutrients(diary, FOOD_DATABASE_V2);
       expect(micro.items.find((i) => i.nutrient.id === 'calcium')?.totalKnown).toBe(2000);
+    });
+
+    it('enforces age-based servings, 1-capsule split for Omega-3 S2/S3, and auto-hides once daily max is reached', () => {
+      const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+      const s2 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'];
+      const s3 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s3'];
+
+      // Official cover + label images
+      expect(colostrum.imageUrl).toContain('ultra-colostrum-cover.jpg');
+      expect(colostrum.labelImageUrl).toContain('ultra-colostrum-label.jpg');
+      expect(s2.imageUrl).toContain('nordic-seal-omega3-s2-cover.jpg');
+      expect(s3.imageUrl).toContain('nordic-seal-omega3-s3-cover.jpg');
+
+      // Child 3-12y: Ultra Colostrum 1 muỗng/lần, max 2 muỗng/ngày; S2/S3 ineligible (<18)
+      const childColRule = getAgeBasedLynaDoseRule(colostrum, 8);
+      expect(childColRule.eligibleByAge).toBe(true);
+      expect(childColRule.perDoseServings).toBe(1);
+      expect(childColRule.maxDailyServings).toBe(2);
+      expect(getAgeBasedLynaDoseRule(s2, 8).eligibleByAge).toBe(false);
+
+      expect(resolveDailyLynaAllowance(colostrum, 8, 1).suggestedServingsForNextMeal).toBe(1);
+      expect(resolveDailyLynaAllowance(colostrum, 8, 2).isDailyMaxReached).toBe(true);
+
+      // Adult >12y: Ultra Colostrum 1,5 muỗng/lần, max 3 muỗng/ngày
+      const adultColRule = getAgeBasedLynaDoseRule(colostrum, 30);
+      expect(adultColRule.perDoseServings).toBe(1.5);
+      expect(adultColRule.maxDailyServings).toBe(3);
+      expect(resolveDailyLynaAllowance(colostrum, 30, 2).suggestedServingsForNextMeal).toBe(1);
+      expect(resolveDailyLynaAllowance(colostrum, 30, 3).isDailyMaxReached).toBe(true);
+
+      // Omega-3 S2/S3 (≥18y): split 1 viên/lần × 2 bữa, max 2 viên/ngày
+      const s2Day0 = resolveDailyLynaAllowance(s2, 30, 0);
+      expect(s2Day0.suggestedServingsForNextMeal).toBe(1);
+      expect(s2Day0.maxDailyServings).toBe(2);
+      const s2Day1 = resolveDailyLynaAllowance(s2, 30, 1);
+      expect(s2Day1.suggestedServingsForNextMeal).toBe(1);
+      expect(s2Day1.isDailyMaxReached).toBe(false);
+      const s2Day2 = resolveDailyLynaAllowance(s2, 30, 2);
+      expect(s2Day2.isDailyMaxReached).toBe(true);
+    });
+
+    it('recommends matching Lyna product and exact scoop dose for vitamin/mineral deficits (e.g. 600 mg Calcium -> 1 muỗng)', () => {
+      // Deficit: 600 mg Calcium (target 1000 mg, consumed 400 mg) -> should suggest Ultra Colostrum 1 muỗng (10 g = 625 mg Ca)
+      const recs600 = generateLynaMicronutrientRecommendations({
+        selectedSelection: 'calcium',
+        trackedNutrientIds: ['calcium', 'iron', 'vitamin_d'],
+        deficits: {
+          calcium: { nutrientId: 'calcium', targetValue: 1000, totalKnown: 400, unit: 'mg' },
+        },
+        profile: TEST_PROFILE,
+        preferences: EMPTY_PREFS,
+        usedTodayByProductId: {},
+      });
+      expect(recs600).toHaveLength(1);
+      expect(recs600[0].product.id).toBe('lyna-ultra-colostrum');
+      expect(recs600[0].suggestedServings).toBe(1);
+      expect(recs600[0].servingDisplayLabel).toContain('1 muỗng (10 g bột)');
+      expect(recs600[0].providedAmount).toBe(625);
+
+      // Deficit: 950 mg Calcium (adult) -> should suggest 1,5 muỗng (16 g = 1000 mg Ca)
+      const recs950 = generateLynaMicronutrientRecommendations({
+        selectedSelection: 'calcium',
+        trackedNutrientIds: ['calcium'],
+        deficits: {
+          calcium: { nutrientId: 'calcium', targetValue: 1000, totalKnown: 50, unit: 'mg' },
+        },
+        profile: TEST_PROFILE,
+        preferences: EMPTY_PREFS,
+        usedTodayByProductId: {},
+      });
+      expect(recs950[0].suggestedServings).toBe(1.5);
+      expect(recs950[0].providedAmount).toBe(1000);
+
+      // Nutrient NOT in Ultra Colostrum (zinc) -> should NOT suggest Ultra Colostrum
+      const recsZinc = generateLynaMicronutrientRecommendations({
+        selectedSelection: 'zinc',
+        trackedNutrientIds: ['zinc'],
+        deficits: {
+          zinc: { nutrientId: 'zinc', targetValue: 11, totalKnown: 3, unit: 'mg' },
+        },
+        profile: TEST_PROFILE,
+        preferences: EMPTY_PREFS,
+        usedTodayByProductId: {},
+      });
+      expect(recsZinc).toHaveLength(0);
+
+      // Already reached daily max (3 muỗng for adult) -> no longer suggested
+      const recsMaxed = generateLynaMicronutrientRecommendations({
+        selectedSelection: 'calcium',
+        trackedNutrientIds: ['calcium'],
+        deficits: {
+          calcium: { nutrientId: 'calcium', targetValue: 1000, totalKnown: 400, unit: 'mg' },
+        },
+        profile: TEST_PROFILE,
+        preferences: EMPTY_PREFS,
+        usedTodayByProductId: { 'lyna-ultra-colostrum': 3 },
+      });
+      expect(recsMaxed).toHaveLength(0);
     });
   });
 

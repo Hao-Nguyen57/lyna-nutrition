@@ -42,7 +42,11 @@ import { SwapPlannedItemModal } from '../components/planner/SwapPlannedItemModal
 import { getLynaProductById, LYNA_PRODUCTS } from '../data/lynaProducts';
 import { isFutureDateString } from '../lib/diary/dateUtils';
 import { MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
-import { countDailyLynaServingsInPlanDay } from '../lib/lyna/lynaProductEngine';
+import {
+  countDailyLynaServingsInPlanDay,
+  getAgeBasedLynaDoseRule,
+  resolveDailyLynaAllowance,
+} from '../lib/lyna/lynaProductEngine';
 import {
   normalizeCustomPercentages,
   rebalanceCustomRedistributionPercentages,
@@ -68,7 +72,7 @@ import {
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
-import { LynaProduct } from '../types/lynaProduct';
+import { LynaProduct, LynaProductId } from '../types/lynaProduct';
 import {
   MealPlan,
   MealPlanDurationDays,
@@ -508,6 +512,17 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
   const lynaSameDayUsage = lynaPreviewState
     ? countDailyLynaServingsInPlanDay(selectedDay, lynaPreviewState.product.id)
     : { totalServings: 0, mealLabels: [] };
+
+  const usedTodayByProductId: Partial<Record<LynaProductId, number>> = {};
+  for (const prod of LYNA_PRODUCTS) {
+    usedTodayByProductId[prod.id] = countDailyLynaServingsInPlanDay(selectedDay, prod.id).totalServings;
+  }
+
+  const remainingSuggestableLynaProducts = LYNA_PRODUCTS.filter((p) => {
+    if ((preferences.hiddenLynaProductIds ?? []).includes(p.id)) return false;
+    const allowance = resolveDailyLynaAllowance(p, profile.age, usedTodayByProductId[p.id] ?? 0);
+    return allowance.eligibleByAge && !allowance.isDailyMaxReached;
+  });
 
   return (
     <div className="space-y-5 pb-6">
@@ -1453,29 +1468,31 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                         profile={profile}
                         preferences={preferences}
                         mealLabel={meal.label}
+                        usedTodayByProductId={usedTodayByProductId}
                         compact
                         onSelectDetail={(prod) =>
                           setLynaDetailTarget({ product: prod, mealType: meal.mealType })
                         }
-                        onSelectAdd={(prod) =>
+                        onSelectAdd={(prod, suggestedServings) =>
                           setLynaPreviewState({
                             mode: 'planner_add',
                             product: prod,
                             mealType: meal.mealType,
+                            initialServings: suggestedServings,
                           })
                         }
                         onHideProduct={onHideLynaProduct}
                         onToggleCollapseGlobal={onToggleHideLynaSuggestions}
                         onResetHidden={onResetHiddenLynaProducts}
                       />
-                    ) : (
+                    ) : remainingSuggestableLynaProducts.length > 0 ? (
                       <div className="rounded-xl border border-[#176B57]/20 bg-[#F3F8F6] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <span className="px-2 py-0.5 rounded-full bg-[#176B57] text-white text-[10px] font-semibold">
                             Gợi ý sản phẩm Lyna
                           </span>
                           <span className="text-[11px] text-slate-600 truncate">
-                            {LYNA_PRODUCTS.map((p) => p.shortName).join(' · ')}
+                            {remainingSuggestableLynaProducts.map((p) => p.shortName).join(' · ')}
                           </span>
                         </div>
                         <button
@@ -1486,7 +1503,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                           Mở gợi ý Lyna →
                         </button>
                       </div>
-                    )}
+                    ) : null}
                   </div>
 
                   {meal.emptyReason && (
@@ -1597,15 +1614,22 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                                   </p>
                                 )}
 
-                              {lynaProd &&
-                                lynaDailyInfo &&
-                                lynaDailyInfo.totalServings > lynaProd.maxDailyRecommendedServings && (
+                              {(() => {
+                                if (!lynaProd || !lynaDailyInfo) return null;
+                                const ageRule = getAgeBasedLynaDoseRule(lynaProd, profile.age);
+                                const maxForAge =
+                                  ageRule.eligibleByAge && ageRule.maxDailyServings > 0
+                                    ? ageRule.maxDailyServings
+                                    : lynaProd.maxDailyRecommendedServings;
+                                if (lynaDailyInfo.totalServings <= maxForAge) return null;
+                                return (
                                   <p className="text-[11px] text-[#8c5d12] font-medium">
                                     Tổng dự kiến trong ngày: {lynaDailyInfo.totalServings}{' '}
-                                    {lynaProd.servingUnitShort} (vượt mức khuyến nghị nhãn{' '}
-                                    {lynaProd.maxDailyRecommendedServings} {lynaProd.servingUnitShort}/ngày — hãy kiểm tra lại).
+                                    {lynaProd.servingUnitShort} (vượt mức tối đa theo độ tuổi{' '}
+                                    {maxForAge} {lynaProd.servingUnitShort}/ngày — hãy kiểm tra lại).
                                   </p>
-                                )}
+                                );
+                              })()}
 
                               {isLogged && linkedDiaryItem && (
                                 <p className="text-[11px] text-[#176B57]">

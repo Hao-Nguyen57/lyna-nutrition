@@ -13,8 +13,10 @@ import {
   UserFoodPreferences,
 } from '../../types/diary';
 import { Food } from '../../types/food';
-import { LynaProduct } from '../../types/lynaProduct';
+import { LynaProduct, LynaProductId } from '../../types/lynaProduct';
 import { UserProfile } from '../../types/user';
+import { LYNA_PRODUCTS } from '../../data/lynaProducts';
+import { countDailyLynaServingsInDiary } from '../../lib/lyna/lynaProductEngine';
 import { LynaProductSuggestionSection } from '../lyna/LynaProductSuggestionSection';
 
 interface FoodRecommendationCardProps {
@@ -32,7 +34,11 @@ interface FoodRecommendationCardProps {
     foodId: string;
     weightG: number;
   }) => { ok: boolean; error?: string } | void;
-  onSelectLynaAdd?: (product: LynaProduct, mealType: MealTypeId) => void;
+  onSelectLynaAdd?: (
+    product: LynaProduct,
+    mealType: MealTypeId,
+    suggestedServings?: number
+  ) => void;
   onSelectLynaDetail?: (product: LynaProduct, mealType: MealTypeId | null) => void;
   onHideLynaProduct?: (productId: string) => void;
   onToggleHideLynaSuggestions?: () => void;
@@ -238,6 +244,12 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
           profile={profile}
           preferences={preferences}
           mealLabel={activeMeal?.label}
+          usedTodayByProductId={Object.fromEntries(
+            LYNA_PRODUCTS.map((p) => [
+              p.id,
+              countDailyLynaServingsInDiary(diary, p.id).totalServings,
+            ])
+          ) as Partial<Record<LynaProductId, number>>}
           disabled={isLocked || !activeMeal}
           disabledReason={
             !activeMeal
@@ -246,8 +258,8 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
               ? 'Ngày này đã khóa hoặc là ngày tương lai.'
               : null
           }
-          onSelectAdd={(prod) => {
-            if (activeMeal) onSelectLynaAdd(prod, activeMeal.mealType);
+          onSelectAdd={(prod, suggestedServings) => {
+            if (activeMeal) onSelectLynaAdd(prod, activeMeal.mealType, suggestedServings);
           }}
           onSelectDetail={(prod) => onSelectLynaDetail(prod, activeMeal?.mealType ?? null)}
           onHideProduct={onHideLynaProduct}
