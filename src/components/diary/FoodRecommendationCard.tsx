@@ -13,10 +13,10 @@ import {
   UserFoodPreferences,
 } from '../../types/diary';
 import { Food } from '../../types/food';
-import { LynaProduct, LynaProductId } from '../../types/lynaProduct';
+import { LynaProduct } from '../../types/lynaProduct';
+import { MealPlanDay } from '../../types/mealPlan';
 import { UserProfile } from '../../types/user';
-import { LYNA_PRODUCTS } from '../../data/lynaProducts';
-import { countDailyLynaServingsInDiary } from '../../lib/lyna/lynaProductEngine';
+import { getCombinedUsedTodayByProductId } from '../../lib/lyna/lynaProductEngine';
 import { LynaProductSuggestionSection } from '../lyna/LynaProductSuggestionSection';
 
 interface FoodRecommendationCardProps {
@@ -24,6 +24,7 @@ interface FoodRecommendationCardProps {
   output: RecommendationOutput;
   profile?: UserProfile;
   diary?: DailyDiary;
+  mealPlanDay?: MealPlanDay | null;
   summary?: DailyDiarySummary;
   allFoods?: Food[];
   preferences?: UserFoodPreferences;
@@ -49,6 +50,7 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
   output,
   profile,
   diary,
+  mealPlanDay = null,
   summary,
   allFoods,
   preferences,
@@ -244,12 +246,11 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
           profile={profile}
           preferences={preferences}
           mealLabel={activeMeal?.label}
-          usedTodayByProductId={Object.fromEntries(
-            LYNA_PRODUCTS.map((p) => [
-              p.id,
-              countDailyLynaServingsInDiary(diary, p.id).totalServings,
-            ])
-          ) as Partial<Record<LynaProductId, number>>}
+          usedTodayByProductId={getCombinedUsedTodayByProductId({
+            date: diary?.date ?? '',
+            diary,
+            mealPlanDay,
+          })}
           disabled={isLocked || !activeMeal}
           disabledReason={
             !activeMeal

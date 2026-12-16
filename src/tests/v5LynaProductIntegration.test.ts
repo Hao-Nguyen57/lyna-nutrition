@@ -20,16 +20,20 @@ import {
 } from '../lib/hydration/hydrationEngine';
 import {
   calculateLynaProductForServings,
+  countCombinedDailyLynaServings,
   countDailyLynaServingsInPlanDay,
   createMealItemFromLynaProduct,
   evaluateLynaProductSuitability,
+  evaluateMicronutrientDeficitStatus,
   generateLynaMicronutrientRecommendations,
   getAgeBasedLynaDoseRule,
+  getCombinedUsedTodayByProductId,
   getVisibleLynaProducts,
   resolveDailyLynaAllowance,
   resolveLynaPowderGrams,
   summarizeDailyFattyAcidsFromDiary,
   summarizeDailyFattyAcidsFromPlanDay,
+  validateLynaServingLimit,
 } from '../lib/lyna/lynaProductEngine';
 import { summarizeDailyMicronutrients } from '../lib/micronutrients/micronutrientEngine';
 import { computeNutritionPlan } from '../lib/nutrition';
@@ -303,33 +307,34 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(summary.hasIncompleteMacros).toBe(true);
     });
 
-    it('updates daily calories, macros, and verified micronutrients when adding & editing Ultra Colostrum scoops', () => {
+    it('updates daily calories, macros, and verified micronutrients when adding & editing Ultra Colostrum scoops (strict 1 muỗng = 10 g)', () => {
       const planSummary = computeNutritionPlan(TEST_PROFILE);
       let diary = createDailyDiary('2026-12-16', TEST_PROFILE, planSummary);
       const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
 
-      // 1 muỗng = 10 g bột (~31 kcal, 625 mg Canxi); 1,5 muỗng = 16 g bột (~50 kcal, 1.000 mg Canxi)
+      // Strict linear convention: 1 muỗng = 10 g bột
+      expect(resolveLynaPowderGrams(colostrum, 0.5)).toBe(5);
       expect(resolveLynaPowderGrams(colostrum, 1)).toBe(10);
-      expect(resolveLynaPowderGrams(colostrum, 1.5)).toBe(16);
-      expect(resolveLynaPowderGrams(colostrum, 3)).toBe(32);
+      expect(resolveLynaPowderGrams(colostrum, 1.5)).toBe(15);
+      expect(resolveLynaPowderGrams(colostrum, 3)).toBe(30);
 
       const colItem = createMealItemFromLynaProduct({
         product: colostrum,
-        servings: 1.5, // 1,5 muỗng = 16 g bột chuẩn nhãn
+        servings: 1.5, // 1,5 muỗng = 15 g bột -> scaled from 16 g verified label (15/16)
       });
       diary = addMealItemToDiary(diary, 'breakfast', colItem, { allowRapidDuplicate: true });
 
       let sum = summarizeDailyDiary(diary);
-      expect(sum.consumed.energyKcal).toBe(50);
-      expect(sum.consumed.proteinG).toBe(2.6);
-      expect(sum.consumed.carbohydrateG).toBe(8.9);
+      expect(sum.consumed.energyKcal).toBe(47);
+      expect(sum.consumed.proteinG).toBe(2.4);
+      expect(sum.consumed.carbohydrateG).toBe(8.3);
 
       let micro = summarizeDailyMicronutrients(diary, FOOD_DATABASE_V2);
       const ca = micro.items.find((i) => i.nutrient.id === 'calcium');
       const biotin = micro.items.find((i) => i.nutrient.id === 'vitamin_b7');
       const vitC = micro.items.find((i) => i.nutrient.id === 'vitamin_c');
-      expect(ca?.totalKnown).toBe(1000);
-      expect(biotin?.totalKnown).toBe(53);
+      expect(ca?.totalKnown).toBe(937.5);
+      expect(biotin?.totalKnown).toBe(49.69);
       expect(vitC?.totalKnown).toBeNull(); // Disputed Vitamin C stays excluded!
 
       // Edit serving to 1 muỗng (10 g bột) -> 625 mg Canxi, 31 kcal
@@ -340,16 +345,16 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       micro = summarizeDailyMicronutrients(diary, FOOD_DATABASE_V2);
       expect(micro.items.find((i) => i.nutrient.id === 'calcium')?.totalKnown).toBe(625);
 
-      // Edit serving to 3 muỗng (32 g bột) -> 2000 mg Canxi, 99 kcal
+      // Edit serving to 3 muỗng (30 g bột) -> 1875 mg Canxi, 93 kcal
       diary = updateLynaMealItemServings(diary, 'breakfast', colItem.id, 3);
       sum = summarizeDailyDiary(diary);
-      expect(sum.consumed.energyKcal).toBe(99);
-      expect(sum.consumed.proteinG).toBe(5.2);
+      expect(sum.consumed.energyKcal).toBe(93);
+      expect(sum.consumed.proteinG).toBe(4.9);
       micro = summarizeDailyMicronutrients(diary, FOOD_DATABASE_V2);
-      expect(micro.items.find((i) => i.nutrient.id === 'calcium')?.totalKnown).toBe(2000);
+      expect(micro.items.find((i) => i.nutrient.id === 'calcium')?.totalKnown).toBe(1875);
     });
 
-    it('enforces age-based servings, 1-capsule split for Omega-3 S2/S3, and auto-hides once daily max is reached', () => {
+    it('enforces age-based servings, 2-capsule label default for Omega-3 S2/S3, and auto-hides once daily max is reached', () => {
       const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
       const s2 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'];
       const s3 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s3'];
@@ -377,9 +382,9 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(resolveDailyLynaAllowance(colostrum, 30, 2).suggestedServingsForNextMeal).toBe(1);
       expect(resolveDailyLynaAllowance(colostrum, 30, 3).isDailyMaxReached).toBe(true);
 
-      // Omega-3 S2/S3 (≥18y): split 1 viên/lần × 2 bữa, max 2 viên/ngày
+      // Omega-3 S2/S3 (≥18y): label default 2 viên/lần; if 1 viên already used -> 1 viên remaining; at 2 -> max reached
       const s2Day0 = resolveDailyLynaAllowance(s2, 30, 0);
-      expect(s2Day0.suggestedServingsForNextMeal).toBe(1);
+      expect(s2Day0.suggestedServingsForNextMeal).toBe(2);
       expect(s2Day0.maxDailyServings).toBe(2);
       const s2Day1 = resolveDailyLynaAllowance(s2, 30, 1);
       expect(s2Day1.suggestedServingsForNextMeal).toBe(1);
@@ -388,13 +393,21 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(s2Day2.isDailyMaxReached).toBe(true);
     });
 
-    it('recommends matching Lyna product and exact scoop dose for vitamin/mineral deficits (e.g. 600 mg Calcium -> 1 muỗng)', () => {
-      // Deficit: 600 mg Calcium (target 1000 mg, consumed 400 mg) -> should suggest Ultra Colostrum 1 muỗng (10 g = 625 mg Ca)
+    it('recommends matching Lyna product and exact scoop dose for verified below-target vitamin/mineral deficits', () => {
+      // Deficit: 600 mg Calcium (target 1000 mg, consumed 400 mg, full data) -> Ultra Colostrum 1 muỗng (10 g = 625 mg Ca)
       const recs600 = generateLynaMicronutrientRecommendations({
         selectedSelection: 'calcium',
         trackedNutrientIds: ['calcium', 'iron', 'vitamin_d'],
         deficits: {
-          calcium: { nutrientId: 'calcium', targetValue: 1000, totalKnown: 400, unit: 'mg' },
+          calcium: {
+            nutrientId: 'calcium',
+            targetValue: 1000,
+            totalKnown: 400,
+            unit: 'mg',
+            coveredItemCount: 2,
+            totalItemCount: 2,
+            eligibleForReferences: true,
+          },
         },
         profile: TEST_PROFILE,
         preferences: EMPTY_PREFS,
@@ -406,26 +419,42 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(recs600[0].servingDisplayLabel).toContain('1 muỗng (10 g bột)');
       expect(recs600[0].providedAmount).toBe(625);
 
-      // Deficit: 950 mg Calcium (adult) -> should suggest 1,5 muỗng (16 g = 1000 mg Ca)
+      // Deficit: 950 mg Calcium (adult) -> capped at per-dose 1,5 muỗng (15 g = 937,5 mg Ca)
       const recs950 = generateLynaMicronutrientRecommendations({
         selectedSelection: 'calcium',
         trackedNutrientIds: ['calcium'],
         deficits: {
-          calcium: { nutrientId: 'calcium', targetValue: 1000, totalKnown: 50, unit: 'mg' },
+          calcium: {
+            nutrientId: 'calcium',
+            targetValue: 1000,
+            totalKnown: 50,
+            unit: 'mg',
+            coveredItemCount: 1,
+            totalItemCount: 1,
+            eligibleForReferences: true,
+          },
         },
         profile: TEST_PROFILE,
         preferences: EMPTY_PREFS,
         usedTodayByProductId: {},
       });
       expect(recs950[0].suggestedServings).toBe(1.5);
-      expect(recs950[0].providedAmount).toBe(1000);
+      expect(recs950[0].providedAmount).toBe(937.5);
 
       // Nutrient NOT in Ultra Colostrum (zinc) -> should NOT suggest Ultra Colostrum
       const recsZinc = generateLynaMicronutrientRecommendations({
         selectedSelection: 'zinc',
         trackedNutrientIds: ['zinc'],
         deficits: {
-          zinc: { nutrientId: 'zinc', targetValue: 11, totalKnown: 3, unit: 'mg' },
+          zinc: {
+            nutrientId: 'zinc',
+            targetValue: 11,
+            totalKnown: 3,
+            unit: 'mg',
+            coveredItemCount: 1,
+            totalItemCount: 1,
+            eligibleForReferences: true,
+          },
         },
         profile: TEST_PROFILE,
         preferences: EMPTY_PREFS,
@@ -438,7 +467,15 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
         selectedSelection: 'calcium',
         trackedNutrientIds: ['calcium'],
         deficits: {
-          calcium: { nutrientId: 'calcium', targetValue: 1000, totalKnown: 400, unit: 'mg' },
+          calcium: {
+            nutrientId: 'calcium',
+            targetValue: 1000,
+            totalKnown: 400,
+            unit: 'mg',
+            coveredItemCount: 1,
+            totalItemCount: 1,
+            eligibleForReferences: true,
+          },
         },
         profile: TEST_PROFILE,
         preferences: EMPTY_PREFS,
@@ -742,6 +779,567 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(html).toContain('Nordic Seal Omega-3 S2');
       expect(html).toContain('2 viên');
       expect(html).toContain('[SP Lyna]');
+    });
+  });
+
+  // =========================================================================
+  // F. REGRESSION SUITE FOR BUGS 2, 3, 4, 5 (b208630 QA FIXES)
+  // =========================================================================
+  describe('F. Hồi quy 4 lỗi QA (Lỗi 2, 3, 4, 5)', () => {
+    const MALE_28: UserProfile = { ...TEST_PROFILE, age: 28 };
+    const CHILD_7: UserProfile = {
+      ...TEST_PROFILE,
+      id: 'profile_child_7',
+      age: 7,
+      heightCm: 122,
+      weightKg: 24,
+      targetWeightKg: 24,
+    };
+
+    it('Lỗi 2: enforces per-meal dose cap (max 1.5 muỗng/lần adult, max 1 muỗng/lần 7yo), blocks saving over daily cap, and counts only delta on edit', () => {
+      const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+
+      // 1) 28yo male with large Vitamin D deficit (14 µg missing vs 3.69 µg/muỗng) -> MUST cap single-meal recommendation at 1.5 muỗng (NOT 3 muỗng!)
+      const vitDRecs = generateLynaMicronutrientRecommendations({
+        selectedSelection: 'vitamin_d',
+        trackedNutrientIds: ['vitamin_d'],
+        deficits: {
+          vitamin_d: {
+            nutrientId: 'vitamin_d',
+            targetValue: 15,
+            totalKnown: 1,
+            unit: 'µg',
+            coveredItemCount: 2,
+            totalItemCount: 2,
+            eligibleForReferences: true,
+          },
+        },
+        profile: MALE_28,
+        preferences: EMPTY_PREFS,
+        usedTodayByProductId: {},
+      });
+      expect(vitDRecs).toHaveLength(1);
+      expect(vitDRecs[0].suggestedServings).toBe(1.5);
+      expect(vitDRecs[0].servingDisplayLabel).toBe('1,5 muỗng (15 g bột)');
+
+      // 2) MealPlan day with 2.5/3 muỗng -> remaining is 0.5 muỗng; trying to add 1 muỗng MUST be blocked at save time
+      const planSummary = computeNutritionPlan(MALE_28);
+      let plan = generateSevenDayMealPlan({
+        profile: MALE_28,
+        planSummary,
+        startDate: '2026-12-16',
+        durationDays: 7,
+        allFoods: FOOD_DATABASE_V2,
+        customRecipes: [],
+        preferences: EMPTY_PREFS,
+        repetitionMode: 'variety',
+      }).mealPlan!;
+      const date = plan.days[0].date;
+
+      const add1 = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date,
+        mealType: 'breakfast',
+        product: colostrum,
+        servings: 1.5,
+        profileAge: 28,
+      });
+      expect(add1.ok).toBe(true);
+      plan = add1.mealPlan;
+
+      const add2 = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date,
+        mealType: 'lunch',
+        product: colostrum,
+        servings: 1,
+        profileAge: 28,
+      });
+      expect(add2.ok).toBe(true);
+      plan = add2.mealPlan;
+
+      // Now total is 2.5/3 -> allowance for next meal MUST be 0.5
+      const remAfter25 = resolveDailyLynaAllowance(colostrum, 28, 2.5);
+      expect(remAfter25.remainingServings).toBe(0.5);
+      expect(remAfter25.suggestedServingsForNextMeal).toBe(0.5);
+
+      // Attempt to add 1 muỗng (would total 3.5/3) -> MUST fail and NOT save!
+      const overAdd = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date,
+        mealType: 'dinner',
+        product: colostrum,
+        servings: 1,
+        profileAge: 28,
+      });
+      expect(overAdd.ok).toBe(false);
+      expect(overAdd.error?.toLowerCase()).toContain('vượt');
+      expect(
+        countCombinedDailyLynaServings({ date, productId: colostrum.id, mealPlanDay: overAdd.mealPlan.days[0] })
+          .totalServings
+      ).toBe(2.5);
+
+      // Edit existing lunch item (1.0 -> 1.5 muỗng): delta = +0.5 -> total 3.0/3 -> MUST succeed!
+      const editOk = updateLynaProductServingsInMealPlan({
+        mealPlan: plan,
+        date,
+        mealType: 'lunch',
+        stableItemId: add2.addedItem!.stableItemId,
+        newServings: 1.5,
+        profileAge: 28,
+      });
+      expect(editOk.ok).toBe(true);
+      expect(
+        countCombinedDailyLynaServings({ date, productId: colostrum.id, mealPlanDay: editOk.mealPlan.days[0] })
+          .totalServings
+      ).toBe(3);
+
+      // Edit existing lunch item to 2.0 muỗng -> MUST fail (exceeds per-meal 1.5 & daily 3.0)
+      const editOver = updateLynaProductServingsInMealPlan({
+        mealPlan: editOk.mealPlan,
+        date,
+        mealType: 'lunch',
+        stableItemId: add2.addedItem!.stableItemId,
+        newServings: 2,
+        profileAge: 28,
+      });
+      expect(editOver.ok).toBe(false);
+
+      // Adding 0.5 muỗng to dinner from the 2.5 state -> succeeds cleanly (3.0/3)
+      const add3 = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date,
+        mealType: 'dinner',
+        product: colostrum,
+        servings: 0.5,
+        profileAge: 28,
+      });
+      expect(add3.ok).toBe(true);
+      expect(
+        countCombinedDailyLynaServings({ date, productId: colostrum.id, mealPlanDay: add3.mealPlan.days[0] })
+          .totalServings
+      ).toBe(3);
+
+      // 3) Child 7yo: max 1 muỗng/lần and max 2 muỗng/ngày
+      const childPlan = generateSevenDayMealPlan({
+        profile: CHILD_7,
+        planSummary: computeNutritionPlan(CHILD_7),
+        startDate: '2026-12-16',
+        durationDays: 7,
+        allFoods: FOOD_DATABASE_V2,
+        customRecipes: [],
+        preferences: EMPTY_PREFS,
+        repetitionMode: 'variety',
+      }).mealPlan!;
+
+      // 1.5 muỗng in one meal -> rejected (per-meal max is 1)
+      const childOverDose = addLynaProductToPlannedMeal({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        product: colostrum,
+        servings: 1.5,
+        profileAge: 7,
+      });
+      expect(childOverDose.ok).toBe(false);
+
+      // 1 + 1 across two meals -> succeeds; 3rd meal 0.5 -> rejected
+      const childM1 = addLynaProductToPlannedMeal({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        product: colostrum,
+        servings: 1,
+        profileAge: 7,
+      });
+      expect(childM1.ok).toBe(true);
+      const childM2 = addLynaProductToPlannedMeal({
+        mealPlan: childM1.mealPlan,
+        date,
+        mealType: 'lunch',
+        product: colostrum,
+        servings: 1,
+        profileAge: 7,
+      });
+      expect(childM2.ok).toBe(true);
+      const childM3 = addLynaProductToPlannedMeal({
+        mealPlan: childM2.mealPlan,
+        date,
+        mealType: 'dinner',
+        product: colostrum,
+        servings: 0.5,
+        profileAge: 7,
+      });
+      expect(childM3.ok).toBe(false);
+    });
+
+    it('Lỗi 3: defaults Omega-3 S2 & S3 to 2 capsules per dose while supporting user-chosen 1+1 split across 2 meals', () => {
+      const s2 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'];
+      const s3 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s3'];
+      const planSummary = computeNutritionPlan(MALE_28);
+      const date = '2026-12-16';
+
+      for (const prod of [s2, s3]) {
+        const expectedDha2 = prod.id === 'lyna-nordic-seal-omega3-s2' ? 1000 : 400;
+        const expectedEpa2 = prod.id === 'lyna-nordic-seal-omega3-s2' ? 300 : 600;
+        const expectedTotal2 = prod.id === 'lyna-nordic-seal-omega3-s2' ? 1500 : 1200;
+
+        // Default at 0 used -> 2 capsules once daily
+        const a0 = resolveDailyLynaAllowance(prod, 28, 0);
+        expect(a0.eligibleByAge).toBe(true);
+        expect(a0.perDoseServings).toBe(2);
+        expect(a0.suggestedServingsForNextMeal).toBe(2);
+        expect(a0.maxDailyServings).toBe(2);
+
+        // Mode A: 2 capsules in 1 meal (lunch)
+        let diaryA = createDailyDiary(date, MALE_28, planSummary);
+        diaryA = addMealItemToDiary(
+          diaryA,
+          'lunch',
+          createMealItemFromLynaProduct({ product: prod, servings: 2 }),
+          { allowRapidDuplicate: true }
+        );
+        const faA = summarizeDailyFattyAcidsFromDiary(diaryA);
+        expect(faA.dhaMg).toBe(expectedDha2);
+        expect(faA.epaMg).toBe(expectedEpa2);
+        expect(faA.totalOmega3Mg).toBe(expectedTotal2);
+        const usedA = countCombinedDailyLynaServings({ date, productId: prod.id, diary: diaryA }).totalServings;
+        expect(usedA).toBe(2);
+        expect(resolveDailyLynaAllowance(prod, 28, usedA).isDailyMaxReached).toBe(true);
+
+        // Mode B: user-chosen 1 + 1 split across breakfast & dinner
+        let diaryB = createDailyDiary(date, MALE_28, planSummary);
+        diaryB = addMealItemToDiary(
+          diaryB,
+          'breakfast',
+          createMealItemFromLynaProduct({ product: prod, servings: 1 }),
+          { allowRapidDuplicate: true }
+        );
+        const usedB1 = countCombinedDailyLynaServings({ date, productId: prod.id, diary: diaryB }).totalServings;
+        expect(usedB1).toBe(1);
+        const a1 = resolveDailyLynaAllowance(prod, 28, usedB1);
+        expect(a1.remainingServings).toBe(1);
+        expect(a1.suggestedServingsForNextMeal).toBe(1);
+        expect(a1.isDailyMaxReached).toBe(false);
+
+        // Trying to add 2 capsules at dinner when 1 is already logged MUST fail validation
+        const overCheck = validateLynaServingLimit({
+          product: prod,
+          age: 28,
+          requestedServings: 2,
+          combinedUsedToday: usedB1,
+        });
+        expect(overCheck.ok).toBe(false);
+
+        diaryB = addMealItemToDiary(
+          diaryB,
+          'dinner',
+          createMealItemFromLynaProduct({ product: prod, servings: 1 }),
+          { allowRapidDuplicate: true }
+        );
+        const faB = summarizeDailyFattyAcidsFromDiary(diaryB);
+        expect(faB.dhaMg).toBe(expectedDha2);
+        expect(faB.epaMg).toBe(expectedEpa2);
+        expect(faB.totalOmega3Mg).toBe(expectedTotal2);
+        const usedB2 = countCombinedDailyLynaServings({ date, productId: prod.id, diary: diaryB }).totalServings;
+        expect(usedB2).toBe(2);
+        expect(resolveDailyLynaAllowance(prod, 28, usedB2).isDailyMaxReached).toBe(true);
+      }
+    });
+
+    it('Lỗi 4: synchronizes daily remaining across Diary + unlinked active MealPlan, deduplicates linked items, and updates on skip/restore/date-switch', () => {
+      const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+      const planSummary = computeNutritionPlan(MALE_28);
+      let plan = generateSevenDayMealPlan({
+        profile: MALE_28,
+        planSummary,
+        startDate: '2026-12-16',
+        durationDays: 7,
+        allFoods: FOOD_DATABASE_V2,
+        customRecipes: [],
+        preferences: EMPTY_PREFS,
+        repetitionMode: 'variety',
+      }).mealPlan!;
+      const day0Date = plan.days[0].date;
+      const day1Date = plan.days[1].date;
+
+      // Case 1: 3/3 muỗng logged directly in Diary -> MealPlanner MUST see 0 remaining & stop suggesting
+      let diary = createDailyDiary(day0Date, MALE_28, planSummary);
+      diary = addMealItemToDiary(
+        diary,
+        'breakfast',
+        createMealItemFromLynaProduct({ product: colostrum, servings: 1.5 }),
+        { allowRapidDuplicate: true }
+      );
+      diary = addMealItemToDiary(
+        diary,
+        'dinner',
+        createMealItemFromLynaProduct({ product: colostrum, servings: 1.5 }),
+        { allowRapidDuplicate: true }
+      );
+      const usedFullDiary = getCombinedUsedTodayByProductId({
+        date: day0Date,
+        diary,
+        mealPlanDay: plan.days[0],
+      });
+      expect(usedFullDiary[colostrum.id]).toBe(3);
+      expect(resolveDailyLynaAllowance(colostrum, 28, usedFullDiary[colostrum.id]!).isDailyMaxReached).toBe(true);
+      const blockedPlanAdd = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date: day0Date,
+        mealType: 'lunch',
+        product: colostrum,
+        servings: 0.5,
+        profileAge: 28,
+        diaryForDate: diary,
+      });
+      expect(blockedPlanAdd.ok).toBe(false);
+
+      // Case 2: 1.5 muỗng logged in Diary + 1.5 muỗng unlinked planned in MealPlan -> combined 3/3 (0 remaining)
+      let diaryHalf = createDailyDiary(day0Date, MALE_28, planSummary);
+      diaryHalf = addMealItemToDiary(
+        diaryHalf,
+        'breakfast',
+        createMealItemFromLynaProduct({ product: colostrum, servings: 1.5 }),
+        { allowRapidDuplicate: true }
+      );
+      const addPlanLunch = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date: day0Date,
+        mealType: 'lunch',
+        product: colostrum,
+        servings: 1.5,
+        profileAge: 28,
+        diaryForDate: diaryHalf,
+      });
+      expect(addPlanLunch.ok).toBe(true);
+      plan = addPlanLunch.mealPlan;
+      const lunchStableId = addPlanLunch.addedItem!.stableItemId;
+
+      const combinedHalfAndHalf = countCombinedDailyLynaServings({
+        date: day0Date,
+        productId: colostrum.id,
+        diary: diaryHalf,
+        mealPlanDay: plan.days[0],
+      });
+      expect(combinedHalfAndHalf.diaryLoggedServings).toBe(1.5);
+      expect(combinedHalfAndHalf.unlinkedPlannedServings).toBe(1.5);
+      expect(combinedHalfAndHalf.totalServings).toBe(3);
+      expect(resolveDailyLynaAllowance(colostrum, 28, combinedHalfAndHalf.totalServings).isDailyMaxReached).toBe(true);
+
+      // Case 3: Skip lunch in MealPlan -> unlinked 1.5 excluded -> combined drops to 1.5 (remaining 1.5); Restore -> back to 3.0
+      plan = skipPlannedMeal({ mealPlan: plan, date: day0Date, mealType: 'lunch' });
+      expect(
+        countCombinedDailyLynaServings({
+          date: day0Date,
+          productId: colostrum.id,
+          diary: diaryHalf,
+          mealPlanDay: plan.days[0],
+        }).totalServings
+      ).toBe(1.5);
+      plan = restorePlannedMealWithFeedback({
+        mealPlan: plan,
+        date: day0Date,
+        mealType: 'lunch',
+        allFoods: FOOD_DATABASE_V2,
+        preferences: EMPTY_PREFS,
+      }).mealPlan;
+      expect(
+        countCombinedDailyLynaServings({
+          date: day0Date,
+          productId: colostrum.id,
+          diary: diaryHalf,
+          mealPlanDay: plan.days[0],
+        }).totalServings
+      ).toBe(3);
+
+      // Case 4: Confirm planned lunch (1.5 -> actual 1.0 in Diary) -> linked item counted ONCE by actual Diary amount (1.5 + 1.0 = 2.5, remaining 0.5)
+      const confirmedLunchItem = createMealItemFromLynaProduct({
+        product: colostrum,
+        servings: 1.0,
+        entryMethod: 'planned_confirmed',
+        plannedItemId: lunchStableId,
+        mealPlanId: plan.id,
+      });
+      diaryHalf = addMealItemToDiary(diaryHalf, 'lunch', confirmedLunchItem, { allowRapidDuplicate: true });
+      plan = markPlannedItemLinkedToDiary({
+        mealPlan: plan,
+        date: day0Date,
+        mealType: 'lunch',
+        stableItemId: lunchStableId,
+        diaryEntryId: confirmedLunchItem.id,
+      });
+      const combinedAfterLink = countCombinedDailyLynaServings({
+        date: day0Date,
+        productId: colostrum.id,
+        diary: diaryHalf,
+        mealPlanDay: plan.days[0],
+      });
+      expect(combinedAfterLink.diaryLoggedServings).toBe(2.5);
+      expect(combinedAfterLink.unlinkedPlannedServings).toBe(0);
+      expect(combinedAfterLink.totalServings).toBe(2.5);
+      expect(resolveDailyLynaAllowance(colostrum, 28, combinedAfterLink.totalServings).remainingServings).toBe(0.5);
+
+      // Case 5: Switch date to day1Date -> completely independent (0 used, 3 remaining)
+      const day1Combined = countCombinedDailyLynaServings({
+        date: day1Date,
+        productId: colostrum.id,
+        diary: undefined,
+        mealPlanDay: plan.days[1],
+      });
+      expect(day1Combined.totalServings).toBe(0);
+      expect(resolveDailyLynaAllowance(colostrum, 28, day1Combined.totalServings).remainingServings).toBe(3);
+    });
+
+    it('Lỗi 5: enforces 3-state micronutrient deficit logic (insufficient_data, below_target, met_or_exceeded) and reference_disabled', () => {
+      // 1) Empty day (totalItemCount = 0) -> insufficient_data, NEVER assumes 0 -> 800 mg deficit!
+      const evalEmpty = evaluateMicronutrientDeficitStatus({
+        nutrientId: 'calcium',
+        targetValue: 800,
+        totalKnown: null,
+        unit: 'mg',
+        coveredItemCount: 0,
+        totalItemCount: 0,
+        eligibleForReferences: true,
+      });
+      expect(evalEmpty.state).toBe('insufficient_data');
+      expect(evalEmpty.deficitAmount).toBeNull();
+      expect(
+        generateLynaMicronutrientRecommendations({
+          selectedSelection: 'calcium',
+          trackedNutrientIds: ['calcium'],
+          deficits: {
+            calcium: {
+              nutrientId: 'calcium',
+              targetValue: 800,
+              totalKnown: null,
+              unit: 'mg',
+              coveredItemCount: 0,
+              totalItemCount: 0,
+              eligibleForReferences: true,
+            },
+          },
+          profile: MALE_28,
+          preferences: EMPTY_PREFS,
+          usedTodayByProductId: {},
+        })
+      ).toHaveLength(0);
+
+      // 2) Partial food data (1 of 2 items missing Calcium) -> insufficient_data, NO auto-suggestion
+      const evalPartial = evaluateMicronutrientDeficitStatus({
+        nutrientId: 'calcium',
+        targetValue: 800,
+        totalKnown: 300,
+        unit: 'mg',
+        coveredItemCount: 1,
+        totalItemCount: 2,
+        eligibleForReferences: true,
+      });
+      expect(evalPartial.state).toBe('insufficient_data');
+      expect(evalPartial.deficitAmount).toBeNull();
+
+      // 3) Full data & below target (500 / 800 mg -> deficit exactly 300 mg) -> below_target, suggests 0.5 muỗng (312.5 mg)
+      const evalBelow = evaluateMicronutrientDeficitStatus({
+        nutrientId: 'calcium',
+        targetValue: 800,
+        totalKnown: 500,
+        unit: 'mg',
+        coveredItemCount: 2,
+        totalItemCount: 2,
+        eligibleForReferences: true,
+      });
+      expect(evalBelow.state).toBe('below_target');
+      expect(evalBelow.deficitAmount).toBe(300);
+      const recsBelow = generateLynaMicronutrientRecommendations({
+        selectedSelection: 'calcium',
+        trackedNutrientIds: ['calcium'],
+        deficits: {
+          calcium: {
+            nutrientId: 'calcium',
+            targetValue: 800,
+            totalKnown: 500,
+            unit: 'mg',
+            coveredItemCount: 2,
+            totalItemCount: 2,
+            eligibleForReferences: true,
+          },
+        },
+        profile: MALE_28,
+        preferences: EMPTY_PREFS,
+        usedTodayByProductId: {},
+      });
+      expect(recsBelow).toHaveLength(1);
+      expect(recsBelow[0].suggestedServings).toBe(0.5);
+      expect(recsBelow[0].providedAmount).toBe(312.5);
+
+      // 4) Exact target (800 / 800) AND above target (1000 / 800) -> met_or_exceeded, removed in BOTH single and ALL_TRACKED modes
+      for (const loggedCa of [800, 1000]) {
+        const evalMet = evaluateMicronutrientDeficitStatus({
+          nutrientId: 'calcium',
+          targetValue: 800,
+          totalKnown: loggedCa,
+          unit: 'mg',
+          coveredItemCount: 1,
+          totalItemCount: 1,
+          eligibleForReferences: true,
+        });
+        expect(evalMet.state).toBe('met_or_exceeded');
+        expect(evalMet.deficitAmount).toBe(0);
+
+        for (const mode of ['calcium', 'ALL_TRACKED'] as const) {
+          const recsMet = generateLynaMicronutrientRecommendations({
+            selectedSelection: mode,
+            trackedNutrientIds: ['calcium'],
+            deficits: {
+              calcium: {
+                nutrientId: 'calcium',
+                targetValue: 800,
+                totalKnown: loggedCa,
+                unit: 'mg',
+                coveredItemCount: 1,
+                totalItemCount: 1,
+                eligibleForReferences: true,
+              },
+            },
+            profile: MALE_28,
+            preferences: EMPTY_PREFS,
+            usedTodayByProductId: {},
+          });
+          expect(recsMet).toHaveLength(0);
+        }
+      }
+
+      // 5) Automatic references disabled for profile -> reference_disabled, NO suggestion
+      const evalDisabled = evaluateMicronutrientDeficitStatus({
+        nutrientId: 'calcium',
+        targetValue: null,
+        totalKnown: 400,
+        unit: 'mg',
+        coveredItemCount: 1,
+        totalItemCount: 1,
+        eligibleForReferences: false,
+      });
+      expect(evalDisabled.state).toBe('reference_disabled');
+      expect(
+        generateLynaMicronutrientRecommendations({
+          selectedSelection: 'calcium',
+          trackedNutrientIds: ['calcium'],
+          deficits: {
+            calcium: {
+              nutrientId: 'calcium',
+              targetValue: 800,
+              totalKnown: 400,
+              unit: 'mg',
+              coveredItemCount: 1,
+              totalItemCount: 1,
+              eligibleForReferences: false,
+            },
+          },
+          profile: MALE_28,
+          preferences: EMPTY_PREFS,
+          usedTodayByProductId: {},
+        })
+      ).toHaveLength(0);
     });
   });
 });

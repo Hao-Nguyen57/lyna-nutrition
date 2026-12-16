@@ -89,9 +89,14 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
           if (!allowance.eligibleByAge || allowance.isDailyMaxReached) {
             return null;
           }
-          const subtitle = mealLabel
-            ? `Bổ sung phù hợp cho ${mealLabel} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`
-            : `${allowance.doseDescription} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`;
+          const subtitle =
+            product.productRole === 'omega3_supplement'
+              ? allowance.usedTodayServings === 0
+                ? `Mặc định 2 viên/lần theo nhãn (có thể tự chọn chia 1 viên/bữa × 2 bữa)`
+                : `Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} viên trong ngày (đã có ${allowance.usedTodayServings.toLocaleString('vi-VN')} viên ở bữa khác)`
+              : mealLabel
+              ? `Bổ sung phù hợp cho ${mealLabel} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`
+              : `${allowance.doseDescription} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`;
           return {
             product,
             suggestedServings: allowance.suggestedServingsForNextMeal,

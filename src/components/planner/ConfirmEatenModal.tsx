@@ -10,10 +10,14 @@ import {
 } from 'lucide-react';
 import { getLynaProductById } from '../../data/lynaProducts';
 import { calculateNutrientsForWeight } from '../../lib/diary/portionMath';
-import { calculateLynaProductForServings } from '../../lib/lyna/lynaProductEngine';
+import {
+  calculateLynaProductForServings,
+  countCombinedDailyLynaServings,
+  validateLynaServingLimit,
+} from '../../lib/lyna/lynaProductEngine';
 import { findMatchingManualDiaryItems } from '../../lib/planner/mealPlannerEngine';
 import { DailyDiary, MealTypeId } from '../../types/diary';
-import { PlannedMealItem } from '../../types/mealPlan';
+import { MealPlanDay, PlannedMealItem } from '../../types/mealPlan';
 
 interface ConfirmEatenModalProps {
   isOpen: boolean;
@@ -22,6 +26,8 @@ interface ConfirmEatenModalProps {
   mealLabel: string;
   items: PlannedMealItem[];
   diaryForDate?: DailyDiary;
+  mealPlanDay?: MealPlanDay | null;
+  profileAge?: number;
   isFutureDate: boolean;
   onClose: () => void;
   onConfirmItems: (
@@ -47,6 +53,8 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
   mealLabel,
   items,
   diaryForDate,
+  mealPlanDay,
+  profileAge = 28,
   isFutureDate,
   onClose,
   onConfirmItems,
@@ -97,8 +105,39 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
 
   const remainingToConfirm = items.filter((it) => !succeededSet.has(it.stableItemId));
 
+  // Pre-compute Lyna limit validations across remaining unconfirmed items (accounting for cumulative deltas of same product)
+  const lynaValidationById: Record<string, ReturnType<typeof validateLynaServingLimit>> = {};
+  {
+    const runningExtraByProduct: Record<string, number> = {};
+    for (const it of remainingToConfirm) {
+      if (!it.lynaProductSnapshot || linkChoice[it.stableItemId]) continue;
+      const lynaProd = getLynaProductById(it.foodId);
+      if (!lynaProd) continue;
+      const actualServings =
+        servingsMap[it.stableItemId] ?? it.lynaProductSnapshot.servings ?? 1;
+      const combined = countCombinedDailyLynaServings({
+        date,
+        productId: lynaProd.id,
+        diary: diaryForDate,
+        mealPlanDay,
+      });
+      const prevExtra = runningExtraByProduct[lynaProd.id] ?? 0;
+      const check = validateLynaServingLimit({
+        product: lynaProd,
+        age: profileAge,
+        requestedServings: actualServings,
+        combinedUsedToday: Math.round((combined.totalServings + prevExtra) * 100) / 100,
+        existingItemContributionInCombined: it.lynaProductSnapshot.servings ?? 0,
+      });
+      lynaValidationById[it.stableItemId] = check;
+      const delta = actualServings - (it.lynaProductSnapshot.servings ?? 0);
+      runningExtraByProduct[lynaProd.id] = Math.round((prevExtra + delta) * 100) / 100;
+    }
+  }
+  const hasInvalidLynaLimit = Object.values(lynaValidationById).some((v) => !v.ok);
+
   const handleConfirm = () => {
-    if (isFutureDate || remainingToConfirm.length === 0) return;
+    if (isFutureDate || remainingToConfirm.length === 0 || hasInvalidLynaLimit) return;
     const payload = remainingToConfirm.map((it) => {
       const isLyna = Boolean(it.lynaProductSnapshot);
       const lynaProd = isLyna ? getLynaProductById(it.foodId) : null;
@@ -235,6 +274,7 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
             const lynaProd = isLyna ? getLynaProductById(it.foodId) : null;
             const actualServings =
               servingsMap[it.stableItemId] ?? it.lynaProductSnapshot?.servings ?? 1;
+            const lynaLimitCheck = lynaValidationById[it.stableItemId] ?? null;
             const lynaCalc =
               isLyna && lynaProd
                 ? calculateLynaProductForServings(lynaProd, actualServings)
@@ -293,7 +333,11 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                           <input
                             type="number"
                             min={lynaProd.minServings}
-                            max={lynaProd.maxServings}
+                            max={
+                              lynaLimitCheck
+                                ? Math.max(lynaProd.minServings, lynaLimitCheck.maxAllowedForThisAction)
+                                : lynaProd.maxServings
+                            }
                             step={lynaProd.servingStep}
                             disabled={isFutureDate || Boolean(linkChoice[it.stableItemId])}
                             value={actualServings}
@@ -306,6 +350,11 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                             className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 disabled:opacity-50"
                             aria-label={`Khẩu phần thực tế ${it.foodSnapshot.name}`}
                           />
+                          {lynaCalc && (
+                            <span className="text-[11px] font-semibold text-[#176B57]">
+                              = {lynaCalc.servingDisplayLabel}
+                            </span>
+                          )}
                         </label>
                       ) : (
                         <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
@@ -442,6 +491,12 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                       </div>
                     )}
 
+                    {lynaLimitCheck && !lynaLimitCheck.ok && lynaLimitCheck.error && (
+                      <p className="text-xs text-[#9a4635] font-semibold">
+                        {lynaLimitCheck.error}
+                      </p>
+                    )}
+
                     {err && <p className="text-xs text-[#9a4635] font-medium">{err}</p>}
                   </>
                 )}
@@ -473,7 +528,7 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
           </button>
           <button
             type="button"
-            disabled={isFutureDate || remainingToConfirm.length === 0}
+            disabled={isFutureDate || remainingToConfirm.length === 0 || hasInvalidLynaLimit}
             onClick={handleConfirm}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
           >

@@ -9,6 +9,7 @@ import {
 import { DailyDiary, EntryMethod, MealItem, UserFoodPreferences } from '../../types/diary';
 import { NutrientValues } from '../../types/food';
 import {
+  CombinedDailyLynaUsage,
   DailyFattyAcidsSummary,
   FattyAcidsSnapshot,
   LynaAgeDoseRule,
@@ -18,6 +19,8 @@ import {
   LynaProductId,
   LynaProductItemSnapshot,
   LynaProductSuitability,
+  LynaServingLimitValidation,
+  MicronutrientDeficitEvaluation,
 } from '../../types/lynaProduct';
 import { MealPlanDay, PlannedMeal, PlannedMealItem } from '../../types/mealPlan';
 import { MealItemMicronutrientsSnapshot, MicronutrientId } from '../../types/micronutrients';
@@ -38,31 +41,23 @@ function scaleNullable(val: number | null, factor: number, decimals = 2): number
 }
 
 /**
- * Resolves exact powder weight (g) from scoop count for Ultra Colostrum:
- * - 1 muỗng = 10 g bột
- * - 1,5 muỗng = 16 g bột (exact 1 label serving)
- * - 3 muỗng = 32 g bột (exact 2 label servings)
+ * Resolves exact powder weight (g) from scoop count using the strict linear convention:
+ * Ultra Colostrum: 1 muỗng = 10 g bột (0,5 muỗng = 5 g, 1,5 muỗng = 15 g, 2 muỗng = 20 g, 3 muỗng = 30 g).
  */
 export function resolveLynaPowderGrams(product: LynaProduct, servings: number): number | null {
   if (product.gramsPerServingUnit === null) return null;
-  const safe = Math.max(product.minServings, r2(servings));
-  if (product.id === 'lyna-ultra-colostrum') {
-    if (Math.abs(safe - 1.5) < 0.01) return 16;
-    if (Math.abs(safe - 3) < 0.01) return 32;
-    if (Math.abs(safe - 2.5) < 0.01) return 26;
-    return r1(safe * 10);
-  }
+  const safe = Math.max(0, r2(servings));
   return r1(safe * product.gramsPerServingUnit);
 }
 
 /**
- * Age-based standard dose & daily maximum rules:
- * - Ultra Colostrum:
- *   - 3–12 tuổi: 1 muỗng (10 g)/lần, tối đa 2 muỗng/ngày
- *   - > 12 tuổi: 1,5 muỗng (16 g)/lần, tối đa 3 muỗng/ngày
+ * Age-based per-meal and daily maximum rules:
+ * - Ultra Colostrum (1 muỗng = 10 g):
+ *   - 3–12 tuổi: tối đa 1 muỗng (10 g)/lần · tối đa 2 muỗng (20 g)/ngày
+ *   - > 12 tuổi: tối đa 1,5 muỗng (15 g)/lần · tối đa 3 muỗng (30 g)/ngày
  *   - < 3 tuổi: không đề xuất
  * - Omega-3 S2 & S3:
- *   - ≥ 18 tuổi: chuẩn 2 viên/ngày, tách 1 viên/lần × tối đa 2 lần/ngày
+ *   - ≥ 18 tuổi: mặc định 2 viên/lần/ngày theo nhãn (người dùng có thể tự chọn chia 2 bữa × 1 viên), tối đa 2 viên/ngày
  *   - < 18 tuổi: không đề xuất
  */
 export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): LynaAgeDoseRule {
@@ -83,7 +78,7 @@ export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): Lyna
         perDoseServings: 1,
         maxDailyServings: 2,
         maxSuggestCount: 2,
-        doseDescription: 'Trẻ 3–12 tuổi: 1 muỗng (10 g)/lần · tối đa 2 muỗng/ngày',
+        doseDescription: 'Trẻ 3–12 tuổi: tối đa 1 muỗng (10 g)/lần · tối đa 2 muỗng/ngày',
       };
     }
     return {
@@ -91,11 +86,11 @@ export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): Lyna
       perDoseServings: 1.5,
       maxDailyServings: 3,
       maxSuggestCount: 2,
-      doseDescription: 'Trên 12 tuổi: 1,5 muỗng (16 g)/lần · tối đa 3 muỗng/ngày',
+      doseDescription: 'Trên 12 tuổi: tối đa 1,5 muỗng (15 g)/lần · tối đa 3 muỗng/ngày',
     };
   }
 
-  // Omega-3 S2 & S3
+  // Omega-3 S2 & S3 — official label: 2 capsules once daily; user may optionally split 1 + 1
   if (safeAge < 18) {
     return {
       eligibleByAge: false,
@@ -107,10 +102,113 @@ export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): Lyna
   }
   return {
     eligibleByAge: true,
-    perDoseServings: 1,
+    perDoseServings: 2,
     maxDailyServings: 2,
     maxSuggestCount: 2,
-    doseDescription: 'Chuẩn 2 viên/ngày · tách 1 viên/lần × tối đa 2 bữa/ngày',
+    doseDescription:
+      'Mặc định 2 viên/lần/ngày theo nhãn (có thể tự chọn chia 2 bữa × 1 viên, tối đa 2 viên/ngày)',
+  };
+}
+
+/**
+ * Validates a requested serving count against BOTH per-meal limit and daily maximum cap.
+ * When editing an existing item, pass `existingItemContributionInCombined` so ONLY the delta
+ * (`requestedServings - existingItemContributionInCombined`) is added to the daily total.
+ */
+export function validateLynaServingLimit(params: {
+  product: LynaProduct;
+  age: number;
+  requestedServings: number;
+  combinedUsedToday: number;
+  existingItemContributionInCombined?: number;
+}): LynaServingLimitValidation {
+  const {
+    product,
+    age,
+    requestedServings,
+    combinedUsedToday,
+    existingItemContributionInCombined = 0,
+  } = params;
+  const rule = getAgeBasedLynaDoseRule(product, age);
+  const safeReq = Number.isFinite(requestedServings) ? r2(requestedServings) : 0;
+  const otherItemsUsed = Math.max(0, r2(combinedUsedToday - existingItemContributionInCombined));
+  const remainingForThisAction = rule.eligibleByAge
+    ? Math.max(0, r2(rule.maxDailyServings - otherItemsUsed))
+    : 0;
+  const maxAllowedForThisAction = rule.eligibleByAge
+    ? Math.max(0, r2(Math.min(rule.perDoseServings, remainingForThisAction)))
+    : 0;
+  const projectedDailyTotal = r2(otherItemsUsed + Math.max(0, safeReq));
+
+  if (!rule.eligibleByAge) {
+    return {
+      ok: false,
+      error: rule.doseDescription,
+      eligibleByAge: false,
+      maxPerMeal: 0,
+      maxDaily: 0,
+      otherItemsUsed,
+      remainingForThisAction: 0,
+      maxAllowedForThisAction: 0,
+      projectedDailyTotal,
+    };
+  }
+
+  if (!Number.isFinite(requestedServings) || safeReq < product.minServings - 0.001) {
+    return {
+      ok: false,
+      error: `Khẩu phần tối thiểu là ${product.minServings.toLocaleString('vi-VN')} ${product.servingUnitShort}.`,
+      eligibleByAge: true,
+      maxPerMeal: rule.perDoseServings,
+      maxDaily: rule.maxDailyServings,
+      otherItemsUsed,
+      remainingForThisAction,
+      maxAllowedForThisAction,
+      projectedDailyTotal,
+    };
+  }
+
+  if (safeReq > rule.perDoseServings + 0.001) {
+    return {
+      ok: false,
+      error: `Vượt giới hạn mỗi lần cho độ tuổi ${age} tuổi (tối đa ${rule.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/lần).`,
+      eligibleByAge: true,
+      maxPerMeal: rule.perDoseServings,
+      maxDaily: rule.maxDailyServings,
+      otherItemsUsed,
+      remainingForThisAction,
+      maxAllowedForThisAction,
+      projectedDailyTotal,
+    };
+  }
+
+  if (projectedDailyTotal > rule.maxDailyServings + 0.001) {
+    return {
+      ok: false,
+      error:
+        remainingForThisAction <= 0
+          ? `Đã đủ giới hạn tối đa ${rule.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/ngày cho ngày này.`
+          : `Vượt giới hạn tối đa ${rule.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/ngày (chỉ còn tối đa ${remainingForThisAction.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày).`,
+      eligibleByAge: true,
+      maxPerMeal: rule.perDoseServings,
+      maxDaily: rule.maxDailyServings,
+      otherItemsUsed,
+      remainingForThisAction,
+      maxAllowedForThisAction,
+      projectedDailyTotal,
+    };
+  }
+
+  return {
+    ok: true,
+    error: null,
+    eligibleByAge: true,
+    maxPerMeal: rule.perDoseServings,
+    maxDaily: rule.maxDailyServings,
+    otherItemsUsed,
+    remainingForThisAction,
+    maxAllowedForThisAction,
+    projectedDailyTotal,
   };
 }
 
@@ -698,7 +796,6 @@ export function countDailyLynaServingsInDiary(
   let total = 0;
   const labels: string[] = [];
   for (const meal of diary.meals) {
-    if (meal.status === 'SKIPPED') continue;
     let mealTotal = 0;
     for (const it of meal.items) {
       if (it.foodId === productId) {
@@ -711,6 +808,89 @@ export function countDailyLynaServingsInDiary(
     }
   }
   return { totalServings: r2(total), mealLabels: labels };
+}
+
+/**
+ * Single source of truth for daily Lyna usage across BOTH DailyDiary and active MealPlan meals
+ * on the same `date`:
+ * - Counts all actually logged items in `diary` (by actual logged servings).
+ * - Adds ONLY unlinked items from active (non-skipped) meals in `mealPlanDay`.
+ * - A planned item already linked to a Diary entry (`diaryEntryId` or `plannedItemId`) is counted
+ *   STRICTLY ONCE using the actual Diary amount!
+ */
+export function countCombinedDailyLynaServings(params: {
+  date: string;
+  productId: LynaProductId;
+  diary?: DailyDiary | null;
+  mealPlanDay?: MealPlanDay | null;
+}): CombinedDailyLynaUsage {
+  const { date, productId, diary, mealPlanDay } = params;
+  let diaryLoggedServings = 0;
+  let unlinkedPlannedServings = 0;
+  const mealLabels: string[] = [];
+  const loggedEntryIds = new Set<string>();
+  const loggedPlannedItemIds = new Set<string>();
+
+  if (diary && diary.date === date) {
+    for (const meal of diary.meals) {
+      let mealTotal = 0;
+      for (const it of meal.items) {
+        if (it.foodId !== productId) continue;
+        mealTotal += it.lynaProductSnapshot?.servings ?? it.quantity ?? 0;
+        loggedEntryIds.add(it.id);
+        if (it.plannedItemId) loggedPlannedItemIds.add(it.plannedItemId);
+      }
+      if (mealTotal > 0) {
+        diaryLoggedServings += mealTotal;
+        mealLabels.push(`Nhật ký · ${meal.label} (${r2(mealTotal)})`);
+      }
+    }
+  }
+
+  if (mealPlanDay && mealPlanDay.date === date) {
+    for (const meal of mealPlanDay.meals) {
+      if (meal.status === 'skipped') continue;
+      let mealUnlinkedTotal = 0;
+      for (const pItem of meal.items) {
+        if (pItem.foodId !== productId) continue;
+        const isLinkedToDiary =
+          (Boolean(pItem.diaryEntryId) && loggedEntryIds.has(pItem.diaryEntryId!)) ||
+          loggedPlannedItemIds.has(pItem.stableItemId);
+        if (isLinkedToDiary) {
+          continue; // Already counted once using actual Diary quantity!
+        }
+        mealUnlinkedTotal += pItem.lynaProductSnapshot?.servings ?? pItem.portion.quantity ?? 0;
+      }
+      if (mealUnlinkedTotal > 0) {
+        unlinkedPlannedServings += mealUnlinkedTotal;
+        mealLabels.push(`Thực đơn · ${meal.label} (${r2(mealUnlinkedTotal)})`);
+      }
+    }
+  }
+
+  return {
+    totalServings: r2(diaryLoggedServings + unlinkedPlannedServings),
+    diaryLoggedServings: r2(diaryLoggedServings),
+    unlinkedPlannedServings: r2(unlinkedPlannedServings),
+    mealLabels,
+  };
+}
+
+export function getCombinedUsedTodayByProductId(params: {
+  date: string;
+  diary?: DailyDiary | null;
+  mealPlanDay?: MealPlanDay | null;
+}): Record<LynaProductId, number> {
+  const result = {} as Record<LynaProductId, number>;
+  for (const prod of LYNA_PRODUCTS) {
+    result[prod.id] = countCombinedDailyLynaServings({
+      date: params.date,
+      productId: prod.id,
+      diary: params.diary,
+      mealPlanDay: params.mealPlanDay,
+    }).totalServings;
+  }
+  return result;
 }
 
 /**
@@ -925,13 +1105,112 @@ export interface MicronutrientDeficitInput {
   nutrientId: MicronutrientId;
   targetValue: number | null;
   totalKnown: number | null;
+  coveredItemCount: number;
+  totalItemCount: number;
+  eligibleForReferences: boolean;
+  ineligibleReason?: string | null;
   unit: string;
 }
 
 /**
- * Recommends matching Lyna products and optimal serving sizes for deficient / selected micronutrients.
- * Example: if daily diet is still short by 600 mg Calcium, recommends Ultra Colostrum at 1 muỗng (10 g bột = 625 mg Ca),
- * strictly bounded by age-based remaining daily allowance and verified allergy filters!
+ * Evaluates a single micronutrient into strictly one of 4 honest states matching "Theo ngày":
+ * 1. `reference_disabled`: Automatic references are turned off for this profile.
+ * 2. `insufficient_data`: Empty day (0 items) OR any logged item lacks data (missing/partial) -> NEVER treat missing as 0!
+ * 3. `met_or_exceeded`: Full coverage AND totalKnown >= targetValue -> NO supplement recommendation!
+ * 4. `below_target`: Full coverage AND totalKnown < targetValue -> exact deficit = targetValue - totalKnown!
+ */
+export function evaluateMicronutrientDeficitStatus(
+  input: MicronutrientDeficitInput
+): MicronutrientDeficitEvaluation {
+  const def = MICRONUTRIENT_DEFINITION_MAP[input.nutrientId];
+  const unit = input.unit || def.unit;
+  const fmt = (n: number) =>
+    n >= 100
+      ? Math.round(n).toLocaleString('vi-VN')
+      : (Math.round(n * 10) / 10).toLocaleString('vi-VN');
+
+  if (!input.eligibleForReferences || input.targetValue === null || input.targetValue <= 0) {
+    return {
+      nutrientId: input.nutrientId,
+      labelVi: def.labelVi,
+      shortLabel: def.shortLabel,
+      unit,
+      state: 'reference_disabled',
+      targetValue: null,
+      totalKnown: input.totalKnown,
+      deficitAmount: null,
+      coveredItemCount: input.coveredItemCount,
+      totalItemCount: input.totalItemCount,
+      reason:
+        input.ineligibleReason ??
+        'Mốc đối chiếu tự động đang tắt cho hồ sơ này nên hệ thống không tạo gợi ý bổ sung tự động.',
+    };
+  }
+
+  const hasFullCoverage =
+    input.totalItemCount > 0 &&
+    input.coveredItemCount === input.totalItemCount &&
+    input.totalKnown !== null &&
+    Number.isFinite(input.totalKnown);
+
+  if (!hasFullCoverage) {
+    return {
+      nutrientId: input.nutrientId,
+      labelVi: def.labelVi,
+      shortLabel: def.shortLabel,
+      unit,
+      state: 'insufficient_data',
+      targetValue: input.targetValue,
+      totalKnown: input.totalKnown,
+      deficitAmount: null,
+      coveredItemCount: input.coveredItemCount,
+      totalItemCount: input.totalItemCount,
+      reason:
+        input.totalItemCount === 0
+          ? `Chưa đủ dữ liệu: ngày này chưa ghi nhận món ăn nào (không quy đổi ngày trống thành 0 để suy ra lượng còn thiếu ${def.labelVi}).`
+          : `Chưa đủ dữ liệu: mới có ${input.coveredItemCount}/${input.totalItemCount} món có số liệu ${def.labelVi} (không tính món thiếu dữ liệu thành 0 để suy ra thiếu hụt).`,
+    };
+  }
+
+  const totalKnown = input.totalKnown!;
+  const gap = r2(input.targetValue - totalKnown);
+  if (gap <= 0.05) {
+    return {
+      nutrientId: input.nutrientId,
+      labelVi: def.labelVi,
+      shortLabel: def.shortLabel,
+      unit,
+      state: 'met_or_exceeded',
+      targetValue: input.targetValue,
+      totalKnown,
+      deficitAmount: 0,
+      coveredItemCount: input.coveredItemCount,
+      totalItemCount: input.totalItemCount,
+      reason: `Đã đạt mốc tham chiếu (${fmt(totalKnown)} / ${fmt(input.targetValue)} ${unit}) — không gợi ý bổ sung thêm ${def.labelVi}.`,
+    };
+  }
+
+  return {
+    nutrientId: input.nutrientId,
+    labelVi: def.labelVi,
+    shortLabel: def.shortLabel,
+    unit,
+    state: 'below_target',
+    targetValue: input.targetValue,
+    totalKnown,
+    deficitAmount: gap,
+    coveredItemCount: input.coveredItemCount,
+    totalItemCount: input.totalItemCount,
+    reason: `Còn thiếu ${fmt(gap)} ${unit} ${def.labelVi} (đã ghi ${fmt(totalKnown)} / mốc ${fmt(input.targetValue)} ${unit}).`,
+  };
+}
+
+/**
+ * Recommends matching Lyna products and optimal serving sizes STRICTLY for nutrients
+ * verified to be in `below_target` state (full data coverage & below active reference target).
+ * - Never treats empty days or missing food data as 0.
+ * - Never suggests supplements for nutrients already `met_or_exceeded` or `reference_disabled`.
+ * - Always caps suggested serving for ONE meal at `Math.min(perDoseServings, remainingServings)`!
  */
 export function generateLynaMicronutrientRecommendations(params: {
   selectedSelection: 'ALL_TRACKED' | MicronutrientId | null;
@@ -952,14 +1231,29 @@ export function generateLynaMicronutrientRecommendations(params: {
 
   if (!selectedSelection) return [];
 
-  const targetIds: MicronutrientId[] =
+  const candidateIds: MicronutrientId[] =
     selectedSelection === 'ALL_TRACKED'
       ? trackedNutrientIds.filter((id) => id !== 'sodium')
       : selectedSelection === 'sodium'
       ? []
       : [selectedSelection];
 
-  if (targetIds.length === 0) return [];
+  if (candidateIds.length === 0) return [];
+
+  // Strictly keep ONLY nutrients that are genuinely `below_target` with full data & enabled references
+  const evaluatedMap = new Map<MicronutrientId, MicronutrientDeficitEvaluation>();
+  const belowTargetIds: MicronutrientId[] = [];
+  for (const nid of candidateIds) {
+    const raw = deficits[nid];
+    if (!raw) continue;
+    const ev = evaluateMicronutrientDeficitStatus(raw);
+    evaluatedMap.set(nid, ev);
+    if (ev.state === 'below_target' && ev.deficitAmount !== null && ev.deficitAmount > 0) {
+      belowTargetIds.push(nid);
+    }
+  }
+
+  if (belowTargetIds.length === 0) return [];
 
   const visibleProducts = getVisibleLynaProducts(preferences);
   const results: LynaMicronutrientRecommendation[] = [];
@@ -972,70 +1266,58 @@ export function generateLynaMicronutrientRecommendations(params: {
     const allowance = resolveDailyLynaAllowance(product, profile.age, usedToday);
     if (allowance.isDailyMaxReached || allowance.remainingServings <= 0) continue;
 
-    // Collect target nutrients that this product actually contains verified amounts of
-    const matchedIds = targetIds.filter((nid) => {
+    // Collect genuinely deficient target nutrients that this product contains verified amounts of
+    const matchedIds = belowTargetIds.filter((nid) => {
       const f = product.perServingMicronutrients[nid];
       return Boolean(f && Number.isFinite(f.amountPerServing) && f.amountPerServing > 0);
     });
     if (matchedIds.length === 0) continue;
 
-    // Determine primary nutrient to size the serving against
+    // Pick primary nutrient to size the single-meal serving against
     let primaryId = matchedIds[0];
-    let primaryDeficit: number | null = null;
-    if (selectedSelection !== 'ALL_TRACKED') {
-      primaryId = selectedSelection;
-      const d = deficits[primaryId];
-      if (d && d.targetValue !== null && d.targetValue > 0) {
-        const gap = d.targetValue - (d.totalKnown ?? 0);
-        primaryDeficit = gap > 0 ? r2(gap) : 0;
-      }
-    } else {
-      // Rank by highest remaining deficit ratio (prioritizing genuinely deficient nutrients!)
+    let primaryDeficit = evaluatedMap.get(primaryId)?.deficitAmount ?? 0;
+    if (selectedSelection === 'ALL_TRACKED') {
       let bestScore = -1;
       for (const nid of matchedIds) {
-        const d = deficits[nid];
-        if (!d || d.targetValue === null || d.targetValue <= 0) continue;
-        const gap = d.targetValue - (d.totalKnown ?? 0);
-        if (gap <= 0) continue;
-        const gapRatio = gap / d.targetValue;
-        // Slight boost for primary minerals/vitamins like Calcium, Vit D, Iron, Magnesium
+        const ev = evaluatedMap.get(nid);
+        if (!ev || ev.deficitAmount === null || !ev.targetValue || ev.targetValue <= 0) continue;
+        const gapRatio = ev.deficitAmount / ev.targetValue;
         const priorityBoost = MICRONUTRIENT_DEFINITION_MAP[nid].priority === 'primary' ? 0.15 : 0;
         const score = gapRatio + priorityBoost;
         if (score > bestScore) {
           bestScore = score;
           primaryId = nid;
-          primaryDeficit = r2(gap);
+          primaryDeficit = ev.deficitAmount;
         }
       }
-      // If in ALL_TRACKED mode and NONE of the matched nutrients have a deficit (all met), skip suggesting
-      if (bestScore < 0) continue;
     }
 
-    // Choose optimal serving size within remaining daily allowance
+    // Strict per-meal cap: NEVER exceed perDoseServings OR remainingServings in the day!
+    const maxAllowedForSingleMeal = Math.min(
+      allowance.perDoseServings,
+      allowance.remainingServings
+    );
     const candidateSteps: number[] = [];
     for (
       let s = product.minServings;
-      s <= allowance.remainingServings + 0.001;
+      s <= maxAllowedForSingleMeal + 0.001;
       s = r2(s + product.servingStep)
     ) {
       candidateSteps.push(s);
     }
     if (candidateSteps.length === 0) continue;
 
-    let bestServing = allowance.suggestedServingsForNextMeal;
-    if (primaryDeficit !== null && primaryDeficit > 0) {
+    let bestServing = candidateSteps[candidateSteps.length - 1];
+    if (primaryDeficit > 0) {
       let bestErr = Number.POSITIVE_INFINITY;
       for (const cand of candidateSteps) {
-        // Keep single recommendation practical (prefer <= perDoseServings unless deficit strongly requires more and remaining allows)
-        if (cand > Math.max(allowance.perDoseServings, allowance.remainingServings)) continue;
         const calcCand = calculateLynaProductForServings(product, cand);
         const amt = calcCand.micronutrientsSnapshot[primaryId]?.amount ?? 0;
         if (amt <= 0) continue;
         const diff = amt - primaryDeficit;
-        // Slight penalty for big overshoot (> 25%) and slight penalty for exceeding single-dose guidance
+        // Slight penalty for big overshoot (> 25%)
         const overshootPenalty = diff > primaryDeficit * 0.25 ? diff * 0.6 : 0;
-        const multiDosePenalty = cand > allowance.perDoseServings ? primaryDeficit * 0.25 : 0;
-        const err = Math.abs(diff) + overshootPenalty + multiDosePenalty;
+        const err = Math.abs(diff) + overshootPenalty;
         if (err < bestErr) {
           bestErr = err;
           bestServing = cand;
@@ -1065,10 +1347,7 @@ export function generateLynaMicronutrientRecommendations(params: {
         ? Math.round(n).toLocaleString('vi-VN')
         : (Math.round(n * 10) / 10).toLocaleString('vi-VN');
 
-    const reason =
-      primaryDeficit !== null && primaryDeficit > 0
-        ? `Còn thiếu ${fmtNum(primaryDeficit)} ${primaryDef.unit} ${primaryDef.labelVi} · Đề xuất ${finalCalc.servingDisplayLabel} bổ sung ${fmtNum(providedAmount)} ${primaryDef.unit} ${primaryDef.shortLabel}`
-        : `Bổ sung ${fmtNum(providedAmount)} ${primaryDef.unit} ${primaryDef.labelVi} (${allowance.doseDescription})`;
+    const reason = `Còn thiếu ${fmtNum(primaryDeficit)} ${primaryDef.unit} ${primaryDef.labelVi} · Đề xuất ${finalCalc.servingDisplayLabel} bổ sung ${fmtNum(providedAmount)} ${primaryDef.unit} ${primaryDef.shortLabel}`;
 
     results.push({
       product,

@@ -16,6 +16,7 @@ import {
   evaluateLynaProductSuitability,
   getAgeBasedLynaDoseRule,
   getLynaMicronutrientHighlights,
+  validateLynaServingLimit,
 } from '../../lib/lyna/lynaProductEngine';
 import { formatMicronutrientAmount } from '../../lib/micronutrients/micronutrientEngine';
 import { MealTypeId, UserFoodPreferences } from '../../types/diary';
@@ -43,6 +44,8 @@ interface LynaProductPreviewModalProps {
   currentDayFattyAcids?: DailyFattyAcidsSummary | null;
   existingSameDayServings: number;
   existingSameDayMealLabels: string[];
+  /** When editing an existing item, pass its current contribution to combined daily total so only delta counts */
+  existingItemContributionInCombined?: number;
   profile: UserProfile;
   preferences: UserFoodPreferences;
   isDateFuture?: boolean;
@@ -76,6 +79,7 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   currentDayFattyAcids,
   existingSameDayServings,
   existingSameDayMealLabels,
+  existingItemContributionInCombined = 0,
   profile,
   preferences,
   isDateFuture = false,
@@ -92,26 +96,50 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   useEffect(() => {
     if (isOpen && product) {
       const rule = getAgeBasedLynaDoseRule(product, profile.age);
-      const defaultDose =
+      const otherUsed = Math.max(
+        0,
+        Math.round((existingSameDayServings - existingItemContributionInCombined) * 100) / 100
+      );
+      const remainingForAction = rule.eligibleByAge
+        ? Math.max(0, Math.round((rule.maxDailyServings - otherUsed) * 100) / 100)
+        : 0;
+      const maxAllowedNow = rule.eligibleByAge
+        ? Math.max(0, Math.round(Math.min(rule.perDoseServings, remainingForAction) * 100) / 100)
+        : 0;
+
+      const rawDefault =
         initialServings ??
         (rule.eligibleByAge && rule.perDoseServings > 0
           ? rule.perDoseServings
           : product.defaultServings);
+      const clampedDefault =
+        maxAllowedNow >= product.minServings
+          ? Math.min(rawDefault, maxAllowedNow)
+          : product.minServings;
+
       setSelectedMealType(initialMealType);
-      setServings(defaultDose);
+      setServings(clampedDefault);
       setLogMixingWater(false);
       setMixingWaterMl(
         product.id === 'lyna-ultra-colostrum'
-          ? defaultDose <= 0.5
+          ? clampedDefault <= 0.5
             ? 50
-            : defaultDose <= 1
+            : clampedDefault <= 1
             ? 100
             : 150
           : product.hydrationSpec?.mixingPresets[0]?.waterMl ?? 150
       );
       setErrorMsg(null);
     }
-  }, [isOpen, product, initialMealType, initialServings, profile.age]);
+  }, [
+    isOpen,
+    product,
+    initialMealType,
+    initialServings,
+    profile.age,
+    existingSameDayServings,
+    existingItemContributionInCombined,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -197,15 +225,22 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
     deltaF !== null ? r1(Math.max(0, (currentDayTotals.fatG ?? 0) + deltaF)) : currentDayTotals.fatG;
 
   const ageDoseRule = getAgeBasedLynaDoseRule(product, profile.age);
-  const effectiveMaxDaily =
-    ageDoseRule.eligibleByAge && ageDoseRule.maxDailyServings > 0
-      ? ageDoseRule.maxDailyServings
-      : product.maxDailyRecommendedServings;
-  const projectedDailyServings = r1(
-    Math.max(0, existingSameDayServings - oldServingsForDelta) + calc.servings
-  );
-  const exceedsRecommendedDaily = projectedDailyServings > effectiveMaxDaily + 0.01;
+  const limitCheck = validateLynaServingLimit({
+    product,
+    age: profile.age,
+    requestedServings: servings,
+    combinedUsedToday: existingSameDayServings,
+    existingItemContributionInCombined:
+      mode === 'planner_edit' ? existingItemContributionInCombined : 0,
+  });
+  const effectiveMaxDaily = limitCheck.maxDaily;
+  const maxAllowedForInput = Math.max(product.minServings, limitCheck.maxAllowedForThisAction);
+  const projectedDailyServings = limitCheck.projectedDailyTotal;
   const hasMultipleSameDay = existingSameDayServings > 0 && mode !== 'planner_edit';
+  const isOmegaSplitChoice =
+    product.productRole === 'omega3_supplement' &&
+    limitCheck.maxAllowedForThisAction >= 2 &&
+    Math.abs(servings - 1) < 0.01;
 
   const currentDhaEpa = currentDayFattyAcids?.dhaPlusEpaMg ?? 0;
   const oldDhaEpa = oldCalc?.fattyAcids.dhaPlusEpaMg ?? 0;
@@ -226,6 +261,7 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
     isTargetSkipped ||
     isTargetCompleted ||
     suitability.blockedByVerifiedAllergy ||
+    !limitCheck.ok ||
     (mode === 'diary_add' && isDateFuture) ||
     !Number.isFinite(servings) ||
     servings <= 0;
@@ -412,7 +448,8 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                     Math.max(product.minServings, r1(v - product.servingStep))
                   )
                 }
-                className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700"
+                disabled={servings <= product.minServings + 0.001}
+                className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 disabled:opacity-40"
                 aria-label="Giảm khẩu phần"
               >
                 <Minus className="w-4 h-4" />
@@ -420,24 +457,28 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
               <input
                 type="number"
                 min={product.minServings}
-                max={product.maxServings}
+                max={maxAllowedForInput}
                 step={product.servingStep}
                 value={servings}
                 onChange={(e) => {
                   const val = Number(e.target.value);
-                  if (Number.isFinite(val)) setServings(val);
+                  if (Number.isFinite(val)) {
+                    setServings(val);
+                    setErrorMsg(null);
+                  }
                 }}
                 className="w-24 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center text-sm font-bold text-slate-900"
                 aria-label={`Số ${product.servingUnitShort}`}
               />
               <button
                 type="button"
+                disabled={servings >= limitCheck.maxAllowedForThisAction - 0.001}
                 onClick={() =>
                   setServings((v) =>
-                    Math.min(effectiveMaxDaily, r1(v + product.servingStep))
+                    Math.min(limitCheck.maxAllowedForThisAction, r1(v + product.servingStep))
                   )
                 }
-                className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700"
+                className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 disabled:opacity-40"
                 aria-label="Tăng khẩu phần"
               >
                 <Plus className="w-4 h-4" />
@@ -447,30 +488,87 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
               </span>
             </div>
 
-            {/* Same-day cumulative dose check (Section 5.7) */}
-            {(hasMultipleSameDay || exceedsRecommendedDaily) && (
+            {/* Explicit user choice for Omega-3 S2/S3: 2 capsules once (label default) vs 1+1 user split */}
+            {product.productRole === 'omega3_supplement' && limitCheck.maxAllowedForThisAction >= 2 && (
+              <div className="space-y-1.5 pt-1">
+                <span className="text-[11px] font-semibold text-slate-600 block">
+                  Cách dùng trong ngày:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setServings(2)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      Math.abs(servings - 2) < 0.01
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#176B57]'
+                    }`}
+                  >
+                    2 viên · 1 lần/ngày (mặc định theo nhãn)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setServings(1)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      Math.abs(servings - 1) < 0.01
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#176B57]'
+                    }`}
+                  >
+                    1 viên · Tự chọn chia 2 bữa
+                  </button>
+                </div>
+                {isOmegaSplitChoice && (
+                  <p className="text-[11px] text-[#176B57] font-medium">
+                    Lựa chọn của bạn: chia 2 viên thành 2 bữa khác nhau (1 viên/bữa). Sau khi lưu sẽ
+                    còn 1 viên để chọn cho bữa khác trong ngày.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Same-day remaining allowance & strict limit feedback */}
+            <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-1">
+              <span>
+                Tối đa cho lần này:{' '}
+                <strong className="text-slate-900">
+                  {limitCheck.maxAllowedForThisAction.toLocaleString('vi-VN')}{' '}
+                  {product.servingUnitShort}
+                </strong>{' '}
+                (Còn lại trong ngày:{' '}
+                <strong className="text-[#176B57]">
+                  {limitCheck.remainingForThisAction.toLocaleString('vi-VN')}/
+                  {effectiveMaxDaily.toLocaleString('vi-VN')} {product.servingUnitShort}
+                </strong>
+                )
+              </span>
+            </div>
+
+            {(hasMultipleSameDay || !limitCheck.ok) && (
               <div
                 className={`rounded-lg border px-3 py-2 text-[11px] space-y-0.5 ${
-                  exceedsRecommendedDaily
-                    ? 'bg-[#E5AD52]/15 border-[#E5AD52]/60 text-[#8c5d12]'
+                  !limitCheck.ok
+                    ? 'bg-[#C76C58]/10 border-[#C76C58]/50 text-[#9a4635]'
                     : 'bg-white border-slate-200 text-slate-700'
                 }`}
               >
                 <p className="font-semibold">
-                  Tổng khẩu phần dự kiến trong ngày {date}:{' '}
+                  Tổng khẩu phần ngày {date} (Nhật ký + Thực đơn chưa ghi):{' '}
                   <strong>
-                    {projectedDailyServings.toLocaleString('vi-VN')} {product.servingUnitShort}
+                    {projectedDailyServings.toLocaleString('vi-VN')}/
+                    {effectiveMaxDaily.toLocaleString('vi-VN')} {product.servingUnitShort}
                   </strong>
                   {existingSameDayMealLabels.length > 0 &&
-                    ` (đã có ở ${existingSameDayMealLabels.join(', ')})`}
+                    ` (hiện có: ${existingSameDayMealLabels.join(', ')})`}
                 </p>
-                <p>
-                  Đề xuất theo độ tuổi ({profile.age} tuổi):{' '}
-                  <strong>{ageDoseRule.doseDescription}</strong>
-                  {exceedsRecommendedDaily
-                    ? ` — Đang vượt mức tối đa ${effectiveMaxDaily.toLocaleString('vi-VN')} ${product.servingUnitShort}/ngày, vui lòng kiểm tra lại.`
-                    : ''}
-                </p>
+                {!limitCheck.ok && limitCheck.error ? (
+                  <p className="font-semibold">{limitCheck.error}</p>
+                ) : (
+                  <p>
+                    Đề xuất theo độ tuổi ({profile.age} tuổi):{' '}
+                    <strong>{ageDoseRule.doseDescription}</strong>
+                  </p>
+                )}
               </div>
             )}
           </div>

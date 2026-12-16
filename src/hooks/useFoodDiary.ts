@@ -30,7 +30,11 @@ import {
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
 import { getLynaProductById } from '../data/lynaProducts';
-import { createMealItemFromLynaProduct } from '../lib/lyna/lynaProductEngine';
+import {
+  countCombinedDailyLynaServings,
+  createMealItemFromLynaProduct,
+  validateLynaServingLimit,
+} from '../lib/lyna/lynaProductEngine';
 import { LynaProduct } from '../types/lynaProduct';
 import { generateDailyInsights } from '../lib/diary/insightsEngine';
 import { generateFoodRecommendations } from '../lib/diary/recommendationEngine';
@@ -584,6 +588,27 @@ export function useFoodDiary(
         return { ok: false, error: eligibility.error };
       }
 
+      // Enforce per-meal & unified daily cap (Diary + unlinked active MealPlan items)
+      const mealPlanDay = mealPlanRef.current?.days.find((d) => d.date === targetDate) ?? null;
+      const combinedUsage = countCombinedDailyLynaServings({
+        date: targetDate,
+        productId: params.product.id,
+        diary: currentBase,
+        mealPlanDay,
+      });
+      const limitCheck = validateLynaServingLimit({
+        product: params.product,
+        age: profile.age,
+        requestedServings: params.servings,
+        combinedUsedToday: combinedUsage.totalServings,
+      });
+      if (!limitCheck.ok) {
+        return {
+          ok: false,
+          error: limitCheck.error ?? 'Vượt giới hạn khẩu phần sản phẩm Lyna trong ngày.',
+        };
+      }
+
       const confirmedMixingWaterMl =
         params.product.hydrationSpec?.isPowderMixDrink &&
         typeof params.mixingWaterMl === 'number' &&
@@ -663,13 +688,49 @@ export function useFoodDiary(
   );
 
   const updateLynaDiaryItemServings = useCallback(
-    (mealType: MealTypeId, itemId: string, newServings: number) => {
-      if (!Number.isFinite(newServings) || newServings <= 0) return;
+    (
+      mealType: MealTypeId,
+      itemId: string,
+      newServings: number
+    ): { ok: boolean; error?: string } => {
+      if (!Number.isFinite(newServings) || newServings <= 0) {
+        return { ok: false, error: 'Khẩu phần sản phẩm phải lớn hơn 0.' };
+      }
+      const curDiary = diariesRef.current[selectedDate] ?? activeDiary;
+      const meal = curDiary.meals.find((m) => m.mealType === mealType);
+      const targetItem = meal?.items.find((it) => it.id === itemId);
+      if (!targetItem?.lynaProductSnapshot) {
+        return { ok: false, error: 'Không tìm thấy sản phẩm Lyna cần chỉnh khẩu phần.' };
+      }
+      const prod = getLynaProductById(targetItem.foodId);
+      if (prod) {
+        const mealPlanDay = mealPlanRef.current?.days.find((d) => d.date === selectedDate) ?? null;
+        const combinedUsage = countCombinedDailyLynaServings({
+          date: selectedDate,
+          productId: prod.id,
+          diary: curDiary,
+          mealPlanDay,
+        });
+        const limitCheck = validateLynaServingLimit({
+          product: prod,
+          age: profile.age,
+          requestedServings: newServings,
+          combinedUsedToday: combinedUsage.totalServings,
+          existingItemContributionInCombined: targetItem.lynaProductSnapshot.servings,
+        });
+        if (!limitCheck.ok) {
+          return {
+            ok: false,
+            error: limitCheck.error ?? 'Vượt giới hạn khẩu phần sản phẩm Lyna.',
+          };
+        }
+      }
       mutateSelectedDiary(selectedDate, (base) =>
         updateLynaMealItemServings(base, mealType, itemId, newServings)
       );
+      return { ok: true };
     },
-    [selectedDate, mutateSelectedDiary]
+    [selectedDate, activeDiary, profile.age, mutateSelectedDiary]
   );
 
   const updateItemWeight = useCallback(
@@ -1615,13 +1676,15 @@ export function useFoodDiary(
         mealType: params.mealType,
         product: params.product,
         servings: params.servings,
+        profileAge: profile.age,
+        diaryForDate: diariesRef.current[params.date] ?? null,
       });
       if (!res.ok) return { ok: false, error: res.error };
       mealPlanRef.current = res.mealPlan;
       setMealPlan(res.mealPlan);
       return { ok: true };
     },
-    []
+    [profile.age]
   );
 
   const updateLynaMealPlanItemServings = useCallback(
@@ -1639,13 +1702,15 @@ export function useFoodDiary(
         mealType: params.mealType,
         stableItemId: params.stableItemId,
         newServings: params.newServings,
+        profileAge: profile.age,
+        diaryForDate: diariesRef.current[params.date] ?? null,
       });
       if (!res.ok) return { ok: false, error: res.error };
       mealPlanRef.current = res.mealPlan;
       setMealPlan(res.mealPlan);
       return { ok: true };
     },
-    []
+    [profile.age]
   );
 
   const removeItemFromMealPlan = useCallback(
@@ -1857,6 +1922,34 @@ export function useFoodDiary(
       }
 
       const lynaProduct = isLynaItem ? getLynaProductById(plannedItem.foodId) : null;
+      if (isLynaItem && lynaProduct) {
+        const actualServings =
+          params.actualServings ??
+          plannedItem.lynaProductSnapshot?.servings ??
+          lynaProduct.defaultServings;
+        const combinedUsage = countCombinedDailyLynaServings({
+          date: params.date,
+          productId: lynaProduct.id,
+          diary: baseDiary,
+          mealPlanDay: day,
+        });
+        const existingPlannedContribution =
+          meal.status !== 'skipped' ? plannedItem.lynaProductSnapshot?.servings ?? 0 : 0;
+        const limitCheck = validateLynaServingLimit({
+          product: lynaProduct,
+          age: profile.age,
+          requestedServings: actualServings,
+          combinedUsedToday: combinedUsage.totalServings,
+          existingItemContributionInCombined: existingPlannedContribution,
+        });
+        if (!limitCheck.ok) {
+          return {
+            ok: false,
+            error: limitCheck.error ?? 'Khẩu phần thực tế vượt giới hạn sản phẩm Lyna trong ngày.',
+          };
+        }
+      }
+
       const confirmedMixingWaterMl =
         lynaProduct?.hydrationSpec?.isPowderMixDrink &&
         typeof params.mixingWaterMl === 'number' &&

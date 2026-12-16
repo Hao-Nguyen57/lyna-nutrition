@@ -14,7 +14,9 @@ import { shiftDateString } from '../lib/diary/dateUtils';
 import { DailyDiarySummary, MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
 import {
-  countDailyLynaServingsInDiary,
+  countCombinedDailyLynaServings,
+  getCombinedUsedTodayByProductId,
+  resolveDailyLynaAllowance,
   summarizeDailyFattyAcidsFromDiary,
 } from '../lib/lyna/lynaProductEngine';
 import {
@@ -34,6 +36,7 @@ import {
 } from '../types/diary';
 import { Food } from '../types/food';
 import { LynaProduct } from '../types/lynaProduct';
+import { MealPlan } from '../types/mealPlan';
 import { UserProfile } from '../types/user';
 import {
   BeverageTypeId,
@@ -79,6 +82,7 @@ interface FoodDiaryPageProps {
   onChangeMacroDisplayMode: (mode: 'grams' | 'kcal' | 'percent') => void;
   onOpenMacroAdjust?: () => void;
   hasMealPlan?: boolean;
+  mealPlan?: MealPlan | null;
   mealPlanDurationDays?: number | null;
   onOpenMealPlanner?: (date?: string) => void;
   onAddFood: (params: {
@@ -106,7 +110,7 @@ interface FoodDiaryPageProps {
     mealType: MealTypeId,
     itemId: string,
     newServings: number
-  ) => void;
+  ) => { ok: boolean; error?: string } | void;
   onHideLynaProduct?: (productId: string) => void;
   onToggleHideLynaSuggestions?: () => void;
   onResetHiddenLynaProducts?: () => void;
@@ -196,6 +200,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   onChangeMacroDisplayMode,
   onOpenMacroAdjust,
   hasMealPlan = false,
+  mealPlan = null,
   mealPlanDurationDays = null,
   onOpenMealPlanner,
   onAddFood,
@@ -309,9 +314,29 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
     [activeDiary]
   );
 
+  const mealPlanDayForDate = useMemo(
+    () => mealPlan?.days.find((d) => d.date === selectedDate) ?? null,
+    [mealPlan, selectedDate]
+  );
+
+  const combinedUsedTodayByProductId = useMemo(
+    () =>
+      getCombinedUsedTodayByProductId({
+        date: selectedDate,
+        diary: activeDiary,
+        mealPlanDay: mealPlanDayForDate,
+      }),
+    [selectedDate, activeDiary, mealPlanDayForDate]
+  );
+
   const lynaSameDayUsage = lynaPreviewTarget
-    ? countDailyLynaServingsInDiary(activeDiary, lynaPreviewTarget.product.id)
-    : { totalServings: 0, mealLabels: [] };
+    ? countCombinedDailyLynaServings({
+        date: selectedDate,
+        productId: lynaPreviewTarget.product.id,
+        diary: activeDiary,
+        mealPlanDay: mealPlanDayForDate,
+      })
+    : { totalServings: 0, diaryLoggedServings: 0, unlinkedPlannedServings: 0, mealLabels: [] };
 
   return (
     <div className="space-y-6 pb-14 lg:pb-0">
@@ -725,6 +750,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         output={activeRecommendations}
         profile={profile}
         diary={activeDiary}
+        mealPlanDay={mealPlanDayForDate}
         summary={activeSummary}
         allFoods={allFoods}
         preferences={preferences}
@@ -813,54 +839,72 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               </button>
             </div>
             <div className="space-y-2">
-              {LYNA_PRODUCTS.map((prod) => (
-                <div
-                  key={prod.id}
-                  className="rounded-xl border border-slate-200/80 bg-[#F3F8F6]/60 p-3 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {prod.imageUrl && (
-                      <img
-                        src={prod.imageUrl}
-                        alt={prod.imageCaption}
-                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                        {prod.name}
-                      </p>
-                      <p className="text-[11px] text-slate-600 truncate">
-                        {prod.servingBasisLabel}
-                      </p>
+              {LYNA_PRODUCTS.map((prod) => {
+                const usedToday = combinedUsedTodayByProductId[prod.id] ?? 0;
+                const allowance = resolveDailyLynaAllowance(prod, profile.age, usedToday);
+                const blockedByLimit = !allowance.eligibleByAge || allowance.isDailyMaxReached;
+                return (
+                  <div
+                    key={prod.id}
+                    className="rounded-xl border border-slate-200/80 bg-[#F3F8F6]/60 p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {prod.imageUrl && (
+                        <img
+                          src={prod.imageUrl}
+                          alt={prod.imageCaption}
+                          className="w-10 h-10 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                          {prod.name}
+                        </p>
+                        <p className="text-[11px] text-slate-600 truncate">
+                          {!allowance.eligibleByAge
+                            ? allowance.doseDescription
+                            : allowance.isDailyMaxReached
+                            ? `Đã đủ ${allowance.usedTodayServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort}/ngày`
+                            : `Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} trong ngày · Mặc định ${allowance.suggestedServingsForNextMeal.toLocaleString('vi-VN')} ${prod.servingUnitShort}/lần`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mt = lynaPickerMeal;
+                          setLynaPickerMeal(null);
+                          setLynaDetailTarget({ product: prod, mealType: mt });
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
+                      >
+                        Chi tiết
+                      </button>
+                      <button
+                        type="button"
+                        disabled={blockedByLimit}
+                        onClick={() => {
+                          const mt = lynaPickerMeal;
+                          setLynaPickerMeal(null);
+                          setLynaPreviewTarget({
+                            product: prod,
+                            mealType: mt,
+                            initialServings: allowance.suggestedServingsForNextMeal,
+                          });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#176B57] text-white text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {!allowance.eligibleByAge
+                          ? 'Chưa phù hợp tuổi'
+                          : allowance.isDailyMaxReached
+                          ? 'Đã đủ ngày'
+                          : 'Chọn'}
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const mt = lynaPickerMeal;
-                        setLynaPickerMeal(null);
-                        setLynaDetailTarget({ product: prod, mealType: mt });
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
-                    >
-                      Chi tiết
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const mt = lynaPickerMeal;
-                        setLynaPickerMeal(null);
-                        setLynaPreviewTarget({ product: prod, mealType: mt });
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#176B57] text-white text-[11px] font-semibold"
-                    >
-                      Chọn
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

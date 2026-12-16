@@ -228,6 +228,45 @@ export interface LynaDailyAllowance {
   doseDescription: string;
 }
 
+export interface CombinedDailyLynaUsage {
+  totalServings: number;
+  diaryLoggedServings: number;
+  unlinkedPlannedServings: number;
+  mealLabels: string[];
+}
+
+export interface LynaServingLimitValidation {
+  ok: boolean;
+  error: string | null;
+  eligibleByAge: boolean;
+  maxPerMeal: number;
+  maxDaily: number;
+  otherItemsUsed: number;
+  remainingForThisAction: number;
+  maxAllowedForThisAction: number;
+  projectedDailyTotal: number;
+}
+
+export type MicronutrientDeficitStateId =
+  | 'reference_disabled'
+  | 'insufficient_data'
+  | 'below_target'
+  | 'met_or_exceeded';
+
+export interface MicronutrientDeficitEvaluation {
+  nutrientId: MicronutrientId;
+  labelVi: string;
+  shortLabel: string;
+  unit: string;
+  state: MicronutrientDeficitStateId;
+  targetValue: number | null;
+  totalKnown: number | null;
+  deficitAmount: number | null;
+  coveredItemCount: number;
+  totalItemCount: number;
+  reason: string;
+}
+
 export interface LynaMicronutrientRecommendation {
   product: LynaProduct;
   suggestedServings: number;

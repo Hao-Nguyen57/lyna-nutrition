@@ -8,9 +8,11 @@ import {
 } from '../../data/micronutrientDefinitions';
 import { LynaProduct } from '../../types/lynaProduct';
 import {
+  countCombinedDailyLynaServings,
   createPlannedItemFromLynaProduct,
   rescaleLynaPlannedItem,
   summarizeDailyFattyAcidsFromPlanDay,
+  validateLynaServingLimit,
 } from '../lyna/lynaProductEngine';
 import { DATA_SOURCE_MAP_V3 } from '../../data/sourcesV3';
 import {
@@ -2566,8 +2568,10 @@ export function addLynaProductToPlannedMeal(params: {
   mealType: MealTypeId;
   product: LynaProduct;
   servings: number;
+  profileAge?: number;
+  diaryForDate?: DailyDiary | null;
 }): { ok: boolean; error?: string; mealPlan: MealPlan; addedItem?: PlannedMealItem } {
-  const { mealPlan, date, mealType, product, servings } = params;
+  const { mealPlan, date, mealType, product, servings, profileAge, diaryForDate } = params;
   if (!Number.isFinite(servings) || servings <= 0) {
     return { ok: false, error: 'Khẩu phần sản phẩm phải lớn hơn 0.', mealPlan };
   }
@@ -2580,6 +2584,27 @@ export function addLynaProductToPlannedMeal(params: {
     return {
       ok: false,
       error: `${meal.label} đang ở trạng thái bỏ bữa. Vui lòng chọn một bữa đang hoạt động hoặc khôi phục bữa trước khi thêm sản phẩm Lyna.`,
+      mealPlan,
+    };
+  }
+
+  const effectiveAge = profileAge ?? mealPlan.profileSnapshot.age;
+  const combined = countCombinedDailyLynaServings({
+    date,
+    productId: product.id,
+    diary: diaryForDate,
+    mealPlanDay: day,
+  });
+  const limitCheck = validateLynaServingLimit({
+    product,
+    age: effectiveAge,
+    requestedServings: servings,
+    combinedUsedToday: combined.totalServings,
+  });
+  if (!limitCheck.ok) {
+    return {
+      ok: false,
+      error: limitCheck.error ?? 'Vượt giới hạn khẩu phần sản phẩm Lyna trong ngày.',
       mealPlan,
     };
   }
@@ -2624,8 +2649,10 @@ export function updateLynaProductServingsInMealPlan(params: {
   mealType: MealTypeId;
   stableItemId: string;
   newServings: number;
+  profileAge?: number;
+  diaryForDate?: DailyDiary | null;
 }): { ok: boolean; error?: string; mealPlan: MealPlan } {
-  const { mealPlan, date, mealType, stableItemId, newServings } = params;
+  const { mealPlan, date, mealType, stableItemId, newServings, profileAge, diaryForDate } = params;
   if (!Number.isFinite(newServings) || newServings <= 0) {
     return { ok: false, error: 'Khẩu phần sản phẩm phải lớn hơn 0.', mealPlan };
   }
@@ -2634,6 +2661,46 @@ export function updateLynaProductServingsInMealPlan(params: {
   const item = meal?.items.find((it) => it.stableItemId === stableItemId);
   if (!day || !meal || !item || !item.lynaProductSnapshot) {
     return { ok: false, error: 'Không tìm thấy sản phẩm Lyna cần chỉnh khẩu phần.', mealPlan };
+  }
+
+  const product = getLynaProductById(item.foodId);
+  if (product) {
+    const effectiveAge = profileAge ?? mealPlan.profileSnapshot.age;
+    const combined = countCombinedDailyLynaServings({
+      date,
+      productId: product.id,
+      diary: diaryForDate,
+      mealPlanDay: day,
+    });
+    // Check whether this planned item currently contributes to combinedUsedToday
+    // (unlinked items in active meals contribute their current servings; linked items already count via Diary)
+    const isLinkedInDiary =
+      Boolean(item.diaryEntryId) &&
+      Boolean(
+        diaryForDate?.meals.some((m) =>
+          m.items.some((di) => di.id === item.diaryEntryId || di.plannedItemId === item.stableItemId)
+        )
+      );
+    const existingContribution =
+      meal.status !== 'skipped' && !isLinkedInDiary
+        ? item.lynaProductSnapshot.servings
+        : 0;
+    const limitCheck = validateLynaServingLimit({
+      product,
+      age: effectiveAge,
+      requestedServings: newServings,
+      combinedUsedToday: isLinkedInDiary ? item.lynaProductSnapshot.servings : combined.totalServings,
+      existingItemContributionInCombined: isLinkedInDiary
+        ? item.lynaProductSnapshot.servings
+        : existingContribution,
+    });
+    if (!limitCheck.ok) {
+      return {
+        ok: false,
+        error: limitCheck.error ?? 'Vượt giới hạn khẩu phần sản phẩm Lyna.',
+        mealPlan,
+      };
+    }
   }
 
   return {

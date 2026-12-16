@@ -189,6 +189,7 @@ export function App() {
           }
           onOpenMacroAdjust={handleSwitchToMacroAdjust}
           hasMealPlan={Boolean(diaryState.mealPlan)}
+          mealPlan={diaryState.mealPlan}
           mealPlanDurationDays={diaryState.mealPlan?.durationDays ?? null}
           onOpenMealPlanner={handleOpenMealPlanner}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
@@ -286,6 +287,7 @@ export function App() {
           isSelectedDateFuture={diaryState.isSelectedDateFuture}
           diaries={diaryState.diaries}
           activeDiary={diaryState.activeDiary}
+          mealPlan={diaryState.mealPlan}
           activeSummary={diaryState.activeMicronutrientSummary}
           activeHydrationSummary={diaryState.activeHydrationSummary}
           allFoods={diaryState.allFoods}

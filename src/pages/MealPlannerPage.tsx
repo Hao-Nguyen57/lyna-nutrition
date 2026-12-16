@@ -43,8 +43,9 @@ import { getLynaProductById, LYNA_PRODUCTS } from '../data/lynaProducts';
 import { isFutureDateString } from '../lib/diary/dateUtils';
 import { MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
 import {
-  countDailyLynaServingsInPlanDay,
+  countCombinedDailyLynaServings,
   getAgeBasedLynaDoseRule,
+  getCombinedUsedTodayByProductId,
   resolveDailyLynaAllowance,
 } from '../lib/lyna/lynaProductEngine';
 import {
@@ -72,7 +73,7 @@ import {
   UserFoodPreferences,
 } from '../types/diary';
 import { Food } from '../types/food';
-import { LynaProduct, LynaProductId } from '../types/lynaProduct';
+import { LynaProduct } from '../types/lynaProduct';
 import {
   MealPlan,
   MealPlanDurationDays,
@@ -510,13 +511,42 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
   }));
 
   const lynaSameDayUsage = lynaPreviewState
-    ? countDailyLynaServingsInPlanDay(selectedDay, lynaPreviewState.product.id)
-    : { totalServings: 0, mealLabels: [] };
+    ? countCombinedDailyLynaServings({
+        date: selectedDay.date,
+        productId: lynaPreviewState.product.id,
+        diary: diaryForSelectedDate,
+        mealPlanDay: selectedDay,
+      })
+    : { totalServings: 0, diaryLoggedServings: 0, unlinkedPlannedServings: 0, mealLabels: [] };
 
-  const usedTodayByProductId: Partial<Record<LynaProductId, number>> = {};
-  for (const prod of LYNA_PRODUCTS) {
-    usedTodayByProductId[prod.id] = countDailyLynaServingsInPlanDay(selectedDay, prod.id).totalServings;
-  }
+  const editingItemContribution = (() => {
+    if (
+      !lynaPreviewState ||
+      lynaPreviewState.mode !== 'planner_edit' ||
+      !lynaPreviewState.editStableItemId
+    ) {
+      return 0;
+    }
+    const m = selectedDay.meals.find((x) => x.mealType === lynaPreviewState.mealType);
+    const it = m?.items.find((x) => x.stableItemId === lynaPreviewState.editStableItemId);
+    if (!m || !it?.lynaProductSnapshot) return 0;
+    const isLinkedInDiary =
+      Boolean(it.diaryEntryId) &&
+      Boolean(
+        diaryForSelectedDate?.meals.some((dm) =>
+          dm.items.some((di) => di.id === it.diaryEntryId || di.plannedItemId === it.stableItemId)
+        )
+      );
+    // Unlinked active planned items contribute their current servings to combined total;
+    // linked items are counted via Diary, so editing the planned copy shouldn't double-count
+    return m.status !== 'skipped' && !isLinkedInDiary ? it.lynaProductSnapshot.servings : 0;
+  })();
+
+  const usedTodayByProductId = getCombinedUsedTodayByProductId({
+    date: selectedDay.date,
+    diary: diaryForSelectedDate,
+    mealPlanDay: selectedDay,
+  });
 
   const remainingSuggestableLynaProducts = LYNA_PRODUCTS.filter((p) => {
     if ((preferences.hiddenLynaProductIds ?? []).includes(p.id)) return false;
@@ -1535,7 +1565,12 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                         const lynaProd = isLynaItem ? getLynaProductById(item.foodId) : null;
                         const lynaDailyInfo =
                           isLynaItem && lynaProd
-                            ? countDailyLynaServingsInPlanDay(selectedDay, lynaProd.id)
+                            ? countCombinedDailyLynaServings({
+                                date: selectedDay.date,
+                                productId: lynaProd.id,
+                                diary: diaryForSelectedDate,
+                                mealPlanDay: selectedDay,
+                              })
                             : null;
 
                         return (
@@ -1849,6 +1884,8 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
         mealLabel={confirmEatenTarget?.mealLabel ?? ''}
         items={confirmEatenTarget?.items ?? []}
         diaryForDate={diaryForSelectedDate}
+        mealPlanDay={selectedDay}
+        profileAge={profile.age}
         isFutureDate={isSelectedDayFuture}
         onClose={() => setConfirmEatenTarget(null)}
         onConfirmItems={(entries) => {
@@ -1907,6 +1944,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
         currentDayFattyAcids={daySummary.fattyAcids}
         existingSameDayServings={lynaSameDayUsage.totalServings}
         existingSameDayMealLabels={lynaSameDayUsage.mealLabels}
+        existingItemContributionInCombined={editingItemContribution}
         profile={profile}
         preferences={preferences}
         onClose={() => setLynaPreviewState(null)}

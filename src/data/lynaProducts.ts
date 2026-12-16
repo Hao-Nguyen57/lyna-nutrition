@@ -39,7 +39,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     servingUnit: 'muỗng',
     servingUnitShort: 'muỗng',
     servingBasisLabel:
-      '1 muỗng = 10 g bột · 1,5 muỗng = 16 g bột (1 khẩu phần nhãn · 25 khẩu phần / hộp 400 g)',
+      'Quy ước 1 muỗng = 10 g bột · 1,5 muỗng = 15 g bột (tính tuyến tính theo bảng nhãn 16 g / 100 g · hộp 400 g)',
     defaultServings: 1.5,
     minServings: 0.5,
     maxServings: 3,
@@ -49,7 +49,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     internalWeightGPerUnit: 10,
     servingsPerPackage: 25,
     dailyRecommendedText:
-      'Trẻ 3–12 tuổi: 1 muỗng (10 g)/lần, tối đa 2 muỗng/ngày; Trên 12 tuổi: 1,5 muỗng (16 g)/lần, tối đa 3 muỗng/ngày',
+      'Trẻ 3–12 tuổi: tối đa 1 muỗng (10 g)/lần, tối đa 2 muỗng/ngày; Trên 12 tuổi: tối đa 1,5 muỗng (15 g)/lần, tối đa 3 muỗng/ngày',
     maxDailyRecommendedServings: 3,
     perServingUnit: {
       energyKj: 208,
@@ -299,7 +299,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
       waterTemperatureWarning:
         'Pha với nước nguội (< 30°C), không dùng nước ấm trên 30°C hoặc nước sôi.',
       scoopGramConfirmationNote:
-        'Quy đổi áp dụng: 1 muỗng = 10 g bột (trẻ 3–12 tuổi: tối đa 2 muỗng/ngày); 1,5 muỗng = 16 g bột chuẩn nhãn (trên 12 tuổi: tối đa 3 muỗng/ngày).',
+        'Quy ước đồng nhất trong toàn ứng dụng: 1 muỗng = 10 g bột (trẻ 3–12 tuổi: tối đa 1 muỗng = 10 g/lần, 2 muỗng/ngày; trên 12 tuổi: tối đa 1,5 muỗng = 15 g/lần, 3 muỗng/ngày).',
       beverageVolumeSeparationNote:
         'Tách riêng lượng bột (g) và lượng nước nguội dùng để pha (mL). Không mặc định thể tích đồ uống sau pha bằng nước tinh khiết và không cộng trùng giữa bữa ăn và mục Nước uống.',
       mixingPresets: [
@@ -345,8 +345,8 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     servingUnit: 'viên',
     servingUnitShort: 'viên',
     servingBasisLabel:
-      'Khẩu phần chuẩn 2 viên/ngày (có thể tách 1 viên/lần × 2 bữa · Hộp 60 viên × 1.450 mg)',
-    defaultServings: 1,
+      'Khẩu phần chuẩn trên nhãn: 2 viên 1 lần/ngày (có thể tự chọn chia 2 bữa × 1 viên · Hộp 60 viên × 1.450 mg)',
+    defaultServings: 2,
     minServings: 1,
     maxServings: 2,
     servingStep: 1,
@@ -354,7 +354,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     internalWeightGPerUnit: 1.45,
     servingsPerPackage: 60,
     dailyRecommendedText:
-      'Người trưởng thành ≥ 18 tuổi: Uống 2 viên 1 lần mỗi ngày, trong hoặc sau bữa ăn (đặc biệt bữa có dầu, mỡ).',
+      'Người trưởng thành ≥ 18 tuổi: Uống 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
     maxDailyRecommendedServings: 2,
     perServingUnit: {
       // Label does NOT declare energy or macros — strictly null, NEVER 0!
@@ -468,15 +468,16 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     servingUnit: 'viên',
     servingUnitShort: 'viên',
     servingBasisLabel:
-      'Khẩu phần chuẩn 2 viên/ngày (có thể tách 1 viên/lần × 2 bữa · Hộp 60 viên × 1.450 mg)',
-    defaultServings: 1,
+      'Khẩu phần chuẩn trên nhãn: 2 viên 1 lần/ngày (có thể tự chọn chia 2 bữa × 1 viên · Hộp 60 viên × 1.450 mg)',
+    defaultServings: 2,
     minServings: 1,
     maxServings: 2,
     servingStep: 1,
     gramsPerServingUnit: null,
     internalWeightGPerUnit: 1.45,
     servingsPerPackage: 60,
-    dailyRecommendedText: 'Người trưởng thành ≥ 18 tuổi: Uống 2 viên 1 lần mỗi ngày.',
+    dailyRecommendedText:
+      'Người trưởng thành ≥ 18 tuổi: Uống 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
     maxDailyRecommendedServings: 2,
     perServingUnit: {
       // Label does NOT declare energy or macros — strictly null, NEVER 0!

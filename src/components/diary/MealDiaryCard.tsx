@@ -34,7 +34,7 @@ interface MealDiaryCardProps {
     mealType: MealTypeId,
     itemId: string,
     newServings: number
-  ) => void;
+  ) => { ok: boolean; error?: string } | void;
   onRemoveItem: (mealType: MealTypeId, itemId: string) => void;
   onDuplicateItem?: (mealType: MealTypeId, itemId: string) => void;
   onCopyPrevDay: (mealType: MealTypeId) => void;
@@ -64,6 +64,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
 }) => {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editWeight, setEditWeight] = useState<number>(100);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const agg = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot));
   const consumedKcal = agg.totals.energyKcal;
@@ -419,6 +420,9 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                       Đã ghi kèm {item.lynaProductSnapshot.mixingWaterMl} mL nước nguội pha (liên kết 1:1 mục Nước uống)
                     </p>
                   )}
+                  {isEditing && editError && (
+                    <p className="text-[11px] text-[#9a4635] font-semibold mt-1">{editError}</p>
+                  )}
                 </div>
 
                 {!isLocked && !isCompleted && (
@@ -443,11 +447,16 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                           onClick={() => {
                             if (editWeight > 0) {
                               if (isLynaItem && onUpdateLynaServings) {
-                                onUpdateLynaServings(meal.mealType, item.id, editWeight);
+                                const res = onUpdateLynaServings(meal.mealType, item.id, editWeight);
+                                if (res && !res.ok) {
+                                  setEditError(res.error ?? 'Vượt giới hạn khẩu phần sản phẩm Lyna.');
+                                  return;
+                                }
                               } else {
                                 onUpdateWeight(meal.mealType, item.id, editWeight, item.foodId);
                               }
                             }
+                            setEditError(null);
                             setEditingItemId(null);
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[#176B57] text-white text-xs font-semibold"
@@ -461,6 +470,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                           type="button"
                           onClick={() => {
                             setEditingItemId(item.id);
+                            setEditError(null);
                             setEditWeight(
                               isLynaItem
                                 ? item.lynaProductSnapshot?.servings ?? 1
