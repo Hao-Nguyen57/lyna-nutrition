@@ -3,6 +3,7 @@ import {
   MICRONUTRIENT_DEFINITIONS,
 } from '../../data/micronutrientDefinitions';
 import { DATA_SOURCE_MAP_V3 } from '../../data/sourcesV3';
+import { resolveVdd2025Omega6FromTable } from '../../data/vdd2025Reference';
 import { DailyDiary, MealTypeId } from '../../types/diary';
 import { Food } from '../../types/food';
 import {
@@ -17,6 +18,7 @@ import {
   NutrientReferenceKind,
 } from '../../types/micronutrients';
 import { ActivityLevelId, BiologicalSex, MacroRatioOverride, UserProfile } from '../../types/user';
+import { EssentialFattyAcidFoodSource } from '../diary/dietaryFilter';
 import { MEAL_TYPE_LABELS } from '../diary/diaryEngine';
 import { calculateMacroTargets, MACRO_SAFE_BOUNDS } from '../nutrition/macro';
 import { resolveLoggedItemMicronutrientEntry } from '../micronutrients/micronutrientEngine';
@@ -95,8 +97,10 @@ export interface Vdd2025MacroProposal {
     suggestedGrams: number;
     maternalExtraG: number;
     omega3G: number;
-    omega6G: number;
+    omega6G: number | null;
+    omega6Display: string;
     epaDhaMg: number | null;
+    epaDhaDisplay: string;
     saturatedFatPct: string;
     unsaturatedFatPct: string;
     transFatPct: string;
@@ -154,6 +158,33 @@ export interface Vdd2025MicronutrientTarget {
   isUlFallbackSource?: boolean;
 }
 
+export type Vdd2025EssentialFattyAcidId = 'dha_epa' | 'omega_3' | 'omega_6';
+
+export interface Vdd2025EssentialFattyAcidTarget {
+  id: Vdd2025EssentialFattyAcidId;
+  labelVi: string;
+  shortLabel: string;
+  group: 'fatty_acid';
+  unit: string;
+  kind: 'AI' | 'RNI' | 'DG';
+  /** Numeric reference point (null when unconfirmed in the loaded VDD table, e.g. Omega-6 at age 3) */
+  targetValue: number | null;
+  targetMin?: number | null;
+  targetMax?: number | null;
+  /** Formatted display value matching VDD 2025 exactly (e.g. '100–150 mg/ngày', '250 mg/ngày', '2,0 g/ngày') */
+  targetDisplay: string;
+  tableRef: string;
+  sourceLabel: string;
+  sourceVersion: string;
+  sourceScope: string;
+  isFallbackSource: boolean;
+  /** True when the loaded VDD table leaves this age unconfirmed (never borrows another age bracket) */
+  isUnconfirmedGap?: boolean;
+  roleSummary: string;
+  foodSources: EssentialFattyAcidFoodSource[];
+  note: string;
+}
+
 export interface Vdd2025ProfileRecommendations {
   classification: Vdd2025ProfileClassification;
   options: {
@@ -166,6 +197,8 @@ export interface Vdd2025ProfileRecommendations {
   trackedMicronutrients: Record<MicronutrientId, Vdd2025MicronutrientTarget>;
   /** 5 vi chất bổ sung có trong VDD 2025 (Choline, Crom, Fluo, Molypden, Clo) */
   additionalMicronutrients: Vdd2025MicronutrientTarget[];
+  /** 3 chỉ số axit béo thiết yếu khuyến nghị (DHA+EPA, Omega-3, Omega-6) theo Mục 3.5.3, Bảng 9–10 VDD 2025 */
+  essentialFattyAcids: Vdd2025EssentialFattyAcidTarget[];
 }
 
 export interface Vdd2025MealContribution {
@@ -209,6 +242,7 @@ export interface Vdd2025DailyComparisonReport {
     missingVddTargetIds?: MicronutrientId[];
   };
   items: Vdd2025NutrientIntakeComparison[];
+  essentialFattyAcids: Vdd2025EssentialFattyAcidTarget[];
   stats: {
     metCount: number;
     belowCount: number;
@@ -481,6 +515,327 @@ export function getVdd2025ReferenceEnergy(profile: UserProfile): {
 // 3. MACRO & WATER PERSONALIZED PROPOSAL (VDD 2025)
 // ============================================================================
 
+const DHA_EPA_FOOD_SOURCES: EssentialFattyAcidFoodSource[] = [
+  { id: 'efa-dha-ca-hoi', label: 'Cá hồi', linkedFoodId: 'ca-hoi-tuoi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-dha-ca-trich', label: 'Cá trích', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-dha-ca-thu', label: 'Cá thu', linkedFoodId: 'ca-thu-tuoi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-dha-ca-moi', label: 'Cá mòi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-dha-vi-tao', label: 'Dầu vi tảo giàu DHA/EPA', category: 'plant_other' },
+];
+
+const OMEGA3_FOOD_SOURCES: EssentialFattyAcidFoodSource[] = [
+  { id: 'efa-o3-ca-hoi', label: 'Cá hồi', linkedFoodId: 'ca-hoi-tuoi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-o3-ca-trich', label: 'Cá trích', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-o3-oc-cho', label: 'Quả óc chó', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o3-hat-lanh', label: 'Hạt lanh', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o3-hat-chia', label: 'Hạt chia', linkedFoodId: 'hat-chia-kho', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o3-dau-hat-cai', label: 'Dầu hạt cải', category: 'plant_oil' },
+  { id: 'efa-o3-dau-dau-nanh', label: 'Dầu đậu nành', category: 'plant_oil' },
+  { id: 'efa-o3-dau-phu', label: 'Đậu phụ', linkedFoodId: 'dau-phu-trang', category: 'plant_other' },
+];
+
+const OMEGA6_FOOD_SOURCES: EssentialFattyAcidFoodSource[] = [
+  { id: 'efa-o6-dau-dau-nanh', label: 'Dầu đậu nành', category: 'plant_oil' },
+  { id: 'efa-o6-dau-huong-duong', label: 'Dầu hướng dương', category: 'plant_oil' },
+  { id: 'efa-o6-dau-ngo', label: 'Dầu ngô', category: 'plant_oil' },
+  { id: 'efa-o6-dau-phong', label: 'Đậu phộng (lạc)', linkedFoodId: 'lac-rang', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o6-hat-huong-duong', label: 'Hạt hướng dương', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o6-hat-me', label: 'Hạt mè (vừng)', category: 'nuts_seeds', isNutOrSeed: true },
+];
+
+export function buildVdd2025EssentialFattyAcidTargets(
+  classification: Vdd2025ProfileClassification,
+  exactAge: number
+): Vdd2025EssentialFattyAcidTarget[] {
+  const { ageBracketId, ageBracketLabel, sex, sexLabel, physiologicalGroup, physiologicalLabel } =
+    classification;
+  const safeAge = Number.isFinite(exactAge) ? Math.floor(exactAge) : 28;
+  const vddSourceRecord = DATA_SOURCE_MAP_V3['vdd_2025_book'];
+  const vddSourceLabel = 'Viện Dinh dưỡng Quốc gia VN (VDD · bản PDF 224 trang)';
+  const vddSourceVersion = vddSourceRecord?.version ?? 'Phiên bản năm 2025';
+  const baseScope =
+    physiologicalGroup === 'general'
+      ? `${ageBracketLabel} · ${sexLabel}`
+      : `${physiologicalLabel} (nền ${ageBracketLabel})`;
+
+  // 1. DHA + EPA (Mục 3.5.3, tr. 33–34 VDD; nguồn thay thế FAO/WHO 2010 & EFSA 2010 khi VDD chưa tách dòng riêng)
+  let dhaTargetValue = 250;
+  let dhaMin: number | null = null;
+  let dhaMax: number | null = null;
+  let dhaDisplay = '250 mg/ngày';
+  let dhaTableRef = 'Mục 3.5.3 (tr. 34)';
+  let dhaSourceLabel = vddSourceLabel;
+  let dhaSourceVersion = vddSourceVersion;
+  let dhaSourceScope = `${baseScope} · Người trưởng thành ≥ 18 tuổi`;
+  let dhaIsFallback = false;
+  let dhaNote =
+    'VDD (Mục 3.5.3, tr. 34; dẫn Codex/FAO-WHO 2017): nhu cầu EPA + DHA khuyến nghị cho người trưởng thành là 250 mg/ngày cho mọi nhóm tuổi và giới tính.';
+
+  if (physiologicalGroup !== 'general') {
+    dhaTargetValue = 300;
+    dhaMin = 300;
+    dhaMax = null;
+    dhaDisplay = '≥ 300 mg/ngày (≥ 200 mg DHA)';
+    dhaTableRef = 'FAO/WHO 2010 (trích dẫn số 36, VDD)';
+    dhaSourceLabel = 'FAO/WHO 2010 (nguồn thay thế cho thai kỳ/cho con bú)';
+    dhaSourceVersion = 'FAO Food and Nutrition Paper 91 (2010)';
+    dhaSourceScope = `${physiologicalLabel} · Nền VDD người trưởng thành là 250 mg/ngày`;
+    dhaIsFallback = true;
+    dhaNote =
+      'Tài liệu VDD (tr. 34) chỉ nêu mốc chung người trưởng thành 250 mg/ngày và chưa tách dòng riêng cho thai kỳ/cho con bú. Đối chiếu theo khuyến nghị chuyên biệt FAO/WHO 2010 (tài liệu tham khảo số 36 trong VDD): tối thiểu 300 mg (EPA + DHA)/ngày, trong đó tối thiểu 200 mg DHA/ngày.';
+  } else if (safeAge <= 3) {
+    dhaTargetValue = 150;
+    dhaMin = 100;
+    dhaMax = 150;
+    dhaDisplay = '100–150 mg/ngày';
+    dhaTableRef = 'Mục 3.5.3 (tr. 33)';
+    dhaSourceScope = 'Trẻ em 2–4 tuổi (Mục 3.5.3 VDD)';
+    dhaNote =
+      'VDD (Mục 3.5.3, tr. 33): Trẻ 2–4 tuổi cần 100–150 mg (DHA + EPA)/ngày hỗ trợ phát triển não bộ, võng mạc và hệ miễn dịch.';
+  } else if (safeAge <= 5) {
+    dhaTargetValue = 200;
+    dhaMin = 150;
+    dhaMax = 200;
+    dhaDisplay = '150–200 mg/ngày';
+    dhaTableRef = 'Mục 3.5.3 (tr. 33)';
+    dhaSourceScope = 'Trẻ em 4–6 tuổi (Mục 3.5.3 VDD)';
+    dhaNote =
+      'VDD (Mục 3.5.3, tr. 33): Trẻ 4–6 tuổi cần 150–200 mg (DHA + EPA)/ngày từ cá béo, hải sản hoặc nguồn thực vật phù hợp.';
+  } else if (safeAge <= 10) {
+    dhaTargetValue = 250;
+    dhaMin = 200;
+    dhaMax = 250;
+    dhaDisplay = '200–250 mg/ngày';
+    dhaTableRef = 'Mục 3.5.3 (tr. 34)';
+    dhaSourceScope = 'Trẻ em 6–10 tuổi (Mục 3.5.3 VDD)';
+    dhaNote =
+      'VDD (Mục 3.5.3, tr. 34): Trẻ 6–10 tuổi cần 200–250 mg (DHA + EPA)/ngày.';
+  } else if (safeAge <= 17) {
+    dhaTargetValue = 250;
+    dhaMin = null;
+    dhaMax = null;
+    dhaDisplay = '250 mg/ngày';
+    dhaTableRef = 'EFSA 2010 / FAO-WHO 2010';
+    dhaSourceLabel = 'EFSA / FAO-WHO 2010 (nguồn thay thế cho 11–17 tuổi)';
+    dhaSourceVersion = 'EFSA NDA Panel (2010) · FAO/WHO (2010)';
+    dhaSourceScope = `Vị thành niên ${safeAge} tuổi (nhóm ${ageBracketLabel})`;
+    dhaIsFallback = true;
+    dhaNote =
+      'VDD (Mục 3.5.3, tr. 33–34) nêu cụ thể DHA + EPA cho trẻ 2–10 tuổi và người trưởng thành (≥ 18 tuổi), chưa tách dòng riêng cho 11–17 tuổi. Áp dụng mốc thay thế 250 mg (EPA + DHA)/ngày theo EFSA 2010 & FAO/WHO 2010.';
+  }
+
+  // 2. Omega-3 (Bảng 9 & Phụ lục 3.2, tr. 34 & 162 VDD)
+  const omega3Val =
+    physiologicalGroup !== 'general' ? 1.8 : OMEGA3_G_VDD2025[ageBracketId][sex];
+  const omega3Str = omega3Val.toLocaleString('vi-VN', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+
+  // 3. Omega-6 / Axit linoleic — single lookup from VDD_2025_OMEGA6_TABLE (never borrows 4–17y for age 3!)
+  const omega6Lookup = resolveVdd2025Omega6FromTable(safeAge, physiologicalGroup);
+
+  return [
+    {
+      id: 'dha_epa',
+      labelVi: 'Axit béo DHA + EPA',
+      shortLabel: 'DHA + EPA',
+      group: 'fatty_acid',
+      unit: 'mg/ngày',
+      kind: 'AI',
+      targetValue: dhaTargetValue,
+      targetMin: dhaMin,
+      targetMax: dhaMax,
+      targetDisplay: dhaDisplay,
+      tableRef: dhaTableRef,
+      sourceLabel: dhaSourceLabel,
+      sourceVersion: dhaSourceVersion,
+      sourceScope: dhaSourceScope,
+      isFallbackSource: dhaIsFallback,
+      isUnconfirmedGap: false,
+      roleSummary:
+        'Axit béo không no chuỗi dài (PUFA) thiết yếu cho cấu trúc tế bào não, võng mạc, thị lực và bảo vệ sức khỏe tim mạch.',
+      foodSources: DHA_EPA_FOOD_SOURCES,
+      note: dhaNote,
+    },
+    {
+      id: 'omega_3',
+      labelVi: 'Omega-3',
+      shortLabel: 'Omega-3',
+      group: 'fatty_acid',
+      unit: 'g/ngày',
+      kind: 'AI',
+      targetValue: omega3Val,
+      targetMin: null,
+      targetMax: null,
+      targetDisplay: `${omega3Str} g/ngày`,
+      tableRef: 'Bảng 9 & Phụ lục 3.2 (tr. 34, 162)',
+      sourceLabel: vddSourceLabel,
+      sourceVersion: vddSourceVersion,
+      sourceScope: baseScope,
+      isFallbackSource: false,
+      isUnconfirmedGap: false,
+      roleSummary:
+        'Tiền chất eicosanoid điều hòa phản ứng viêm, miễn dịch, huyết áp, đông máu và cấu trúc vỏ myelin dây thần kinh.',
+      foodSources: OMEGA3_FOOD_SOURCES,
+      note:
+        physiologicalGroup !== 'general'
+          ? `Bảng 9 VDD (tr. 34, Phụ lục 3.2 tr. 162): ${physiologicalLabel} khuyến nghị ${omega3Str} g Omega-3/ngày.`
+          : `Bảng 9 VDD (tr. 34, Phụ lục 3.2 tr. 162): Nhóm ${ageBracketLabel} (${sexLabel}) khuyến nghị ${omega3Str} g Omega-3/ngày.`,
+    },
+    {
+      id: 'omega_6',
+      labelVi: 'Omega-6 (Axit linoleic)',
+      shortLabel: 'Omega-6',
+      group: 'fatty_acid',
+      unit: 'g/ngày',
+      kind: 'AI',
+      targetValue: omega6Lookup.valueG,
+      targetMin: null,
+      targetMax: null,
+      targetDisplay: omega6Lookup.displayValue,
+      tableRef: omega6Lookup.tableRef,
+      sourceLabel: omega6Lookup.isUnconfirmedGap
+        ? 'Chưa xác nhận mốc VDD cho tuổi 3 (bản PDF 224 trang bỏ trống tuổi 3)'
+        : vddSourceLabel,
+      sourceVersion: vddSourceVersion,
+      sourceScope: omega6Lookup.matchedAgeGroup,
+      isFallbackSource: false,
+      isUnconfirmedGap: omega6Lookup.isUnconfirmedGap,
+      roleSummary:
+        'Axit béo không no đa nối đôi thiết yếu (LA) tham gia cấu trúc màng tế bào, tổng hợp eicosanoid và tăng hấp thu vitamin tan trong dầu (A, D, E, K).',
+      foodSources: OMEGA6_FOOD_SOURCES,
+      note: omega6Lookup.note,
+    },
+  ];
+}
+
+export function buildNasemEssentialFattyAcidTargets(
+  profile: UserProfile
+): Vdd2025EssentialFattyAcidTarget[] {
+  const safeAge = Number.isFinite(profile.age) ? Math.floor(profile.age) : 28;
+  const sex = profile.biologicalSex;
+  const isFemale = sex === 'female';
+  const isPregnant = isFemale && profile.specialCondition === 'pregnant';
+  const isLactating = isFemale && profile.specialCondition === 'breastfeeding';
+
+  // NASEM / IOM (2002/2005) DRI for ALA (Omega-3) & LA (Omega-6) + FAO/WHO (2010) for EPA+DHA
+  let alaG = sex === 'male' ? 1.6 : 1.1;
+  let laG = sex === 'male' ? (safeAge >= 51 ? 14 : 17) : safeAge >= 51 ? 11 : 12;
+  if (isPregnant) {
+    alaG = 1.4;
+    laG = 13;
+  } else if (isLactating) {
+    alaG = 1.3;
+    laG = 13;
+  } else if (safeAge <= 3) {
+    alaG = 0.7;
+    laG = 7;
+  } else if (safeAge <= 8) {
+    alaG = 0.9;
+    laG = 10;
+  } else if (safeAge <= 13) {
+    alaG = sex === 'male' ? 1.2 : 1.0;
+    laG = sex === 'male' ? 12 : 10;
+  } else if (safeAge <= 18) {
+    alaG = sex === 'male' ? 1.6 : 1.1;
+    laG = sex === 'male' ? 16 : 11;
+  }
+
+  const dhaVal = isPregnant || isLactating ? 300 : safeAge <= 3 ? 150 : safeAge <= 5 ? 200 : 250;
+  const dhaDisplay =
+    isPregnant || isLactating
+      ? '≥ 300 mg/ngày (≥ 200 mg DHA)'
+      : safeAge <= 3
+      ? '100–150 mg/ngày'
+      : safeAge <= 5
+      ? '150–200 mg/ngày'
+      : safeAge <= 10
+      ? '200–250 mg/ngày'
+      : '250 mg/ngày';
+
+  return [
+    {
+      id: 'dha_epa',
+      labelVi: 'Axit béo DHA + EPA',
+      shortLabel: 'DHA + EPA',
+      group: 'fatty_acid',
+      unit: 'mg/ngày',
+      kind: 'AI',
+      targetValue: dhaVal,
+      targetMin: safeAge <= 3 ? 100 : safeAge <= 5 ? 150 : safeAge <= 10 ? 200 : null,
+      targetMax: safeAge <= 3 ? 150 : safeAge <= 5 ? 200 : safeAge <= 10 ? 250 : null,
+      targetDisplay: dhaDisplay,
+      tableRef: 'FAO/WHO 2010 (Fats & Fatty Acids)',
+      sourceLabel: 'FAO/WHO 2010 (nguồn thay thế — NASEM chưa đặt riêng RDA)',
+      sourceVersion: 'FAO Food & Nutrition Paper 91 (2010)',
+      sourceScope: isPregnant
+        ? 'Phụ nữ mang thai'
+        : isLactating
+        ? 'Phụ nữ cho con bú'
+        : `${safeAge} tuổi · ${sex === 'male' ? 'Nam' : 'Nữ'}`,
+      isFallbackSource: true,
+      isUnconfirmedGap: false,
+      roleSummary:
+        'Hỗ trợ phát triển thần kinh, võng mạc và giảm nguy cơ bệnh mạch vành.',
+      foodSources: DHA_EPA_FOOD_SOURCES,
+      note: 'NASEM DRI 2002/2005 không tách mốc riêng cho EPA + DHA (chỉ khuyến nghị tối đa 10% AMDR ALA có thể lấy từ EPA+DHA); hiển thị mốc đối chiếu FAO/WHO 2010.',
+    },
+    {
+      id: 'omega_3',
+      labelVi: 'Omega-3 (ALA)',
+      shortLabel: 'Omega-3 (ALA)',
+      group: 'fatty_acid',
+      unit: 'g/ngày',
+      kind: 'AI',
+      targetValue: alaG,
+      targetMin: null,
+      targetMax: null,
+      targetDisplay: `${alaG.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} g/ngày`,
+      tableRef: 'NASEM / IOM DRI (2002/2005) — α-Linolenic Acid (ALA)',
+      sourceLabel: 'NASEM / IOM DRI (2002/2005)',
+      sourceVersion: 'DRI for Energy, Fat & Fatty Acids (2002/2005)',
+      sourceScope: isPregnant
+        ? 'Phụ nữ mang thai'
+        : isLactating
+        ? 'Phụ nữ cho con bú'
+        : `${safeAge} tuổi · ${sex === 'male' ? 'Nam' : 'Nữ'}`,
+      isFallbackSource: false,
+      isUnconfirmedGap: false,
+      roleSummary:
+        'Mốc AI cho axit alpha-linolenic (ALA) theo DRI Hoa Kỳ & Canada.',
+      foodSources: OMEGA3_FOOD_SOURCES,
+      note: 'Mốc NASEM tính riêng cho axit alpha-linolenic (ALA), khác với Bảng 9 VDD tính tổng Omega-3 theo mô hình khẩu phần châu Á.',
+    },
+    {
+      id: 'omega_6',
+      labelVi: 'Omega-6 (Axit linoleic)',
+      shortLabel: 'Omega-6 (LA)',
+      group: 'fatty_acid',
+      unit: 'g/ngày',
+      kind: 'AI',
+      targetValue: laG,
+      targetMin: null,
+      targetMax: null,
+      targetDisplay: `${laG.toLocaleString('vi-VN')} g/ngày`,
+      tableRef: 'NASEM / IOM DRI (2002/2005) — Linoleic Acid (LA)',
+      sourceLabel: 'NASEM / IOM DRI (2002/2005)',
+      sourceVersion: 'DRI for Energy, Fat & Fatty Acids (2002/2005)',
+      sourceScope: isPregnant
+        ? 'Phụ nữ mang thai'
+        : isLactating
+        ? 'Phụ nữ cho con bú'
+        : `${safeAge} tuổi · ${sex === 'male' ? 'Nam' : 'Nữ'}`,
+      isFallbackSource: false,
+      isUnconfirmedGap: false,
+      roleSummary:
+        'Mốc AI axit linoleic theo mức tiêu thụ trung vị tại Hoa Kỳ/Canada.',
+      foodSources: OMEGA6_FOOD_SOURCES,
+      note: 'Mốc NASEM (7–17 g/ngày) dựa trên trung vị khẩu phần Bắc Mỹ, cao hơn đáng kể so với mốc tối thiểu sinh lý 2,0 g/ngày ở Bảng 10 VDD.',
+    },
+  ];
+}
+
 export function buildVdd2025MacroProposal(
   profile: UserProfile,
   classification: Vdd2025ProfileClassification,
@@ -641,8 +996,13 @@ export function buildVdd2025MacroProposal(
     };
   }
 
-  const omega3G =
-    physiologicalGroup !== 'general' ? 1.8 : OMEGA3_G_VDD2025[ageBracketId][sex];
+  const efaList = buildVdd2025EssentialFattyAcidTargets(classification, profile.age);
+  const dhaTarget = efaList.find((x) => x.id === 'dha_epa')!;
+  const omega3Target = efaList.find((x) => x.id === 'omega_3')!;
+  const omega6Target = efaList.find((x) => x.id === 'omega_6')!;
+  const omega3G = omega3Target.targetValue ?? 0;
+  const omega6G = omega6Target.targetValue;
+  const omega6Display = omega6Target.targetDisplay;
 
   // Fiber (Bảng 12)
   const fiberMinGrams =
@@ -712,8 +1072,10 @@ export function buildVdd2025MacroProposal(
       suggestedGrams: suggestedLipidGrams,
       maternalExtraG: maternalLipidExtraG,
       omega3G,
-      omega6G: 2.0,
-      epaDhaMg: isPreschool ? 150 : ageBracketId === '6_7' || ageBracketId === '8_9' ? 200 : isSchoolOrTeen ? null : 250,
+      omega6G,
+      omega6Display,
+      epaDhaMg: dhaTarget.targetValue,
+      epaDhaDisplay: dhaTarget.targetDisplay,
       saturatedFatPct: '7–10%',
       unsaturatedFatPct: '11–15%',
       transFatPct: '0–1%',
@@ -1935,12 +2297,15 @@ export function buildVdd2025ProfileRecommendations(
     profile.weightKg
   );
 
+  const essentialFattyAcids = buildVdd2025EssentialFattyAcidTargets(classification, profile.age);
+
   return {
     classification,
     options: resolvedOptions,
     macros,
     trackedMicronutrients: tracked,
     additionalMicronutrients: additional,
+    essentialFattyAcids,
   };
 }
 
@@ -2288,6 +2653,7 @@ export function compareDailyIntakeWithVdd2025(
     classification: rec.classification,
     options: rec.options,
     items,
+    essentialFattyAcids: rec.essentialFattyAcids,
     stats: {
       metCount,
       belowCount,

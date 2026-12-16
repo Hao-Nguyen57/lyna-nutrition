@@ -16,11 +16,15 @@ import {
   VDD_2025_ADULT_FOOD_PYRAMID,
   VDD_2025_ADULT_PROTEIN_TABLE,
   VDD_2025_ANTHROPOMETRY_TABLE,
+  VDD_2025_DHA_EPA_TABLE,
   VDD_2025_DRI_TERMS,
   VDD_2025_ELECTROLYTES_TABLE,
   VDD_2025_MACRO_GUIDELINES,
   VDD_2025_METADATA,
   VDD_2025_MINERALS_TABLE,
+  VDD_2025_OMEGA3_TABLE,
+  VDD_2025_OMEGA6_EDITION_CITATION,
+  VDD_2025_OMEGA6_TABLE,
   VDD_2025_SPECIAL_ENERGY_ADDITIONS,
   VDD_2025_VITAMINS_TABLE,
   VDD_2025_WATER_BALANCE_SUMMARY,
@@ -578,6 +582,111 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+
+          {/* Essential Fatty Acids Reference Tables (Mục 3.5.3, Bảng 9 & Bảng 10) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-slate-800">
+                Bảng 9. Nhu cầu Omega-3 khuyến nghị (g/ngày · tr. 34, 162)
+              </h3>
+              <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F3F6F5] text-slate-600 font-semibold">
+                      <th className="py-2 px-3">Nhóm tuổi / Tình trạng</th>
+                      <th className="py-2 px-3 text-right">Nam (g/ngày)</th>
+                      <th className="py-2 px-3 text-right">Nữ (g/ngày)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {VDD_2025_OMEGA3_TABLE.map((row) => (
+                      <tr key={row.ageGroup} className="hover:bg-slate-50/70">
+                        <td className="py-1.5 px-3 font-medium text-slate-800">{row.ageGroup}</td>
+                        <td className="py-1.5 px-3 text-right font-semibold text-[#176B57]">
+                          {row.maleGPerDay}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-semibold text-[#176B57]">
+                          {row.femaleGPerDay}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold text-slate-800">
+                  Mục 3.5.3. Nhu cầu DHA + EPA khuyến nghị (tr. 33–34)
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#F3F6F5] text-slate-600 font-semibold">
+                        <th className="py-2 px-3">Nhóm tuổi</th>
+                        <th className="py-2 px-3">Khuyến nghị (DHA + EPA)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {VDD_2025_DHA_EPA_TABLE.map((row) => (
+                        <tr key={row.ageGroup} className="hover:bg-slate-50/70">
+                          <td className="py-1.5 px-3 font-medium text-slate-800">{row.ageGroup}</td>
+                          <td className="py-1.5 px-3 font-semibold text-[#176B57]">
+                            {row.recommendation}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold text-slate-800">
+                  Bảng 10. Nhu cầu Omega-6 khuyến nghị – Axit linoleic (g/ngày)
+                </h3>
+                <p className="text-[11px] text-slate-500">{VDD_2025_OMEGA6_EDITION_CITATION}</p>
+                <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#F3F6F5] text-slate-600 font-semibold">
+                        <th className="py-2 px-3">Nhóm tuổi / Tình trạng</th>
+                        <th className="py-2 px-3 text-right">Axit linoleic (g/ngày)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {VDD_2025_OMEGA6_TABLE.map((row) => (
+                        <tr
+                          key={row.ageGroup}
+                          className={
+                            row.numericValueG === null
+                              ? 'bg-[#E5AD52]/10'
+                              : 'hover:bg-slate-50/70'
+                          }
+                        >
+                          <td className="py-1.5 px-3 font-medium text-slate-800">{row.ageGroup}</td>
+                          <td
+                            className={`py-1.5 px-3 text-right font-semibold ${
+                              row.numericValueG === null ? 'text-[#8c5d12]' : 'text-[#176B57]'
+                            }`}
+                          >
+                            {row.linoleicAcidGPerDay}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11px] text-[#8c5d12] bg-[#E5AD52]/10 rounded-lg px-2.5 py-1.5">
+                  Lưu ý tuổi 3: Bản PDF đối chiếu 224 trang đang nạp trong app ghi nhóm 1–2 tuổi
+                  (3,0 g) và 4–17 tuổi (2,0 g), bỏ trống tuổi 3; app không tự mượn dòng 4–17 tuổi
+                  cho trẻ 3 tuổi khi chưa xác nhận trực tiếp bản in chính thức NXB Y học (QĐXB
+                  30/12/2025).
+                </p>
               </div>
             </div>
           </div>

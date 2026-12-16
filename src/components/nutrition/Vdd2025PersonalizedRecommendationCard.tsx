@@ -56,7 +56,7 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
     setLocalZincAbs(val);
     onChangeZincAbsorption?.(val);
   };
-  const [groupTab, setGroupTab] = useState<'all' | 'vitamin' | 'mineral'>('all');
+  const [groupTab, setGroupTab] = useState<'all' | 'vitamin' | 'mineral' | 'fatty_acid'>('all');
   const [tableOpen, setTableOpen] = useState<boolean>(defaultExpandedTable);
   const [appliedFlash, setAppliedFlash] = useState(false);
 
@@ -77,9 +77,12 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
   }, [rec]);
 
   const filteredTargets = useMemo(() => {
+    if (groupTab === 'fatty_acid') return [];
     if (groupTab === 'all') return allTargets;
     return allTargets.filter((t) => t.group === groupTab);
   }, [allTargets, groupTab]);
+
+  const showFattyAcidsInTable = groupTab === 'all' || groupTab === 'fatty_acid';
 
   const vitaminCount = useMemo(
     () => allTargets.filter((t) => t.group === 'vitamin').length,
@@ -237,9 +240,16 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
             </span>
           </p>
           <p className="text-[11px] text-slate-600 leading-relaxed">
-            Omega-3: <strong>{rec.macros.lipid.omega3G} g</strong> · Omega-6:{' '}
-            <strong>{rec.macros.lipid.omega6G} g</strong>
-            {rec.macros.lipid.epaDhaMg ? ` · EPA+DHA: ${rec.macros.lipid.epaDhaMg} mg` : ''}. Béo no{' '}
+            Omega-3:{' '}
+            <strong>
+              {rec.macros.lipid.omega3G.toLocaleString('vi-VN', {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              })}{' '}
+              g
+            </strong>{' '}
+            · Omega-6: <strong>{rec.macros.lipid.omega6Display}</strong> · DHA+EPA:{' '}
+            <strong>{rec.macros.lipid.epaDhaDisplay}</strong>. Béo no{' '}
             {rec.macros.lipid.saturatedFatPct}, trans {rec.macros.lipid.transFatPct}.
           </p>
         </div>
@@ -278,10 +288,12 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Bảng đề xuất {allTargets.length} Vitamin, Khoáng chất &amp; Điện giải cho hồ sơ của bạn
+              Bảng đề xuất {allTargets.length} Vitamin, Khoáng chất &amp;{' '}
+              {rec.essentialFattyAcids.length} Axit béo thiết yếu cho hồ sơ của bạn
             </h3>
             <p className="text-[11px] text-slate-500">
-              Tính riêng cho <strong>{rec.classification.summaryLabel}</strong> theo Phụ lục 5–7 VDD 2025.
+              Tính riêng cho <strong>{rec.classification.summaryLabel}</strong> theo Mục 3.5.3, Bảng
+              9–10 và Phụ lục 5–7 VDD 2025.
             </p>
           </div>
           <button
@@ -300,9 +312,16 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: 'all', label: `Tất cả (${allTargets.length})` },
+                    {
+                      id: 'all',
+                      label: `Tất cả (${allTargets.length + rec.essentialFattyAcids.length})`,
+                    },
                     { id: 'vitamin', label: `Vitamin (${vitaminCount})` },
                     { id: 'mineral', label: `Khoáng chất & Điện giải (${mineralCount})` },
+                    {
+                      id: 'fatty_acid',
+                      label: `Axit béo thiết yếu (${rec.essentialFattyAcids.length})`,
+                    },
                   ] as const
                 ).map((t) => (
                   <button
@@ -371,6 +390,46 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
+                  {showFattyAcidsInTable &&
+                    rec.essentialFattyAcids.map((efa) => (
+                      <tr key={efa.id} className="align-top bg-[#F9FBFA] hover:bg-slate-50/70">
+                        <td className="py-2 px-3">
+                          <div className="font-semibold text-slate-900">{efa.labelVi}</div>
+                          <div className="text-[10px] text-[#176B57]">
+                            Axit béo thiết yếu (PUFA)
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          <span
+                            className={`font-bold ${
+                              efa.isUnconfirmedGap ? 'text-[#8c5d12]' : 'text-[#176B57]'
+                            }`}
+                          >
+                            {efa.targetDisplay}
+                          </span>
+                          <span
+                            className={`ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                              efa.isUnconfirmedGap || efa.isFallbackSource
+                                ? 'bg-[#E5AD52]/20 text-[#8c5d12]'
+                                : 'bg-[#176B57]/10 text-[#176B57]'
+                            }`}
+                          >
+                            {efa.isUnconfirmedGap
+                              ? 'Chưa xác nhận'
+                              : efa.isFallbackSource
+                              ? 'Nguồn thay thế'
+                              : efa.kind}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-slate-500 whitespace-nowrap">—</td>
+                        <td className="py-2 px-3 text-slate-600 leading-relaxed">
+                          <div>{efa.note}</div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {efa.sourceLabel} · {efa.tableRef}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   {filteredTargets.map((t) => (
                     <tr key={t.id} className="align-top hover:bg-slate-50/70">
                       <td className="py-2 px-3">

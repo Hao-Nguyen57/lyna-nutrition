@@ -23,7 +23,10 @@ import {
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../data/micronutrientDefinitions';
 import { DATA_SOURCE_MAP_V3 } from '../data/sourcesV3';
-import { DIETARY_PREFERENCE_OPTIONS } from '../lib/diary/dietaryFilter';
+import {
+  DIETARY_PREFERENCE_OPTIONS,
+  filterEssentialFattyAcidFoodSources,
+} from '../lib/diary/dietaryFilter';
 import {
   formatMicronutrientAmount,
 } from '../lib/micronutrients/micronutrientEngine';
@@ -37,7 +40,9 @@ import {
   previewSuggestionMealDelta,
 } from '../lib/micronutrients/micronutrientRecommendationEngine';
 import {
+  buildNasemEssentialFattyAcidTargets,
   compareDailyIntakeWithVdd2025,
+  Vdd2025EssentialFattyAcidId,
   Vdd2025IronBioavailability,
   Vdd2025ZincAbsorption,
 } from '../lib/vdd2025/vdd2025Engine';
@@ -156,8 +161,13 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     onChangeZincAbsorption?.(val);
   };
   const [filterPanelOpen, setFilterPanelOpen] = useState<boolean>(false);
-  const [groupFilter, setGroupFilter] = useState<'all' | 'vitamin' | 'mineral'>('all');
+  const [groupFilter, setGroupFilter] = useState<'all' | 'vitamin' | 'mineral' | 'fatty_acid'>(
+    'all'
+  );
   const [expandedNutrient, setExpandedNutrient] = useState<MicronutrientId | null>(null);
+  const [expandedFattyAcid, setExpandedFattyAcid] = useState<Vdd2025EssentialFattyAcidId | null>(
+    null
+  );
 
   // Period report state (7 or 30 days)
   const [periodWindow, setPeriodWindow] = useState<7 | 30>(7);
@@ -206,6 +216,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   }, [activeDiary]);
 
   const filteredDailyItems = useMemo(() => {
+    if (groupFilter === 'fatty_acid') return [];
     return activeSummary.items.filter((it) => {
       if (!trackedSet.has(it.nutrient.id)) return false;
       if (groupFilter !== 'all' && it.nutrient.group !== groupFilter) return false;
@@ -223,12 +234,21 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   );
 
   const filteredVddItems = useMemo(() => {
+    if (groupFilter === 'fatty_acid') return [];
     return vddComparison.items.filter((it) => {
       if (!trackedSet.has(it.nutrientId)) return false;
       if (groupFilter !== 'all' && it.baseSummary.nutrient.group !== groupFilter) return false;
       return true;
     });
   }, [vddComparison.items, trackedSet, groupFilter]);
+
+  const essentialFattyAcids = useMemo(
+    () =>
+      referenceStandard === 'vdd2025'
+        ? vddComparison.essentialFattyAcids
+        : buildNasemEssentialFattyAcidTargets(profile),
+    [referenceStandard, vddComparison.essentialFattyAcids, profile]
+  );
 
   const periodReport = useMemo(
     () =>
@@ -415,29 +435,37 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
             </p>
           </div>
 
-          <div className="inline-flex rounded-xl bg-[#F3F6F5] p-1 gap-1 self-start no-print">
-            <button
-              type="button"
-              onClick={() => setReferenceStandard('vdd2025')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                referenceStandard === 'vdd2025'
-                  ? 'bg-[#176B57] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Viện Dinh dưỡng VN 2025
-            </button>
-            <button
-              type="button"
-              onClick={() => setReferenceStandard('nasem_v3')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                referenceStandard === 'nasem_v3'
-                  ? 'bg-[#176B57] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              NASEM DRI / WHO (v0.3)
-            </button>
+          <div className="flex flex-col items-start lg:items-end gap-1.5 no-print">
+            <div className="inline-flex rounded-xl bg-[#F3F6F5] p-1 gap-1 self-start lg:self-end">
+              <button
+                type="button"
+                onClick={() => setReferenceStandard('vdd2025')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  referenceStandard === 'vdd2025'
+                    ? 'bg-[#176B57] text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Viện Dinh dưỡng VN 2025
+              </button>
+              <button
+                type="button"
+                onClick={() => setReferenceStandard('nasem_v3')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  referenceStandard === 'nasem_v3'
+                    ? 'bg-[#176B57] text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                NASEM DRI / WHO (v0.3)
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 lg:text-right max-w-md">
+              <strong>Phạm vi áp dụng:</strong> Bộ chọn này chỉ áp dụng cho màn{' '}
+              <strong>Vitamin &amp; khoáng chất</strong> (Theo ngày, Báo cáo 7/30 ngày, CSV và thẻ
+              Axit béo). Hồ sơ cá nhân &amp; Nhu cầu dinh dưỡng luôn giữ đề xuất chuẩn Viện Dinh
+              dưỡng VN (VDD).
+            </p>
           </div>
         </div>
 
@@ -791,9 +819,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'all', label: `Đang chọn (${trackedMicronutrientIds.length})` },
+                  { id: 'all', label: `Tất cả (${trackedMicronutrientIds.length} vi chất + 3 axit béo)` },
                   { id: 'vitamin', label: `Vitamin (${trackedVitaminCount})` },
                   { id: 'mineral', label: `Khoáng chất (${trackedMineralCount})` },
+                  { id: 'fatty_acid', label: `Axit béo thiết yếu (${essentialFattyAcids.length})` },
                 ] as const
               ).map((g) => (
                 <button
@@ -832,7 +861,206 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
             )}
           </div>
 
-          {activeSummary.totalFoodItems === 0 && referenceStandard === 'nasem_v3' ? (
+          {/* Essential Fatty Acids Recommended Intake (DHA+EPA, Omega-3, Omega-6) */}
+          {(groupFilter === 'all' || groupFilter === 'fatty_acid') && (
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Nhu cầu axit béo thiết yếu khuyến nghị (DHA + EPA, Omega-3, Omega-6)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#176B57]/12 text-[#176B57]">
+                      {referenceStandard === 'vdd2025'
+                        ? 'VDD (bản PDF 224 trang) · Mục 3.5.3, Bảng 9–10'
+                        : 'NASEM DRI (2002/2005) / FAO-WHO (2010)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    Cá nhân hóa cho{' '}
+                    <strong className="text-slate-900">
+                      {vddComparison.classification.summaryLabel}
+                    </strong>{' '}
+                    · Chất lượng lipid khẩu phần (VDD): axit béo không no <strong>11–15%</strong>{' '}
+                    kcal, axit béo no <strong>7–10%</strong> kcal, trans <strong>0–1%</strong> kcal,
+                    lipid động vật <strong>≤ 60%</strong>.
+                  </p>
+                </div>
+              </div>
+
+              {/* Upfront reference-only & data limitation notice (applies to empty days & logged days alike) */}
+              <div className="rounded-xl border border-slate-200 bg-[#F3F6F5] px-3.5 py-2.5 flex items-start gap-2 text-xs text-slate-700">
+                <Info className="w-4 h-4 text-[#176B57] shrink-0 mt-0.5" />
+                <span className="leading-relaxed">
+                  <strong>Mốc tham khảo theo hồ sơ.</strong> Dữ liệu món ăn hiện chưa đủ để tính
+                  lượng axit béo đã ăn (Nhật ký, Báo cáo 7/30 ngày, CSV) hoặc lượng dự kiến (Thực
+                  đơn); hệ thống không quy đổi dữ liệu thiếu thành <strong>0 g</strong>,{' '}
+                  <strong>0%</strong> hay kết luận thiếu/đạt.{' '}
+                  {activeSummary.totalFoodItems > 0 ? (
+                    <span className="text-slate-600">
+                      Ngày {selectedDate} đã ghi {activeSummary.totalFoodItems} món ăn, hiện chưa có
+                      dữ liệu axit béo cho các món này.
+                    </span>
+                  ) : (
+                    <span className="text-slate-600">
+                      Ngày {selectedDate} chưa ghi nhận món ăn nào.
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {/* Active dietary / allergy filter notice applied to food source chips */}
+              {preferences.dietaryPreferences.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500 font-medium">
+                    Danh sách thực phẩm tham khảo đang lọc theo Hồ sơ:
+                  </span>
+                  {preferences.dietaryPreferences.map((prefId) => {
+                    const opt = DIETARY_PREFERENCE_OPTIONS.find((o) => o.id === prefId);
+                    return (
+                      <span
+                        key={prefId}
+                        className="px-2 py-0.5 rounded-full bg-[#176B57]/10 text-[#176B57] font-semibold"
+                      >
+                        {opt?.label ?? prefId}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {essentialFattyAcids.map((efa) => {
+                  const isExpanded = expandedFattyAcid === efa.id;
+                  const { allowed: allowedFoods, excluded: excludedFoods } =
+                    filterEssentialFattyAcidFoodSources(efa.foodSources, preferences);
+
+                  return (
+                    <div
+                      key={efa.id}
+                      className="rounded-2xl border border-slate-200/80 bg-[#F9FBFA] p-3.5 space-y-2.5 break-inside-avoid flex flex-col justify-between"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="text-sm font-bold text-slate-900">{efa.labelVi}</h4>
+                              {efa.isUnconfirmedGap ? (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5AD52]/25 text-[#8c5d12]">
+                                  Chưa xác nhận mốc VDD
+                                </span>
+                              ) : efa.isFallbackSource ? (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
+                                  Nguồn thay thế
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#176B57]/10 text-[#176B57]">
+                                  {referenceStandard === 'vdd2025' ? 'VDD' : 'NASEM AI'}
+                                </span>
+                              )}
+                            </div>
+                            {/* Always-visible source & reference citation without expanding "Chi tiết" */}
+                            <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                              <strong className="text-slate-700">Nguồn:</strong> {efa.sourceLabel} ·{' '}
+                              {efa.tableRef}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div
+                          className={`rounded-xl bg-white border px-3 py-2 flex items-baseline justify-between gap-2 ${
+                            efa.isUnconfirmedGap ? 'border-[#E5AD52]/60' : 'border-slate-200/70'
+                          }`}
+                        >
+                          <span className="text-[11px] text-slate-500 font-medium shrink-0">
+                            {efa.isUnconfirmedGap ? 'Trạng thái mốc' : 'Mốc tham khảo/ngày'}
+                          </span>
+                          <strong
+                            className={`text-right ${
+                              efa.isUnconfirmedGap
+                                ? 'text-xs font-semibold text-[#8c5d12]'
+                                : 'text-sm sm:text-base font-bold text-[#176B57]'
+                            }`}
+                          >
+                            {efa.targetDisplay}
+                          </strong>
+                        </div>
+
+                        {/* Allergy-filtered individual food sources */}
+                        <div className="space-y-1">
+                          {allowedFoods.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {allowedFoods.map((src) => (
+                                <span
+                                  key={src.id}
+                                  className="px-2 py-0.5 rounded-md bg-white border border-slate-200/70 text-[10px] text-slate-700"
+                                >
+                                  {src.label}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-[#8c5d12] bg-[#E5AD52]/10 rounded-lg px-2 py-1">
+                              Các thực phẩm gợi ý mặc định đã bị ẩn do bộ lọc dị ứng/chế độ ăn hiện
+                              tại.
+                            </p>
+                          )}
+                          {excludedFoods.length > 0 && (
+                            <p className="text-[10px] text-slate-500">
+                              Đã ẩn {excludedFoods.length} thực phẩm theo bộ lọc dị ứng/chế độ ăn
+                              trong Hồ sơ.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[10px] text-slate-500 truncate">
+                            Nhóm: {efa.sourceScope}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedFattyAcid(isExpanded ? null : efa.id)}
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#176B57] hover:underline shrink-0 no-print"
+                            aria-expanded={isExpanded}
+                          >
+                            Chi tiết
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="pt-2 border-t border-slate-200/70 space-y-1.5 text-[11px] text-slate-600 leading-relaxed">
+                            <p>
+                              <strong className="text-slate-800">Vai trò:</strong> {efa.roleSummary}
+                            </p>
+                            <p className="bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/60 text-slate-700">
+                              <strong>
+                                {efa.isUnconfirmedGap
+                                  ? 'Lưu ý đối chiếu nguồn VDD:'
+                                  : efa.isFallbackSource
+                                  ? `Nguồn thay thế (${efa.sourceLabel} · ${efa.sourceVersion}):`
+                                  : `Chi tiết nguồn (${efa.sourceLabel} · ${efa.tableRef}):`}
+                              </strong>{' '}
+                              {efa.note}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {groupFilter === 'fatty_acid' ? null : activeSummary.totalFoodItems === 0 &&
+            referenceStandard === 'nasem_v3' ? (
             <div className="bg-white rounded-2xl border border-slate-200/80 p-6 text-center space-y-1">
               <p className="text-sm font-semibold text-slate-800">Chưa có ghi chép</p>
               <p className="text-xs text-slate-500">

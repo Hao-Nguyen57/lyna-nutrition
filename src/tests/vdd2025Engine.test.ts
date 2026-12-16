@@ -5,10 +5,13 @@ import {
   createDailyDiary,
   createMealItemFromFood,
 } from '../lib/diary/diaryEngine';
+import { filterEssentialFattyAcidFoodSources } from '../lib/diary/dietaryFilter';
+import { resolveVdd2025Omega6FromTable } from '../data/vdd2025Reference';
 import { summarizeDailyMicronutrients } from '../lib/micronutrients/micronutrientEngine';
 import { computeNutritionPlan } from '../lib/nutrition';
 import { generateSevenDayMealPlan } from '../lib/planner/mealPlannerEngine';
 import {
+  buildNasemEssentialFattyAcidTargets,
   buildVdd2025ProfileRecommendations,
   classifyProfileForVdd2025,
   compareDailyIntakeWithVdd2025,
@@ -467,5 +470,144 @@ describe('VDD 2025 Personalized Recommendation Engine', () => {
     expect(femalePreg.pregnancyTrimester).toBe(3);
     expect(computeNutritionPlan(femalePreg).safety.isValidInput).toBe(true);
     expect(classifyProfileForVdd2025(femalePreg).physiologicalGroup).toBe('pregnant');
+  });
+
+  it('resolves VDD 2025 essential fatty acids (DHA+EPA, Omega-3, Omega-6) accurately across age, sex, maternal status, and NASEM fallback mode', () => {
+    // 1. Adult male 28y (18–29): DHA+EPA = 250 mg, Omega-3 = 2.0 g, Omega-6 = 2.0 g (all VDD 2025)
+    const male28 = makeProfile({ age: 28, biologicalSex: 'male' });
+    const recMale28 = buildVdd2025ProfileRecommendations(male28);
+    expect(recMale28.essentialFattyAcids).toHaveLength(3);
+    const dhaM28 = recMale28.essentialFattyAcids.find((x) => x.id === 'dha_epa')!;
+    const o3M28 = recMale28.essentialFattyAcids.find((x) => x.id === 'omega_3')!;
+    const o6M28 = recMale28.essentialFattyAcids.find((x) => x.id === 'omega_6')!;
+    expect(dhaM28.targetValue).toBe(250);
+    expect(dhaM28.targetDisplay).toBe('250 mg/ngày');
+    expect(dhaM28.isFallbackSource).toBe(false);
+    expect(o3M28.targetValue).toBe(2.0);
+    expect(o3M28.targetDisplay).toBe('2,0 g/ngày');
+    expect(o6M28.targetValue).toBe(2.0);
+    expect(o6M28.targetDisplay).toBe('2,0 g/ngày');
+    expect(recMale28.macros.lipid.epaDhaDisplay).toBe('250 mg/ngày');
+
+    // 2. Adult female 35y (30–49) & male 55y (50–64): Bảng 9 Omega-3 = 1.6 g (F 30-49) and 2.4 g (M 50-64)
+    const recFemale35 = buildVdd2025ProfileRecommendations(
+      makeProfile({ age: 35, biologicalSex: 'female' })
+    );
+    expect(recFemale35.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.6);
+    const recMale55 = buildVdd2025ProfileRecommendations(
+      makeProfile({ age: 55, biologicalSex: 'male' })
+    );
+    expect(recMale55.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(2.4);
+
+    // 3. Children age bands from Mục 3.5.3 (tr. 33–34) & Bảng 9–10 + boundary 3 -> 4 tuổi
+    const recChild3 = buildVdd2025ProfileRecommendations(
+      makeProfile({ age: 3, biologicalSex: 'female', heightCm: 95, weightKg: 14, targetWeightKg: 14 })
+    );
+    expect(recChild3.essentialFattyAcids.find((x) => x.id === 'dha_epa')?.targetDisplay).toBe('100–150 mg/ngày');
+    expect(recChild3.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.1);
+    // Age 3 Omega-6: 224-page PDF leaves age 3 blank between 1–2y (3.0 g) and 4–17y (2.0 g) -> MUST NOT borrow 4–17y!
+    const o6Child3 = recChild3.essentialFattyAcids.find((x) => x.id === 'omega_6')!;
+    expect(o6Child3.targetValue).toBeNull();
+    expect(o6Child3.isUnconfirmedGap).toBe(true);
+    expect(o6Child3.targetDisplay).toContain('Chưa có mốc VDD');
+    expect(recChild3.macros.lipid.omega6G).toBeNull();
+    expect(recChild3.macros.lipid.omega6Display).toBe(o6Child3.targetDisplay);
+    expect(resolveVdd2025Omega6FromTable(3, 'general').valueG).toBeNull();
+
+    // Boundary 3 -> 4 tuổi: age 4 resolves directly to 4–17y (2.0 g/ngày)
+    const recChild4 = buildVdd2025ProfileRecommendations(
+      makeProfile({ age: 4, biologicalSex: 'male', heightCm: 103, weightKg: 17, targetWeightKg: 17 })
+    );
+    const o6Child4 = recChild4.essentialFattyAcids.find((x) => x.id === 'omega_6')!;
+    expect(recChild4.essentialFattyAcids.find((x) => x.id === 'dha_epa')?.targetDisplay).toBe('150–200 mg/ngày');
+    expect(recChild4.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.3);
+    expect(o6Child4.targetValue).toBe(2.0);
+    expect(o6Child4.isUnconfirmedGap).toBe(false);
+    expect(o6Child4.targetDisplay).toBe('2,0 g/ngày');
+    expect(recChild4.macros.lipid.omega6G).toBe(2.0);
+    expect(resolveVdd2025Omega6FromTable(4, 'general').valueG).toBe(2.0);
+
+    const recChild8 = buildVdd2025ProfileRecommendations(
+      makeProfile({ age: 8, biologicalSex: 'male', heightCm: 130, weightKg: 27, targetWeightKg: 27 })
+    );
+    expect(recChild8.essentialFattyAcids.find((x) => x.id === 'dha_epa')?.targetDisplay).toBe('200–250 mg/ngày');
+    expect(recChild8.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.7);
+
+    // 4. Adolescent 15y: Omega-3 = 2.3 g (Bảng 9), DHA+EPA uses explicit EFSA/FAO-WHO fallback 250 mg/ngày
+    const recTeen15 = buildVdd2025ProfileRecommendations(
+      makeProfile({ age: 15, biologicalSex: 'male', heightCm: 168, weightKg: 56, targetWeightKg: 56 })
+    );
+    const dhaTeen = recTeen15.essentialFattyAcids.find((x) => x.id === 'dha_epa')!;
+    expect(dhaTeen.targetValue).toBe(250);
+    expect(dhaTeen.isFallbackSource).toBe(true);
+    expect(recTeen15.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(2.3);
+
+    // 5. Pregnant & Breastfeeding females: Omega-3 = 1.8 g (Bảng 9), Omega-6 = 2.0 g (Bảng 10), DHA+EPA = >= 300 mg (>= 200 mg DHA) FAO/WHO 2010 fallback
+    const pregProfile = makeProfile({
+      age: 29,
+      biologicalSex: 'female',
+      specialCondition: 'pregnant',
+      pregnancyTrimester: 2,
+    });
+    const recPreg = buildVdd2025ProfileRecommendations(pregProfile);
+    const dhaPreg = recPreg.essentialFattyAcids.find((x) => x.id === 'dha_epa')!;
+    expect(dhaPreg.targetValue).toBe(300);
+    expect(dhaPreg.targetDisplay).toContain('300 mg');
+    expect(dhaPreg.targetDisplay).toContain('200 mg DHA');
+    expect(dhaPreg.isFallbackSource).toBe(true);
+    expect(recPreg.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.8);
+    expect(recPreg.essentialFattyAcids.find((x) => x.id === 'omega_6')?.targetValue).toBe(2.0);
+
+    // 6. compareDailyIntakeWithVdd2025 includes synchronized essentialFattyAcids
+    const planM28 = computeNutritionPlan(male28);
+    const diaryM28 = createDailyDiary('2026-12-16', male28, planM28);
+    const baseSum = summarizeDailyMicronutrients(diaryM28, FOOD_DATABASE_V2);
+    const cmpM28 = compareDailyIntakeWithVdd2025(diaryM28, baseSum, male28, FOOD_DATABASE_V2);
+    expect(cmpM28.essentialFattyAcids).toHaveLength(3);
+    expect(cmpM28.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(2.0);
+
+    // 7. NASEM mode explicitly labels Omega-3 (ALA) and provides ALA/LA AI & FAO/WHO EPA+DHA
+    const nasemM28 = buildNasemEssentialFattyAcidTargets(male28);
+    expect(nasemM28).toHaveLength(3);
+    expect(nasemM28.find((x) => x.id === 'omega_3')?.labelVi).toBe('Omega-3 (ALA)');
+    expect(nasemM28.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.6);
+    expect(nasemM28.find((x) => x.id === 'omega_6')?.targetValue).toBe(17);
+
+    // 8. Allergy filtering & split compound labels on essential fatty acid food sources
+    // Zero compound labels like "Hạt lanh / hạt chia" or "Cá hồi & cá trích"
+    for (const efa of recMale28.essentialFattyAcids) {
+      for (const fs of efa.foodSources) {
+        expect(fs.label).not.toContain('Hạt lanh / hạt chia');
+        expect(fs.label).not.toContain('&');
+      }
+    }
+
+    // Seafood allergy only: removes fish/seafood, keeps nuts & oils
+    const seafoodOnlyPrefs = { excludedFoodIds: [], dietaryPreferences: ['seafood_free'] };
+    const o3SeafoodFiltered = filterEssentialFattyAcidFoodSources(o3M28.foodSources, seafoodOnlyPrefs);
+    expect(o3SeafoodFiltered.allowed.some((s) => s.label.includes('Cá'))).toBe(false);
+    expect(o3SeafoodFiltered.allowed.some((s) => s.label === 'Quả óc chó')).toBe(true);
+    expect(o3SeafoodFiltered.allowed.some((s) => s.label === 'Hạt lanh')).toBe(true);
+    expect(o3SeafoodFiltered.allowed.some((s) => s.label === 'Hạt chia')).toBe(true);
+
+    // Nut allergy only: removes nuts/seeds, keeps fish & safe vegetable oils
+    const nutOnlyPrefs = { excludedFoodIds: [], dietaryPreferences: ['nut_free'] };
+    const o3NutFiltered = filterEssentialFattyAcidFoodSources(o3M28.foodSources, nutOnlyPrefs);
+    expect(o3NutFiltered.allowed.some((s) => s.label === 'Quả óc chó')).toBe(false);
+    expect(o3NutFiltered.allowed.some((s) => s.label === 'Hạt lanh')).toBe(false);
+    expect(o3NutFiltered.allowed.some((s) => s.label === 'Hạt chia')).toBe(false);
+    expect(o3NutFiltered.allowed.some((s) => s.label === 'Cá hồi')).toBe(true);
+
+    // Both seafood + nut allergies: removes ALL fish and ALL nuts/seeds while keeping targets intact
+    const bothPrefs = { excludedFoodIds: [], dietaryPreferences: ['seafood_free', 'nut_free'] };
+    const dhaBoth = filterEssentialFattyAcidFoodSources(dhaM28.foodSources, bothPrefs);
+    const o3Both = filterEssentialFattyAcidFoodSources(o3M28.foodSources, bothPrefs);
+    const o6Both = filterEssentialFattyAcidFoodSources(o6M28.foodSources, bothPrefs);
+    expect(dhaBoth.allowed.some((s) => s.label.includes('Cá'))).toBe(false);
+    expect(dhaBoth.allowed.some((s) => s.label.includes('vi tảo'))).toBe(true);
+    expect(o3Both.allowed.some((s) => s.isSeafood || s.isNutOrSeed)).toBe(false);
+    expect(o3Both.allowed.some((s) => s.label === 'Dầu hạt cải')).toBe(true);
+    expect(o6Both.allowed.some((s) => s.isNutOrSeed)).toBe(false);
+    expect(o6Both.allowed.some((s) => s.label === 'Dầu đậu nành')).toBe(true);
   });
 });
