@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   clearUserProfile,
   loadUserProfile,
+  sanitizeProfileSexCondition,
   saveUserProfile,
 } from '../services/storage';
 import { UserProfile } from '../types/user';
@@ -14,11 +15,13 @@ export function useUserProfile() {
   }, [profile]);
 
   const updateProfile = useCallback((patch: Partial<UserProfile>) => {
-    setProfile((prev) => ({
-      ...prev,
-      ...patch,
-      updatedAt: new Date().toISOString(),
-    }));
+    setProfile((prev) =>
+      sanitizeProfileSexCondition({
+        ...prev,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      })
+    );
   }, []);
 
   const resetProfile = useCallback(() => {
@@ -27,7 +30,7 @@ export function useUserProfile() {
   }, []);
 
   const replaceProfile = useCallback((nextProfile: UserProfile) => {
-    setProfile(nextProfile);
+    setProfile(sanitizeProfileSexCondition(nextProfile));
   }, []);
 
   return {

@@ -11,19 +11,44 @@ export function buildNutritionSummaryText(
   portions: DailyPortionPlan,
   meals: MealDistributionResult
 ): string {
-  const goalObj = NUTRITION_GOALS.find((g) => g.id === plan.energy.effectiveGoal);
+  // Use effectiveGoal resolved by calculateEnergyGoal (which switches to 'maintain' when safety floor adjusts target to maintenance TDEE,
+  // while keeping 'lose_weight'/'lose_fat' when clamped to safety floor yet still below TDEE).
+  const appliedGoalId =
+    plan.energy.isClampedBySafetyFloor &&
+    plan.energy.deltaKcal === 0 &&
+    (plan.energy.effectiveGoal === 'lose_weight' || plan.energy.effectiveGoal === 'lose_fat')
+      ? 'maintain'
+      : plan.energy.effectiveGoal;
+  const goalObj = NUTRITION_GOALS.find((g) => g.id === appliedGoalId);
+  const isVddChildEnergy = plan.energy.energyBasisSource === 'vdd_2025';
+
+  const energyLines = isVddChildEnergy
+    ? [
+        `Mốc năng lượng tham khảo (VDD 2025, Bảng 5): ${formatNumber(plan.energy.targetKcal)} kcal/ngày${
+          plan.energy.energyBasisLabel ? ` (${plan.energy.energyBasisLabel})` : ''
+        }`,
+        `Năng lượng mục tiêu áp dụng: ${formatNumber(plan.energy.targetKcal)} kcal/ngày`,
+      ]
+    : [
+        `REE (Mifflin-St Jeor): ${formatNumber(plan.ree.kcal)} kcal/ngày`,
+        `TDEE (Duy trì): ${formatNumber(plan.tdee.kcal)} kcal/ngày`,
+        `Năng lượng mục tiêu: ${formatNumber(plan.energy.targetKcal)} kcal/ngày (${formatSignedKcal(plan.energy.deltaKcal)})`,
+      ];
+
+  const warningLines =
+    plan.safety.warnings.length > 0
+      ? ['', '--- LƯU Ý & CẢNH BÁO AN TOÀN ---', ...plan.safety.warnings.map((w) => `- ${w}`)]
+      : [];
 
   const lines = [
-    '=== LYNA NUTRITION LITE v0.1 ===',
+    '=== LYNA NUTRITION v0.4 ===',
     `Hồ sơ: ${profile.name} (${profile.age} tuổi, ${profile.biologicalSex === 'male' ? 'Nam' : 'Nữ'})`,
     `Chỉ số nhân trắc: Cao ${profile.heightCm} cm | Nặng ${profile.weightKg} kg | Mục tiêu cân nặng: ${profile.targetWeightKg} kg`,
     `Mục tiêu áp dụng: ${goalObj?.label ?? plan.energy.effectiveGoal}`,
     '',
     '--- CHỈ SỐ CHÍNH ---',
     `BMI: ${plan.bmi.value} kg/m² (${plan.bmi.asianLabel})`,
-    `REE (Mifflin-St Jeor): ${formatNumber(plan.ree.kcal)} kcal/ngày`,
-    `TDEE (Duy trì): ${formatNumber(plan.tdee.kcal)} kcal/ngày`,
-    `Năng lượng mục tiêu: ${formatNumber(plan.energy.targetKcal)} kcal/ngày (${formatSignedKcal(plan.energy.deltaKcal)})`,
+    ...energyLines,
     '',
     '--- PHÂN BỔ MACRO HẰNG NGÀY ---',
     `Protein: ${plan.macros.proteinGrams} g (${plan.macros.proteinKcal} kcal | ${plan.macros.proteinPercent}% | ${plan.macros.proteinGramsPerKg} g/kg)`,
@@ -43,6 +68,7 @@ export function buildNutritionSummaryText(
       (m) =>
         `- ${m.label} (${m.percentage}%): ${m.targetKcal} kcal (P ${m.targetProteinGrams}g / C ${m.targetCarbGrams}g / L ${m.targetLipidGrams}g)`
     ),
+    ...warningLines,
     '',
     'Lưu ý: Kết quả mang tính tham khảo khoa học, không thay thế chẩn đoán y khoa.',
   ];
@@ -56,7 +82,20 @@ export async function copySummaryToClipboard(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     }
-    return false;
+  } catch {
+    // Fallback below for restricted clipboard contexts
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
   } catch {
     return false;
   }

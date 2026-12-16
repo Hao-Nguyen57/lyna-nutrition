@@ -165,6 +165,7 @@ export interface MicronutrientContributor {
   amount: number;
   sharePct: number;
   status: FoodNutrientStatus;
+  isRetrospective?: boolean;
 }
 
 export interface DailyMicronutrientItemSummary {
@@ -216,6 +217,9 @@ export interface MicronutrientPeriodRow {
     kind: NutrientReferenceKind;
     unit: string;
     sourceId: string;
+    sourceLabel?: string;
+    locator?: string;
+    isFallbackSource?: boolean;
     daysCount: number;
     avgAmount: number;
   }>;
@@ -230,6 +234,8 @@ export interface MicronutrientPeriodReport {
   startDate: string;
   windowDays: 7 | 30;
   minDaysRule: number;
+  referenceMode?: 'vdd2025' | 'saved_snapshot';
+  referenceSummaryLabel?: string;
   rows: MicronutrientPeriodRow[];
   dayDetails: Array<{
     date: string;

@@ -285,13 +285,51 @@ export function formatMicronutrientAmount(val: number | null, unit: string): str
   return `${(Math.round(val * 100) / 100).toLocaleString('vi-VN')} ${unit}`;
 }
 
+/**
+ * Canonical single-source resolver for a logged MealItem's micronutrient entry.
+ * Used identically by daily totals, per-meal contributions, period reports, and CSV exports.
+ * NEVER fabricates live catalog numbers when retrospective estimation has not been enabled.
+ */
+export function resolveLoggedItemMicronutrientEntry(
+  item: MealItem,
+  nutrientId: MicronutrientId,
+  retrospective?: Record<string, MealItemMicronutrientsSnapshot>
+): { entry: MealItemMicronutrientEntry; isRetrospective: boolean } | null {
+  const original = item.micronutrientsSnapshot?.[nutrientId];
+  if (original) {
+    return { entry: original, isRetrospective: false };
+  }
+
+  const retro = retrospective?.[item.id]?.[nutrientId];
+  if (retro) {
+    return { entry: retro, isRetrospective: true };
+  }
+
+  // Preserve sodium from v0.2 MealItem.nutrientsSnapshot.sodiumMg (already frozen on item!)
+  if (nutrientId === 'sodium' && item.nutrientsSnapshot.sodiumMg !== null) {
+    return {
+      entry: {
+        amount: item.nutrientsSnapshot.sodiumMg,
+        unit: 'mg',
+        status: 'verified',
+        sourceId: 'foods_v2_base',
+        recordId: `SNAPSHOT:${item.foodId}`,
+      },
+      isRetrospective: false,
+    };
+  }
+
+  return null;
+}
+
 export function summarizeDailyMicronutrients(
   diary: DailyDiary,
   allFoods: Food[],
-  fallbackRefSnapshot?: DailyMicronutrientReferenceSnapshot
+  fallbackRefSnapshot?: DailyMicronutrientReferenceSnapshot,
+  overrideRefSnapshot?: DailyMicronutrientReferenceSnapshot
 ): DailyMicronutrientSummary {
   const foodMap = new Map(allFoods.map((f) => [f.id, f]));
-  const refSnap = diary.micronutrientReferenceSnapshot ?? fallbackRefSnapshot;
+  const refSnap = overrideRefSnapshot ?? diary.micronutrientReferenceSnapshot ?? fallbackRefSnapshot;
   const retrospective = diary.retrospectiveMicronutrientEstimates ?? {};
 
   const flatItems: Array<{ item: MealItem; mealLabel: string }> = [];
@@ -348,22 +386,13 @@ export function summarizeDailyMicronutrients(
       mealLabel: string;
       amount: number;
       status: FoodNutrientStatus;
+      isRetrospective: boolean;
     }> = [];
 
     for (const { item, mealLabel } of flatItems) {
-      let entry: MealItemMicronutrientEntry | undefined =
-        item.micronutrientsSnapshot?.[def.id] ?? retrospective[item.id]?.[def.id];
-
-      // Preserve sodium from v0.2 MealItem.nutrientsSnapshot.sodiumMg (already frozen on item!)
-      if (!entry && def.id === 'sodium' && item.nutrientsSnapshot.sodiumMg !== null) {
-        entry = {
-          amount: item.nutrientsSnapshot.sodiumMg,
-          unit: 'mg',
-          status: 'verified',
-          sourceId: 'foods_v2_base',
-          recordId: `SNAPSHOT:${item.foodId}`,
-        };
-      }
+      const resolved = resolveLoggedItemMicronutrientEntry(item, def.id, retrospective);
+      if (!resolved) continue;
+      const { entry, isRetrospective } = resolved;
 
       if (!entry || entry.status === 'missing') continue;
 
@@ -388,6 +417,7 @@ export function summarizeDailyMicronutrients(
             mealLabel,
             amount: entry.amount,
             status: entry.status,
+            isRetrospective,
           });
         }
       }

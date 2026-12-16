@@ -5,6 +5,7 @@ import {
   MICRONUTRIENT_DEFINITIONS,
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../../data/micronutrientDefinitions';
+import { DATA_SOURCE_MAP_V3 } from '../../data/sourcesV3';
 import {
   CustomRecipe,
   DailyDiary,
@@ -29,7 +30,10 @@ import {
   PlannedMealItem,
   SwapCandidatePreview,
 } from '../../types/mealPlan';
-import { MicronutrientId } from '../../types/micronutrients';
+import {
+  DailyMicronutrientReferenceSnapshot,
+  MicronutrientId,
+} from '../../types/micronutrients';
 import { NutritionPlanSummary } from '../../types/nutrition';
 import { UserProfile } from '../../types/user';
 import { shiftDateString } from '../diary/dateUtils';
@@ -48,7 +52,12 @@ import {
 } from '../diary/redistributionEngine';
 import { buildMealItemMicronutrientsSnapshot } from '../micronutrients/micronutrientEngine';
 import { buildDailyMicronutrientReferenceSnapshot } from '../micronutrients/referenceResolver';
+import {
+  buildVdd2025ReferenceSnapshotForProfile,
+  Vdd2025ResolutionOptions,
+} from '../vdd2025/vdd2025Engine';
 import { getDefaultMealPercentages } from '../nutrition';
+import { DIETARY_PREFERENCE_OPTIONS } from '../diary/dietaryFilter';
 import {
   classifyFoodKind,
   customRecipeToPlannerFood,
@@ -706,6 +715,169 @@ function isPreservedPlannedItem(item: PlannedMealItem): boolean {
   return item.locked || Boolean(item.diaryEntryId);
 }
 
+export interface RemovedLockedItemNotice {
+  date: string;
+  mealType: MealTypeId;
+  mealLabel: string;
+  foodId: string;
+  foodName: string;
+  reason: string;
+}
+
+function resolveFilterViolationReason(
+  food: Food,
+  preferences: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'>
+): string {
+  if (preferences.excludedFoodIds.includes(food.id)) {
+    return 'nằm trong danh sách món loại trừ';
+  }
+  const activePrefs = (preferences.dietaryPreferences ?? []).map((p) => p.toLowerCase().trim());
+  const tags = getAllergenTagsForFood(food);
+  const labelFor = (id: string) =>
+    DIETARY_PREFERENCE_OPTIONS.find((o) => o.id === id)?.label ?? id;
+
+  const matchedReasons: string[] = [];
+  if (activePrefs.includes('dairy_free') && tags.includes('dairy')) {
+    matchedReasons.push(labelFor('dairy_free'));
+  }
+  if (activePrefs.includes('seafood_free') && tags.includes('seafood')) {
+    matchedReasons.push(labelFor('seafood_free'));
+  }
+  if (activePrefs.includes('egg_free') && tags.includes('egg')) {
+    matchedReasons.push(labelFor('egg_free'));
+  }
+  if (activePrefs.includes('nut_free') && tags.includes('nut')) {
+    matchedReasons.push(labelFor('nut_free'));
+  }
+  if (
+    (activePrefs.includes('vegetarian') || activePrefs.includes('chay')) &&
+    (tags.includes('meat') || tags.includes('seafood'))
+  ) {
+    matchedReasons.push(labelFor('vegetarian'));
+  }
+
+  if (matchedReasons.length > 0) {
+    return `không phù hợp bộ lọc ${matchedReasons.join(', ')}`;
+  }
+  return 'không còn phù hợp với bộ lọc dị ứng / chế độ ăn hiện tại';
+}
+
+function buildFallbackFoodFromSnapshot(item: PlannedMealItem): Food {
+  const s = item.foodSnapshot;
+  return {
+    id: item.foodId,
+    name: s.name,
+    aliases: [],
+    category: s.category,
+    preparationState: s.preparationState,
+    nutrientsPer100g: { ...s.nutrientsPer100g },
+    portions: [],
+    source: s.source,
+    dataVersion: s.dataVersion,
+    verificationStatus: s.verificationStatus,
+    isCustom: s.kind === 'custom_recipe' || s.verificationStatus === 'user_custom',
+    incompleteMacros: item.incompleteMacros,
+  };
+}
+
+function evaluatePlannedItemFilterSafety(params: {
+  item: PlannedMealItem;
+  allFoods: Food[];
+  allFoodMap: Map<string, Food>;
+  recipeById: Map<string, CustomRecipe>;
+  preferences: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'>;
+}): { safe: boolean; reason: string | null } {
+  const { item, allFoods, allFoodMap, recipeById, preferences } = params;
+  if (item.recipeId) {
+    const recipe = recipeById.get(item.recipeId);
+    if (recipe) {
+      const ok = passesStrictRecipeSafety(recipe, allFoods, preferences);
+      if (ok) return { safe: true, reason: null };
+      if (preferences.excludedFoodIds.includes(item.foodId)) {
+        return { safe: false, reason: 'nằm trong danh sách món loại trừ' };
+      }
+      return {
+        safe: false,
+        reason: 'công thức chứa thành phần không còn phù hợp bộ lọc dị ứng / chế độ ăn hiện tại',
+      };
+    }
+  }
+  const food = allFoodMap.get(item.foodId) ?? buildFallbackFoodFromSnapshot(item);
+  if (passesStrictPlannerSafety(food, preferences)) {
+    return { safe: true, reason: null };
+  }
+  return {
+    safe: false,
+    reason: resolveFilterViolationReason(food, preferences),
+  };
+}
+
+function partitionPreservedPlannedItems(params: {
+  items: PlannedMealItem[];
+  date: string;
+  mealType: MealTypeId;
+  mealLabel: string;
+  allFoods: Food[];
+  allFoodMap: Map<string, Food>;
+  recipeById: Map<string, CustomRecipe>;
+  preferences: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'>;
+}): {
+  preservedItems: PlannedMealItem[];
+  removedLockedItems: RemovedLockedItemNotice[];
+} {
+  const preservedItems: PlannedMealItem[] = [];
+  const removedLockedItems: RemovedLockedItemNotice[] = [];
+
+  for (const item of params.items) {
+    if (!isPreservedPlannedItem(item)) continue;
+    // Already logged into DailyDiary -> ALWAYS keep the record & historical link!
+    if (item.diaryEntryId) {
+      preservedItems.push(item);
+      continue;
+    }
+    // Locked but NOT yet eaten -> re-validate against active dietary/allergy/exclusion filters
+    const check = evaluatePlannedItemFilterSafety({
+      item,
+      allFoods: params.allFoods,
+      allFoodMap: params.allFoodMap,
+      recipeById: params.recipeById,
+      preferences: params.preferences,
+    });
+    if (check.safe) {
+      preservedItems.push(item);
+    } else {
+      removedLockedItems.push({
+        date: params.date,
+        mealType: params.mealType,
+        mealLabel: params.mealLabel,
+        foodId: item.foodId,
+        foodName: item.foodSnapshot.name,
+        reason: check.reason ?? 'không còn phù hợp bộ lọc hiện tại',
+      });
+    }
+  }
+
+  return { preservedItems, removedLockedItems };
+}
+
+export function formatRemovedLockedItemsMessage(
+  removed: RemovedLockedItemNotice[]
+): string | null {
+  if (removed.length === 0) return null;
+  const uniqueMap = new Map<string, string>();
+  for (const r of removed) {
+    if (!uniqueMap.has(r.foodName)) {
+      uniqueMap.set(r.foodName, r.reason);
+    }
+  }
+  const details = Array.from(uniqueMap.entries())
+    .slice(0, 4)
+    .map(([name, reason]) => `${name} (${reason})`)
+    .join('; ');
+  const more = uniqueMap.size > 4 ? ` và ${uniqueMap.size - 4} món khác` : '';
+  return `Đã loại ${removed.length} món đã khóa chưa ăn do không còn phù hợp bộ lọc: ${details}${more}.`;
+}
+
 /**
  * Sai số cho phép để đánh giá một bữa ăn sau khi cập nhật là "khớp mục tiêu".
  * - Năng lượng: ±6% mục tiêu bữa (tối thiểu ±40 kcal, tối đa ±80 kcal).
@@ -742,13 +914,15 @@ export interface MealRegenerationFeedback {
   preservedLockedCount: number;
   preservedLoggedCount: number;
   addedCount: number;
+  removedLockedItems?: RemovedLockedItemNotice[];
   deviations: string[];
   message: string;
 }
 
 export function evaluateMealRegenerationOutcome(
   meal: PlannedMeal,
-  addedCount: number
+  addedCount: number,
+  removedLockedItems: RemovedLockedItemNotice[] = []
 ): MealRegenerationFeedback {
   const actual = sumPlannedMealNutrients(meal.items).totals;
   const target = meal.targetSnapshot;
@@ -775,6 +949,8 @@ export function evaluateMealRegenerationOutcome(
   if (preservedLockedCount > 0) preservedParts.push(`${preservedLockedCount} món đã khóa`);
   const preservedNote =
     preservedParts.length > 0 ? ` · đã giữ nguyên ${preservedParts.join(' & ')}` : '';
+  const removedMsg = formatRemovedLockedItemsMessage(removedLockedItems);
+  const removedSuffix = removedMsg ? ` ${removedMsg}` : '';
 
   if (meal.items.length === 0) {
     return {
@@ -796,8 +972,9 @@ export function evaluateMealRegenerationOutcome(
       preservedLockedCount,
       preservedLoggedCount,
       addedCount,
+      removedLockedItems,
       deviations: [`thiếu ${targetKcal} kcal`],
-      message: `Không tìm thấy món phù hợp cho ${meal.label} với bộ lọc hiện tại (0/${targetKcal} kcal). Bạn có thể bấm "Thêm món" để tự chọn.`,
+      message: `Không tìm thấy món phù hợp cho ${meal.label} với bộ lọc hiện tại (0/${targetKcal} kcal).${removedSuffix} Bạn có thể bấm "Thêm món" để tự chọn.`,
     };
   }
 
@@ -863,8 +1040,9 @@ export function evaluateMealRegenerationOutcome(
       preservedLockedCount,
       preservedLoggedCount,
       addedCount,
+      removedLockedItems,
       deviations,
-      message: `Đã cập nhật ${meal.label}: ${actualKcal}/${targetKcal} kcal — khớp mục tiêu trong sai số cho phép${preservedNote}.`,
+      message: `Đã cập nhật ${meal.label}: ${actualKcal}/${targetKcal} kcal — khớp mục tiêu trong sai số cho phép${preservedNote}.${removedSuffix}`,
     };
   }
 
@@ -887,8 +1065,9 @@ export function evaluateMealRegenerationOutcome(
     preservedLockedCount,
     preservedLoggedCount,
     addedCount,
+    removedLockedItems,
     deviations,
-    message: `Đã cập nhật ${meal.label} (${actualKcal}/${targetKcal} kcal${preservedNote}), nhưng còn lệch: ${deviations.join(', ')}. Bạn có thể đổi món hoặc thêm/bớt món để tinh chỉnh.`,
+    message: `Đã cập nhật ${meal.label} (${actualKcal}/${targetKcal} kcal${preservedNote}), nhưng còn lệch: ${deviations.join(', ')}.${removedSuffix} Bạn có thể đổi món hoặc thêm/bớt món để tinh chỉnh.`,
   };
 }
 
@@ -1421,6 +1600,21 @@ function buildItemsForActiveMeal(params: {
   };
 }
 
+export interface MealPlanMicronutrientReferenceOptions {
+  standard?: 'vdd2025' | 'nasem_v3';
+  vddOptions?: Vdd2025ResolutionOptions;
+}
+
+export function resolveMealPlanMicronutrientReferenceSnapshot(
+  profile: UserProfile,
+  options?: MealPlanMicronutrientReferenceOptions
+): DailyMicronutrientReferenceSnapshot {
+  if (options?.standard === 'nasem_v3') {
+    return buildDailyMicronutrientReferenceSnapshot(profile);
+  }
+  return buildVdd2025ReferenceSnapshotForProfile(profile, options?.vddOptions);
+}
+
 export interface GenerateMealPlanParams {
   profile: UserProfile;
   planSummary: NutritionPlanSummary;
@@ -1432,12 +1626,14 @@ export interface GenerateMealPlanParams {
   preferences: UserFoodPreferences;
   repetitionMode: MealPlanRepetitionMode;
   existingPlan?: MealPlan | null;
+  micronutrientReferenceOptions?: MealPlanMicronutrientReferenceOptions;
 }
 
 export interface GenerateMealPlanResult {
   ok: boolean;
   error?: string;
   mealPlan?: MealPlan;
+  removedLockedItems?: RemovedLockedItemNotice[];
 }
 
 /**
@@ -1468,11 +1664,22 @@ export function generateSevenDayMealPlan(
         'Hồ sơ cá nhân chưa hợp lệ. Hãy hoàn thành thông tin hồ sơ (tuổi, chiều cao, cân nặng) trước khi tạo thực đơn 7 ngày.',
     };
   }
-  if (planSummary.safety.requiresMedicalSupervision) {
+  if (
+    profile.specialCondition === 'medical_condition' ||
+    profile.specialCondition === 'eating_disorder_risk'
+  ) {
     return {
       ok: false,
       error:
-        'Hồ sơ thuộc nhóm cần giám sát y khoa hoặc nằm ngoài phạm vi độ tuổi trưởng thành hỗ trợ (19–59 tuổi), nên hệ thống không tự tạo thực đơn 7 ngày.',
+        'Hồ sơ thuộc nhóm có bệnh lý đặc biệt hoặc nguy cơ rối loạn ăn uống cần giám sát y khoa, nên hệ thống không tự tạo thực đơn tự động.',
+    };
+  }
+  if (planSummary.energy.isBlockedBySafetyFloor) {
+    return {
+      ok: false,
+      error:
+        planSummary.energy.safetyAdjustmentReason ??
+        'Mức năng lượng theo tốc độ giảm cân đã chọn thấp hơn ngưỡng an toàn nên hệ thống chặn tạo hoặc cập nhật thực đơn tự động. Vui lòng chọn tốc độ giảm nhẹ hơn hoặc chuyển về duy trì.',
     };
   }
   if (
@@ -1501,10 +1708,16 @@ export function generateSevenDayMealPlan(
     carbohydrateTarget: planSummary.macros.carbGrams,
     fatTarget: planSummary.macros.lipidGrams,
     goalType: planSummary.energy.effectiveGoal,
-    formulaVersion: 'mifflin-st-jeor-1990+lyna-v0.4',
+    formulaVersion:
+      planSummary.energy.energyBasisSource === 'vdd_2025'
+        ? 'vdd-2025-bang5+lyna-v0.4'
+        : 'mifflin-st-jeor-1990+lyna-v0.4',
   };
 
-  const microRefSnapshot = buildDailyMicronutrientReferenceSnapshot(profile);
+  const microRefSnapshot = resolveMealPlanMicronutrientReferenceSnapshot(
+    profile,
+    params.micronutrientReferenceOptions
+  );
   const reconciledTargets = reconcileMealTargetsToDailyTotal(
     mealTypes.map((_, idx) => buildMealTarget(targetSnapshot, rawPcts[idx] ?? 25)),
     targetSnapshot
@@ -1515,6 +1728,9 @@ export function generateSevenDayMealPlan(
     customRecipes,
     preferences
   );
+  const allFoodMap = new Map(allFoods.map((f) => [f.id, f]));
+  const recipeById = new Map(customRecipes.map((r) => [r.id, r]));
+  const removedLockedItems: RemovedLockedItemNotice[] = [];
 
   const usageCounts = new Map<string, number>();
   let prevDayFoodIds = new Set<string>();
@@ -1525,13 +1741,25 @@ export function generateSevenDayMealPlan(
     const existingDay = existingPlan?.days.find((d) => d.date === date) ?? null;
     const sameDayFoodIds = new Set<string>();
 
-    // Prepare meal slots preserving skipped status and locked items from existingDay (if regenerating)
+    // Prepare meal slots preserving skipped status, diary-logged items, and filter-safe locked items
     const initialMeals: PlannedMeal[] = mealTypes.map((mealType, idx) => {
       const existingMeal = existingDay?.meals.find((m) => m.mealType === mealType) ?? null;
       const origTarget = reconciledTargets[idx];
-      const preservedItems = existingMeal
-        ? existingMeal.items.filter(isPreservedPlannedItem)
-        : [];
+      let preservedItems: PlannedMealItem[] = [];
+      if (existingMeal && existingMeal.status !== 'skipped') {
+        const partitioned = partitionPreservedPlannedItems({
+          items: existingMeal.items,
+          date,
+          mealType,
+          mealLabel: MEAL_TYPE_LABELS[mealType],
+          allFoods,
+          allFoodMap,
+          recipeById,
+          preferences,
+        });
+        preservedItems = partitioned.preservedItems;
+        removedLockedItems.push(...partitioned.removedLockedItems);
+      }
       for (const pi of preservedItems) {
         sameDayFoodIds.add(pi.foodId);
         usageCounts.set(pi.foodId, (usageCounts.get(pi.foodId) ?? 0) + 1);
@@ -1633,21 +1861,21 @@ export function generateSevenDayMealPlan(
     days,
   };
 
-  return { ok: true, mealPlan };
+  return { ok: true, mealPlan, removedLockedItems };
 }
 
-/**
- * Regenerates a single day inside an existing MealPlan, keeping all locked items untouched
- * and respecting skipped meals, without touching any other day or diary records.
- */
-export function regenerateMealPlanDay(params: {
+export function regenerateMealPlanDayWithFeedback(params: {
   mealPlan: MealPlan;
   date: string;
   allFoods: Food[];
   customRecipes: CustomRecipe[];
   preferences?: UserFoodPreferences;
-}): MealPlan {
-  const { mealPlan, date, allFoods, customRecipes } = params;
+  micronutrientReferenceSnapshot?: DailyMicronutrientReferenceSnapshot;
+}): {
+  mealPlan: MealPlan;
+  removedLockedItems: RemovedLockedItemNotice[];
+} {
+  const { mealPlan, date, allFoods, customRecipes, micronutrientReferenceSnapshot } = params;
   const prefs = params.preferences ?? {
     dietaryPreferences: mealPlan.preferencesSnapshot.dietaryPreferences,
     excludedFoodIds: mealPlan.preferencesSnapshot.excludedFoodIds,
@@ -1660,11 +1888,14 @@ export function regenerateMealPlanDay(params: {
     customRecipes,
     prefs
   );
+  const allFoodMap = new Map(allFoods.map((f) => [f.id, f]));
+  const recipeById = new Map(customRecipes.map((r) => [r.id, r]));
+  const removedLockedItems: RemovedLockedItemNotice[] = [];
 
   // Count usage from other days to keep variety coherent
   const usageCounts = new Map<string, number>();
   const targetIdx = mealPlan.days.findIndex((d) => d.date === date);
-  if (targetIdx < 0) return mealPlan;
+  if (targetIdx < 0) return { mealPlan, removedLockedItems };
 
   const recentDayFoodIds = new Set<string>();
   mealPlan.days.forEach((d, idx) => {
@@ -1693,9 +1924,19 @@ export function regenerateMealPlanDay(params: {
     ...oldDay,
     meals: oldDay.meals.map((m) => {
       if (m.status === 'skipped') return m;
-      const preserved = m.items.filter(isPreservedPlannedItem);
-      preserved.forEach((pi) => sameDayFoodIds.add(pi.foodId));
-      return { ...m, items: preserved };
+      const partitioned = partitionPreservedPlannedItems({
+        items: m.items,
+        date,
+        mealType: m.mealType,
+        mealLabel: m.label,
+        allFoods,
+        allFoodMap,
+        recipeById,
+        preferences: prefs,
+      });
+      removedLockedItems.push(...partitioned.removedLockedItems);
+      partitioned.preservedItems.forEach((pi) => sameDayFoodIds.add(pi.foodId));
+      return { ...m, items: partitioned.preservedItems };
     }),
   });
 
@@ -1722,14 +1963,44 @@ export function regenerateMealPlanDay(params: {
   });
 
   const nextDays = mealPlan.days.map((d, idx) =>
-    idx === targetIdx ? { ...preparedDay, meals: nextMeals } : d
+    idx === targetIdx
+      ? {
+          ...preparedDay,
+          ...(micronutrientReferenceSnapshot ? { micronutrientReferenceSnapshot } : {}),
+          meals: nextMeals,
+        }
+      : d
   );
 
   return {
-    ...mealPlan,
-    days: nextDays,
-    updatedAt: new Date().toISOString(),
+    mealPlan: {
+      ...mealPlan,
+      ...(micronutrientReferenceSnapshot ? { micronutrientReferenceSnapshot } : {}),
+      preferencesSnapshot: {
+        ...mealPlan.preferencesSnapshot,
+        dietaryPreferences: [...prefs.dietaryPreferences],
+        excludedFoodIds: [...prefs.excludedFoodIds],
+        favoriteFoodIds: [...prefs.favoriteFoodIds],
+      },
+      days: nextDays,
+      updatedAt: new Date().toISOString(),
+    },
+    removedLockedItems,
   };
+}
+
+/**
+ * Regenerates a single day inside an existing MealPlan, keeping filter-safe locked items & diary-logged items untouched
+ * and respecting skipped meals, without touching any other day or diary records.
+ */
+export function regenerateMealPlanDay(params: {
+  mealPlan: MealPlan;
+  date: string;
+  allFoods: Food[];
+  customRecipes: CustomRecipe[];
+  preferences?: UserFoodPreferences;
+}): MealPlan {
+  return regenerateMealPlanDayWithFeedback(params).mealPlan;
 }
 
 /**
@@ -1746,11 +2017,12 @@ export function regenerateSinglePlannedMealWithFeedback(params: {
   allFoods: Food[];
   customRecipes: CustomRecipe[];
   preferences?: UserFoodPreferences;
+  micronutrientReferenceSnapshot?: DailyMicronutrientReferenceSnapshot;
 }): {
   mealPlan: MealPlan;
   feedback: MealRegenerationFeedback | null;
 } {
-  const { mealPlan, date, mealType, allFoods, customRecipes } = params;
+  const { mealPlan, date, mealType, allFoods, customRecipes, micronutrientReferenceSnapshot } = params;
   const targetIdx = mealPlan.days.findIndex((d) => d.date === date);
   if (targetIdx < 0) return { mealPlan, feedback: null };
 
@@ -1770,6 +2042,8 @@ export function regenerateSinglePlannedMealWithFeedback(params: {
     customRecipes,
     prefs
   );
+  const allFoodMap = new Map(allFoods.map((f) => [f.id, f]));
+  const recipeById = new Map(customRecipes.map((r) => [r.id, r]));
 
   const usageCounts = new Map<string, number>();
   const recentDayFoodIds = new Set<string>();
@@ -1784,13 +2058,27 @@ export function regenerateSinglePlannedMealWithFeedback(params: {
     }
   });
 
-  // Preserve locked AND diary-logged items; penalize replaceable unlocked/unlogged items so refresh brings variety
+  // Preserve diary-logged items & filter-safe locked items; drop locked unlogged items that violate active filters
+  const partitionedTarget = partitionPreservedPlannedItems({
+    items: targetMeal.items,
+    date,
+    mealType,
+    mealLabel: targetMeal.label,
+    allFoods,
+    allFoodMap,
+    recipeById,
+    preferences: prefs,
+  });
+  const preservedItems = partitionedTarget.preservedItems;
+  const removedLockedItems = partitionedTarget.removedLockedItems;
+  const preservedIds = new Set(preservedItems.map((it) => it.stableItemId));
+
   const sameDayFoodIds = new Set<string>();
   for (const m of targetDay.meals) {
     if (m.status === 'skipped') continue;
     if (m.mealType === mealType) {
       for (const it of m.items) {
-        if (isPreservedPlannedItem(it)) {
+        if (preservedIds.has(it.stableItemId)) {
           sameDayFoodIds.add(it.foodId);
         } else {
           recentDayFoodIds.add(it.foodId);
@@ -1803,7 +2091,6 @@ export function regenerateSinglePlannedMealWithFeedback(params: {
     }
   }
 
-  const preservedItems = targetMeal.items.filter(isPreservedPlannedItem);
   const preservedOnlyMeal: PlannedMeal = {
     ...targetMeal,
     items: preservedItems,
@@ -1830,12 +2117,17 @@ export function regenerateSinglePlannedMealWithFeedback(params: {
   };
 
   const addedCount = Math.max(0, built.items.length - preservedItems.length);
-  const feedback = evaluateMealRegenerationOutcome(updatedMeal, addedCount);
+  const feedback = evaluateMealRegenerationOutcome(
+    updatedMeal,
+    addedCount,
+    removedLockedItems
+  );
 
   const nextDays = mealPlan.days.map((d, idx) => {
     if (idx !== targetIdx) return d;
     return {
       ...d,
+      ...(micronutrientReferenceSnapshot ? { micronutrientReferenceSnapshot } : {}),
       meals: d.meals.map((m) => (m.mealType === mealType ? updatedMeal : m)),
     };
   });
@@ -1843,6 +2135,13 @@ export function regenerateSinglePlannedMealWithFeedback(params: {
   return {
     mealPlan: {
       ...mealPlan,
+      ...(micronutrientReferenceSnapshot ? { micronutrientReferenceSnapshot } : {}),
+      preferencesSnapshot: {
+        ...mealPlan.preferencesSnapshot,
+        dietaryPreferences: [...prefs.dietaryPreferences],
+        excludedFoodIds: [...prefs.excludedFoodIds],
+        favoriteFoodIds: [...prefs.favoriteFoodIds],
+      },
       days: nextDays,
       updatedAt: new Date().toISOString(),
     },
@@ -2311,37 +2610,155 @@ export function skipPlannedMeal(params: {
   };
 }
 
+export interface RemovedRestoredItemNotice {
+  date: string;
+  mealType: MealTypeId;
+  mealLabel: string;
+  foodId: string;
+  foodName: string;
+  wasLocked: boolean;
+  reason: string;
+}
+
+export function formatRemovedRestoredItemsMessage(
+  removed: RemovedRestoredItemNotice[]
+): string | null {
+  if (removed.length === 0) return null;
+  const uniqueMap = new Map<string, string>();
+  for (const r of removed) {
+    if (!uniqueMap.has(r.foodName)) {
+      uniqueMap.set(r.foodName, r.reason);
+    }
+  }
+  const details = Array.from(uniqueMap.entries())
+    .slice(0, 4)
+    .map(([name, reason]) => `${name} (${reason})`)
+    .join('; ');
+  const more = uniqueMap.size > 4 ? ` và ${uniqueMap.size - 4} món khác` : '';
+  return `Đã loại ${removed.length} món chưa ăn khi khôi phục bữa do không còn phù hợp bộ lọc hiện tại: ${details}${more}.`;
+}
+
 /**
- * Restores a previously skipped meal in the MealPlan, recovering its exact preserved items
- * and recalculating meal targets via v0.2 rules.
+ * Restores a previously skipped meal in the MealPlan while re-validating ALL unlogged items
+ * (both locked and regular, plus individually excluded foods) against active dietary/allergy preferences.
+ * - Unlogged violating items are removed and reported clearly with reasons.
+ * - Safe items remain restored and keep their locked state.
+ * - Items already logged to DailyDiary (`diaryEntryId`) keep their historical link intact.
+ * - Recalculates active meal targets and `unallocatedNutrients` accurately even if 0 items remain.
+ */
+export function restorePlannedMealWithFeedback(params: {
+  mealPlan: MealPlan;
+  date: string;
+  mealType: MealTypeId;
+  allFoods?: Food[];
+  customRecipes?: CustomRecipe[];
+  preferences?: UserFoodPreferences;
+}): {
+  mealPlan: MealPlan;
+  removedItems: RemovedRestoredItemNotice[];
+  restoredMeal: PlannedMeal | null;
+} {
+  const { mealPlan, date, mealType } = params;
+  const now = new Date().toISOString();
+  const prefs = params.preferences ?? {
+    dietaryPreferences: mealPlan.preferencesSnapshot.dietaryPreferences,
+    excludedFoodIds: mealPlan.preferencesSnapshot.excludedFoodIds,
+    favoriteFoodIds: mealPlan.preferencesSnapshot.favoriteFoodIds,
+    recentFoodIds: [],
+  };
+  const allFoods = params.allFoods ?? [];
+  const customRecipes = params.customRecipes ?? [];
+  const allFoodMap = new Map(allFoods.map((f) => [f.id, f]));
+  const recipeById = new Map(customRecipes.map((r) => [r.id, r]));
+
+  const removedItems: RemovedRestoredItemNotice[] = [];
+  let restoredMeal: PlannedMeal | null = null;
+
+  const nextDays = mealPlan.days.map((d) => {
+    if (d.date !== date) return d;
+    const updated: MealPlanDay = {
+      ...d,
+      meals: d.meals.map((m) => {
+        if (m.mealType !== mealType) return m;
+        const keptItems: PlannedMealItem[] = [];
+        for (const item of m.items) {
+          // Already logged into DailyDiary -> preserve record & historical link (never treat as a new unconfirmed item)
+          if (item.diaryEntryId) {
+            keptItems.push(item);
+            continue;
+          }
+          const check = evaluatePlannedItemFilterSafety({
+            item,
+            allFoods,
+            allFoodMap,
+            recipeById,
+            preferences: prefs,
+          });
+          if (check.safe) {
+            keptItems.push(item);
+          } else {
+            removedItems.push({
+              date,
+              mealType,
+              mealLabel: m.label,
+              foodId: item.foodId,
+              foodName: item.foodSnapshot.name,
+              wasLocked: item.locked,
+              reason: check.reason ?? 'không còn phù hợp bộ lọc hiện tại',
+            });
+          }
+        }
+        const noItemsLeft = keptItems.length === 0;
+        const nextMeal: PlannedMeal = {
+          ...m,
+          status: 'active',
+          skippedAt: null,
+          items: keptItems,
+          needsMoreFoods: noItemsLeft,
+          emptyReason: noItemsLeft
+            ? `${m.label} sau khi khôi phục không còn món phù hợp với bộ lọc hiện tại. Bạn có thể bấm "Tạo lại bữa" hoặc "Thêm món" để bổ sung.`
+            : null,
+        };
+        restoredMeal = nextMeal;
+        return nextMeal;
+      }),
+    };
+    const redistributed = recomputePlanDayRedistribution(updated);
+    const updatedRestored = redistributed.meals.find((m) => m.mealType === mealType);
+    if (updatedRestored) restoredMeal = updatedRestored;
+    return redistributed;
+  });
+
+  return {
+    mealPlan: {
+      ...mealPlan,
+      ...(params.preferences
+        ? {
+            preferencesSnapshot: {
+              ...mealPlan.preferencesSnapshot,
+              dietaryPreferences: [...prefs.dietaryPreferences],
+              excludedFoodIds: [...prefs.excludedFoodIds],
+              favoriteFoodIds: [...prefs.favoriteFoodIds],
+            },
+          }
+        : {}),
+      days: nextDays,
+      updatedAt: now,
+    },
+    removedItems,
+    restoredMeal,
+  };
+}
+
+/**
+ * Backward-compatible wrapper around `restorePlannedMealWithFeedback`.
  */
 export function restorePlannedMeal(
   mealPlan: MealPlan,
   date: string,
   mealType: MealTypeId
 ): MealPlan {
-  const now = new Date().toISOString();
-
-  return {
-    ...mealPlan,
-    days: mealPlan.days.map((d) => {
-      if (d.date !== date) return d;
-      const updated: MealPlanDay = {
-        ...d,
-        meals: d.meals.map((m) =>
-          m.mealType === mealType
-            ? {
-                ...m,
-                status: 'active',
-                skippedAt: null,
-              }
-            : m
-        ),
-      };
-      return recomputePlanDayRedistribution(updated);
-    }),
-    updatedAt: now,
-  };
+  return restorePlannedMealWithFeedback({ mealPlan, date, mealType }).mealPlan;
 }
 
 export function changePlanDayRedistributionMode(
@@ -2531,7 +2948,8 @@ export function findMatchingManualDiaryItems(
  */
 export function summarizeMealPlanDay(
   day: MealPlanDay,
-  trackedMicronutrientIds: MicronutrientId[] = PRIMARY_MICRONUTRIENT_IDS
+  trackedMicronutrientIds: MicronutrientId[] = PRIMARY_MICRONUTRIENT_IDS,
+  overrideRefSnapshot?: DailyMicronutrientReferenceSnapshot
 ): MealPlanDaySummary {
   const activeMeals = day.meals.filter((m) => m.status === 'active');
   const skippedMeals = day.meals.filter((m) => m.status === 'skipped');
@@ -2549,7 +2967,19 @@ export function summarizeMealPlanDay(
   };
 
   // Micronutrient roll-up across active planned items (strictly null when no item has data)
-  const refMap = day.micronutrientReferenceSnapshot?.references;
+  const microSnap = overrideRefSnapshot ?? day.micronutrientReferenceSnapshot;
+  const referencesEnabled = Boolean(microSnap?.eligible);
+  const refMap = referencesEnabled ? microSnap?.references : undefined;
+  const isVddPlanSnapshot = Boolean(microSnap?.referenceSetVersion?.startsWith('vdd-2025'));
+  const referenceSetVersion = microSnap?.referenceSetVersion ?? null;
+  const referenceSourceLabel =
+    microSnap && !microSnap.eligible
+      ? microSnap.ineligibleReason ?? 'Tắt mốc tự động theo chỉ định hạn chế dịch/điện giải'
+      : isVddPlanSnapshot
+      ? `Viện Dinh dưỡng VN 2025 (${microSnap?.referenceSetVersion ?? 'vdd-2025'})`
+      : microSnap
+      ? 'NASEM DRI / WHO (v0.3)'
+      : null;
   const displayIds =
     trackedMicronutrientIds.length > 0 ? trackedMicronutrientIds : PRIMARY_MICRONUTRIENT_IDS;
 
@@ -2594,6 +3024,20 @@ export function summarizeMealPlanDay(
         ? Math.round((totalKnown / refTarget.value) * 100)
         : null;
 
+    let refSourceLabel: string | null = null;
+    let isFallbackSource = false;
+    if (refTarget) {
+      if (refTarget.sourceId === 'vdd_2025_book') {
+        refSourceLabel = 'VDD 2025';
+      } else if (isVddPlanSnapshot) {
+        const srcRec = DATA_SOURCE_MAP_V3[refTarget.sourceId];
+        refSourceLabel = `${srcRec?.organization ?? 'NASEM/WHO'} (nguồn thay thế)`;
+        isFallbackSource = true;
+      } else {
+        refSourceLabel = 'NASEM DRI / WHO v0.3';
+      }
+    }
+
     return {
       nutrientId: nid,
       labelVi: def.labelVi,
@@ -2604,6 +3048,10 @@ export function summarizeMealPlanDay(
       totalItemCount: activeItems.length,
       refValue: refTarget?.value ?? null,
       refKind: refTarget?.kind ?? null,
+      refSourceId: refTarget?.sourceId ?? null,
+      refSourceLabel,
+      refLocator: refTarget?.locator ?? null,
+      isFallbackSource,
       percentOfRef,
     };
   });
@@ -2627,6 +3075,8 @@ export function summarizeMealPlanDay(
       coveredNutrientsCount,
       totalNutrientsCount: MICRONUTRIENT_DEFINITIONS.length,
       hasIncompleteMicronutrientData,
+      referenceSetVersion,
+      referenceSourceLabel,
       highlights,
     },
   };
@@ -2638,7 +3088,9 @@ export function summarizeMealPlanDay(
 export function isMealPlanOutdatedVsProfile(
   mealPlan: MealPlan | null,
   currentPlanSummary: NutritionPlanSummary,
-  currentProfile: UserProfile
+  currentProfile: UserProfile,
+  currentPreferences?: Pick<UserFoodPreferences, 'dietaryPreferences' | 'excludedFoodIds'> | null,
+  currentMicronutrientRefOptions?: MealPlanMicronutrientReferenceOptions | null
 ): {
   isOutdated: boolean;
   reasons: string[];
@@ -2682,6 +3134,35 @@ export function isMealPlanOutdatedVsProfile(
   }
   if (snap.goalType !== currentPlanSummary.energy.effectiveGoal) {
     reasons.push('Mục tiêu dinh dưỡng cá nhân đã thay đổi');
+  }
+  if (currentPreferences) {
+    const planDiet = [...(mealPlan.preferencesSnapshot.dietaryPreferences ?? [])].sort().join(',');
+    const curDiet = [...(currentPreferences.dietaryPreferences ?? [])].sort().join(',');
+    const planExcl = [...(mealPlan.preferencesSnapshot.excludedFoodIds ?? [])].sort().join(',');
+    const curExcl = [...(currentPreferences.excludedFoodIds ?? [])].sort().join(',');
+    if (planDiet !== curDiet || planExcl !== curExcl) {
+      reasons.push('Bộ lọc dị ứng / chế độ ăn hoặc món loại trừ trong Hồ sơ đã thay đổi');
+    }
+  }
+  if (currentMicronutrientRefOptions) {
+    const expectedSnap = resolveMealPlanMicronutrientReferenceSnapshot(
+      currentProfile,
+      currentMicronutrientRefOptions
+    );
+    const planSnap = mealPlan.micronutrientReferenceSnapshot;
+    const planEligible = Boolean(planSnap?.eligible);
+    const planVer = planSnap?.referenceSetVersion ?? '';
+    if (planEligible !== expectedSnap.eligible) {
+      reasons.push(
+        expectedSnap.eligible
+          ? 'Hồ sơ đã tắt chỉ định hạn chế dịch/điện giải — cần cập nhật lại mốc vi chất theo chuẩn hiện tại'
+          : 'Hồ sơ đã bật chỉ định hạn chế dịch/điện giải — mốc vi chất tự động của thực đơn cũ không còn phù hợp'
+      );
+    } else if (planVer !== expectedSnap.referenceSetVersion) {
+      reasons.push(
+        `Chuẩn đối chiếu vi chất đã đổi (${planVer || 'mốc cũ'} → ${expectedSnap.referenceSetVersion})`
+      );
+    }
   }
 
   return {

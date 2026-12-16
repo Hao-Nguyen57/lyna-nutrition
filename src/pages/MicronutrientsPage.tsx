@@ -23,7 +23,10 @@ import {
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../data/micronutrientDefinitions';
 import { DATA_SOURCE_MAP_V3 } from '../data/sourcesV3';
-import { DIETARY_PREFERENCE_OPTIONS } from '../lib/diary/dietaryFilter';
+import {
+  DIETARY_PREFERENCE_OPTIONS,
+  filterEssentialFattyAcidFoodSources,
+} from '../lib/diary/dietaryFilter';
 import {
   formatMicronutrientAmount,
 } from '../lib/micronutrients/micronutrientEngine';
@@ -36,6 +39,13 @@ import {
   pickFallbackActiveMealType,
   previewSuggestionMealDelta,
 } from '../lib/micronutrients/micronutrientRecommendationEngine';
+import {
+  buildNasemEssentialFattyAcidTargets,
+  compareDailyIntakeWithVdd2025,
+  Vdd2025EssentialFattyAcidId,
+  Vdd2025IronBioavailability,
+  Vdd2025ZincAbsorption,
+} from '../lib/vdd2025/vdd2025Engine';
 import { DailyDiary, MealTypeId, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { DailyHydrationSummary } from '../types/hydration';
@@ -44,8 +54,10 @@ import {
   MicronutrientFoodSuggestion,
   MicronutrientId,
 } from '../types/micronutrients';
+import { UserProfile } from '../types/user';
 
 interface MicronutrientsPageProps {
+  profile: UserProfile;
   todayStr: string;
   selectedDate: string;
   isSelectedDateFuture: boolean;
@@ -56,6 +68,12 @@ interface MicronutrientsPageProps {
   allFoods: Food[];
   preferences: UserFoodPreferences;
   trackedMicronutrientIds: MicronutrientId[];
+  referenceStandard?: 'vdd2025' | 'nasem_v3';
+  ironBioavailability?: Vdd2025IronBioavailability;
+  zincAbsorption?: Vdd2025ZincAbsorption;
+  onChangeReferenceStandard?: (std: 'vdd2025' | 'nasem_v3') => void;
+  onChangeIronBioavailability?: (bio: Vdd2025IronBioavailability) => void;
+  onChangeZincAbsorption?: (abs: Vdd2025ZincAbsorption) => void;
   onToggleTrackedMicronutrient: (id: MicronutrientId) => void;
   onSetTrackedMicronutrients: (ids: MicronutrientId[]) => void;
   onResetTrackedMicronutrients: () => void;
@@ -93,6 +111,7 @@ function downloadCsv(filename: string, content: string) {
 }
 
 export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
+  profile,
   todayStr,
   selectedDate,
   isSelectedDateFuture,
@@ -103,6 +122,12 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   allFoods,
   preferences,
   trackedMicronutrientIds,
+  referenceStandard: controlledReferenceStandard,
+  ironBioavailability: controlledIronBio,
+  zincAbsorption: controlledZincAbs,
+  onChangeReferenceStandard,
+  onChangeIronBioavailability,
+  onChangeZincAbsorption,
   onToggleTrackedMicronutrient,
   onSetTrackedMicronutrients,
   onResetTrackedMicronutrients,
@@ -115,9 +140,34 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   onExportHydrationCsv,
 }) => {
   const [subView, setSubView] = useState<SubView>('daily');
+  const [localReferenceStandard, setLocalReferenceStandard] = useState<'vdd2025' | 'nasem_v3'>(
+    'vdd2025'
+  );
+  const [localIronBio, setLocalIronBio] = useState<Vdd2025IronBioavailability>('10');
+  const [localZincAbs, setLocalZincAbs] = useState<Vdd2025ZincAbsorption>('medium');
+  const referenceStandard = controlledReferenceStandard ?? localReferenceStandard;
+  const ironBioavailability = controlledIronBio ?? localIronBio;
+  const zincAbsorption = controlledZincAbs ?? localZincAbs;
+  const setReferenceStandard = (val: 'vdd2025' | 'nasem_v3') => {
+    setLocalReferenceStandard(val);
+    onChangeReferenceStandard?.(val);
+  };
+  const setIronBioavailability = (val: Vdd2025IronBioavailability) => {
+    setLocalIronBio(val);
+    onChangeIronBioavailability?.(val);
+  };
+  const setZincAbsorption = (val: Vdd2025ZincAbsorption) => {
+    setLocalZincAbs(val);
+    onChangeZincAbsorption?.(val);
+  };
   const [filterPanelOpen, setFilterPanelOpen] = useState<boolean>(false);
-  const [groupFilter, setGroupFilter] = useState<'all' | 'vitamin' | 'mineral'>('all');
+  const [groupFilter, setGroupFilter] = useState<'all' | 'vitamin' | 'mineral' | 'fatty_acid'>(
+    'all'
+  );
   const [expandedNutrient, setExpandedNutrient] = useState<MicronutrientId | null>(null);
+  const [expandedFattyAcid, setExpandedFattyAcid] = useState<Vdd2025EssentialFattyAcidId | null>(
+    null
+  );
 
   // Period report state (7 or 30 days)
   const [periodWindow, setPeriodWindow] = useState<7 | 30>(7);
@@ -166,6 +216,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   }, [activeDiary]);
 
   const filteredDailyItems = useMemo(() => {
+    if (groupFilter === 'fatty_acid') return [];
     return activeSummary.items.filter((it) => {
       if (!trackedSet.has(it.nutrient.id)) return false;
       if (groupFilter !== 'all' && it.nutrient.group !== groupFilter) return false;
@@ -173,9 +224,52 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     });
   }, [activeSummary.items, trackedSet, groupFilter]);
 
+  const vddComparison = useMemo(
+    () =>
+      compareDailyIntakeWithVdd2025(activeDiary, activeSummary, profile, allFoods, {
+        ironBioavailability,
+        zincAbsorption,
+      }),
+    [activeDiary, activeSummary, profile, allFoods, ironBioavailability, zincAbsorption]
+  );
+
+  const filteredVddItems = useMemo(() => {
+    if (groupFilter === 'fatty_acid') return [];
+    return vddComparison.items.filter((it) => {
+      if (!trackedSet.has(it.nutrientId)) return false;
+      if (groupFilter !== 'all' && it.baseSummary.nutrient.group !== groupFilter) return false;
+      return true;
+    });
+  }, [vddComparison.items, trackedSet, groupFilter]);
+
+  const essentialFattyAcids = useMemo(
+    () =>
+      referenceStandard === 'vdd2025'
+        ? vddComparison.essentialFattyAcids
+        : buildNasemEssentialFattyAcidTargets(profile),
+    [referenceStandard, vddComparison.essentialFattyAcids, profile]
+  );
+
   const periodReport = useMemo(
-    () => buildMicronutrientPeriodReport(diaries, selectedDate, periodWindow, allFoods),
-    [diaries, selectedDate, periodWindow, allFoods]
+    () =>
+      buildMicronutrientPeriodReport(diaries, selectedDate, periodWindow, allFoods, {
+        referenceMode: referenceStandard === 'vdd2025' ? 'vdd2025' : 'saved_snapshot',
+        profile,
+        vddOptions: {
+          ironBioavailability,
+          zincAbsorption,
+        },
+      }),
+    [
+      diaries,
+      selectedDate,
+      periodWindow,
+      allFoods,
+      referenceStandard,
+      profile,
+      ironBioavailability,
+      zincAbsorption,
+    ]
   );
 
   const filteredPeriodRows = useMemo(
@@ -313,13 +407,136 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         onToggleComplete={onToggleComplete}
       />
 
-      {/* Eligibility notice if outside adult healthy reference scope */}
-      {!activeSummary.eligibleForReferences && activeSummary.ineligibleReason && (
-        <div className="rounded-2xl border border-[#E5AD52]/60 bg-[#E5AD52]/10 p-4 flex items-start gap-2.5 text-xs sm:text-sm text-[#8c5d12]">
-          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{activeSummary.ineligibleReason}</span>
+      {/* Eligibility notice if outside adult healthy reference scope (when using NASEM v0.3) */}
+      {referenceStandard === 'nasem_v3' &&
+        !activeSummary.eligibleForReferences &&
+        activeSummary.ineligibleReason && (
+          <div className="rounded-2xl border border-[#E5AD52]/60 bg-[#E5AD52]/10 p-4 flex items-start gap-2.5 text-xs sm:text-sm text-[#8c5d12]">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{activeSummary.ineligibleReason}</span>
+          </div>
+        )}
+
+      {/* Reference standard switcher & VDD 2025 profile group header */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Chuẩn đối chiếu Vitamin &amp; Khoáng chất với lượng hấp thu qua bữa ăn
+              </h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#176B57]/12 text-[#176B57]">
+                {referenceStandard === 'vdd2025' ? 'Viện Dinh dưỡng VN 2025' : 'NASEM DRI / WHO (v0.3)'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Đối tượng áp dụng từ hồ sơ:{' '}
+              <strong className="text-slate-900">{vddComparison.classification.summaryLabel}</strong>
+            </p>
+          </div>
+
+          <div className="flex flex-col items-start lg:items-end gap-1.5 no-print">
+            <div className="inline-flex rounded-xl bg-[#F3F6F5] p-1 gap-1 self-start lg:self-end">
+              <button
+                type="button"
+                onClick={() => setReferenceStandard('vdd2025')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  referenceStandard === 'vdd2025'
+                    ? 'bg-[#176B57] text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Viện Dinh dưỡng VN 2025
+              </button>
+              <button
+                type="button"
+                onClick={() => setReferenceStandard('nasem_v3')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  referenceStandard === 'nasem_v3'
+                    ? 'bg-[#176B57] text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                NASEM DRI / WHO (v0.3)
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 lg:text-right max-w-md">
+              <strong>Phạm vi áp dụng:</strong> Bộ chọn này chỉ áp dụng cho màn{' '}
+              <strong>Vitamin &amp; khoáng chất</strong> (Theo ngày, Báo cáo 7/30 ngày, CSV và thẻ
+              Axit béo). Hồ sơ cá nhân &amp; Nhu cầu dinh dưỡng luôn giữ đề xuất chuẩn Viện Dinh
+              dưỡng VN (VDD).
+            </p>
+          </div>
         </div>
-      )}
+
+        {referenceStandard === 'vdd2025' && (
+          <div className="space-y-2.5 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 no-print">
+                <span className="text-[11px] font-semibold text-slate-500">Sinh khả dụng Sắt:</span>
+                {(['10', '15'] as const).map((bio) => (
+                  <button
+                    key={bio}
+                    type="button"
+                    onClick={() => setIronBioavailability(bio)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      ironBioavailability === bio
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                    }`}
+                  >
+                    {bio === '10' ? 'Trung bình 10%' : 'Cao 15%'}
+                  </button>
+                ))}
+                <span className="text-[11px] font-semibold text-slate-500 ml-1">Hấp thu Kẽm:</span>
+                {(
+                  [
+                    { id: 'medium', label: 'Vừa 30% (VN)' },
+                    { id: 'high', label: 'Tốt 50%' },
+                    { id: 'low', label: 'Kém 15%' },
+                  ] as const
+                ).map((zn) => (
+                  <button
+                    key={zn.id}
+                    type="button"
+                    onClick={() => setZincAbsorption(zn.id)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      zincAbsorption === zn.id
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                    }`}
+                  >
+                    {zn.label}
+                  </button>
+                ))}
+              </div>
+
+              {activeSummary.totalFoodItems > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="px-2 py-0.5 rounded-full bg-[#54A987]/15 text-[#176B57] font-semibold">
+                    Đạt mốc VDD: {vddComparison.stats.metCount}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#E5AD52]/20 text-[#8c5d12] font-semibold">
+                    Chưa đạt mốc: {vddComparison.stats.belowCount}
+                  </span>
+                  {vddComparison.stats.limitOrUlExceededCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#C76C58]/15 text-[#9a4635] font-semibold">
+                      Chạm/Vượt giới hạn: {vddComparison.stats.limitOrUlExceededCount}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {vddComparison.classification.cautionMessage && (
+              <div className="rounded-xl border border-[#E5AD52]/50 bg-[#E5AD52]/10 px-3 py-2 flex items-start gap-2 text-[11px] text-[#8c5d12]">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{vddComparison.classification.cautionMessage}</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Opt-in retrospective estimate banner for pre-v0.3 historical days */}
       {hasPreV3MissingItems && !isSelectedDateFuture && (
@@ -602,9 +819,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'all', label: `Đang chọn (${trackedMicronutrientIds.length})` },
+                  { id: 'all', label: `Tất cả (${trackedMicronutrientIds.length} vi chất + 3 axit béo)` },
                   { id: 'vitamin', label: `Vitamin (${trackedVitaminCount})` },
                   { id: 'mineral', label: `Khoáng chất (${trackedMineralCount})` },
+                  { id: 'fatty_acid', label: `Axit béo thiết yếu (${essentialFattyAcids.length})` },
                 ] as const
               ).map((g) => (
                 <button
@@ -643,7 +861,190 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
             )}
           </div>
 
-          {activeSummary.totalFoodItems === 0 ? (
+          {/* Essential Fatty Acids Recommended Intake (DHA+EPA, Omega-3, Omega-6) */}
+          {(groupFilter === 'all' || groupFilter === 'fatty_acid') && (
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Nhu cầu axit béo thiết yếu khuyến nghị (DHA + EPA, Omega-3, Omega-6)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#176B57]/12 text-[#176B57]">
+                      {referenceStandard === 'vdd2025'
+                        ? 'VDD · Mục 3.5.3, Bảng 9–10'
+                        : 'NASEM DRI (2002/2005) / FAO-WHO (2010)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    Cá nhân hóa cho{' '}
+                    <strong className="text-slate-900">
+                      {vddComparison.classification.summaryLabel}
+                    </strong>{' '}
+                    · Chất lượng lipid khẩu phần (VDD): axit béo không no <strong>11–15%</strong>{' '}
+                    kcal, axit béo no <strong>7–10%</strong> kcal, trans <strong>0–1%</strong> kcal,
+                    lipid động vật <strong>≤ 60%</strong>.
+                  </p>
+                </div>
+              </div>
+
+              {/* Upfront reference-only & data limitation notice (applies to empty days & logged days alike) */}
+              <div className="rounded-xl border border-slate-200 bg-[#F3F6F5] px-3.5 py-2.5 flex items-start gap-2 text-xs text-slate-700">
+                <Info className="w-4 h-4 text-[#176B57] shrink-0 mt-0.5" />
+                <span className="leading-relaxed">
+                  <strong>Mốc tham khảo theo hồ sơ.</strong> Dữ liệu món ăn hiện chưa đủ để tính
+                  lượng axit béo đã ăn (Nhật ký, Báo cáo 7/30 ngày, CSV) hoặc lượng dự kiến (Thực
+                  đơn); hệ thống không quy đổi dữ liệu thiếu thành <strong>0 g</strong>,{' '}
+                  <strong>0%</strong> hay kết luận thiếu/đạt.{' '}
+                  {activeSummary.totalFoodItems > 0 ? (
+                    <span className="text-slate-600">
+                      Ngày {selectedDate} đã ghi {activeSummary.totalFoodItems} món ăn, hiện chưa có
+                      dữ liệu axit béo cho các món này.
+                    </span>
+                  ) : (
+                    <span className="text-slate-600">
+                      Ngày {selectedDate} chưa ghi nhận món ăn nào.
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {/* Active dietary / allergy filter notice applied to food source chips */}
+              {preferences.dietaryPreferences.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500 font-medium">
+                    Danh sách thực phẩm tham khảo đang lọc theo Hồ sơ:
+                  </span>
+                  {preferences.dietaryPreferences.map((prefId) => {
+                    const opt = DIETARY_PREFERENCE_OPTIONS.find((o) => o.id === prefId);
+                    return (
+                      <span
+                        key={prefId}
+                        className="px-2 py-0.5 rounded-full bg-[#176B57]/10 text-[#176B57] font-semibold"
+                      >
+                        {opt?.label ?? prefId}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {essentialFattyAcids.map((efa) => {
+                  const isExpanded = expandedFattyAcid === efa.id;
+                  const { allowed: allowedFoods, excluded: excludedFoods } =
+                    filterEssentialFattyAcidFoodSources(efa.foodSources, preferences);
+
+                  return (
+                    <div
+                      key={efa.id}
+                      className="rounded-2xl border border-slate-200/80 bg-[#F9FBFA] p-3.5 space-y-2.5 break-inside-avoid flex flex-col justify-between"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="text-sm font-bold text-slate-900">{efa.labelVi}</h4>
+                              {efa.isFallbackSource ? (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
+                                  Nguồn thay thế
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#176B57]/10 text-[#176B57]">
+                                  {referenceStandard === 'vdd2025' ? 'VDD' : 'NASEM AI'}
+                                </span>
+                              )}
+                            </div>
+                            {/* Always-visible source & reference citation without expanding "Chi tiết" */}
+                            <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                              <strong className="text-slate-700">Nguồn:</strong> {efa.sourceLabel} ·{' '}
+                              {efa.tableRef}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl bg-white border border-slate-200/70 px-3 py-2 flex items-baseline justify-between gap-2">
+                          <span className="text-[11px] text-slate-500 font-medium shrink-0">
+                            Mốc tham khảo/ngày
+                          </span>
+                          <strong className="text-right text-sm sm:text-base font-bold text-[#176B57]">
+                            {efa.targetDisplay}
+                          </strong>
+                        </div>
+
+                        {/* Allergy-filtered individual food sources */}
+                        <div className="space-y-1">
+                          {allowedFoods.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {allowedFoods.map((src) => (
+                                <span
+                                  key={src.id}
+                                  className="px-2 py-0.5 rounded-md bg-white border border-slate-200/70 text-[10px] text-slate-700"
+                                >
+                                  {src.label}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-[#8c5d12] bg-[#E5AD52]/10 rounded-lg px-2 py-1">
+                              Các thực phẩm gợi ý mặc định đã bị ẩn do bộ lọc dị ứng/chế độ ăn hiện
+                              tại.
+                            </p>
+                          )}
+                          {excludedFoods.length > 0 && (
+                            <p className="text-[10px] text-slate-500">
+                              Đã ẩn {excludedFoods.length} thực phẩm theo bộ lọc dị ứng/chế độ ăn
+                              trong Hồ sơ.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[10px] text-slate-500 truncate">
+                            Nhóm: {efa.sourceScope}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedFattyAcid(isExpanded ? null : efa.id)}
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#176B57] hover:underline shrink-0 no-print"
+                            aria-expanded={isExpanded}
+                          >
+                            Chi tiết
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="pt-2 border-t border-slate-200/70 space-y-1.5 text-[11px] text-slate-600 leading-relaxed">
+                            <p>
+                              <strong className="text-slate-800">Vai trò:</strong> {efa.roleSummary}
+                            </p>
+                            <p className="bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/60 text-slate-700">
+                              <strong>
+                                {efa.isFallbackSource
+                                  ? `Nguồn thay thế (${efa.sourceLabel} · ${efa.sourceVersion}):`
+                                  : `Chi tiết nguồn (${efa.sourceLabel} · ${efa.tableRef}):`}
+                              </strong>{' '}
+                              {efa.note}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {groupFilter === 'fatty_acid' ? null : activeSummary.totalFoodItems === 0 &&
+            referenceStandard === 'nasem_v3' ? (
             <div className="bg-white rounded-2xl border border-slate-200/80 p-6 text-center space-y-1">
               <p className="text-sm font-semibold text-slate-800">Chưa có ghi chép</p>
               <p className="text-xs text-slate-500">
@@ -668,6 +1069,302 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
               >
                 Mở bộ lọc vi chất
               </button>
+            </div>
+          ) : referenceStandard === 'vdd2025' ? (
+            <div className="space-y-3.5">
+              {!vddComparison.eligibleForReferences && (
+                <div className="rounded-2xl border border-[#E5AD52]/60 bg-[#E5AD52]/10 px-4 py-3 text-xs text-[#8c5d12] flex items-start gap-2">
+                  <ShieldAlert className="w-4 h-4 text-[#b57c1e] shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Đã tắt mốc đối chiếu tự động:</strong>{' '}
+                    {vddComparison.ineligibleReason ??
+                      'Hồ sơ có chỉ định y tế hạn chế nước hoặc điện giải (natri/kali). Hệ thống vẫn hiển thị lượng thực tế đã ghi theo ngày và theo bữa, nhưng ẩn tỷ lệ %, chênh lệch và kết luận đạt/vượt mốc dân số chung.'}
+                  </span>
+                </div>
+              )}
+
+              {activeSummary.totalFoodItems === 0 && (
+                <div className="rounded-2xl border border-slate-200/80 bg-[#F3F6F5] px-4 py-3 text-xs text-slate-700 flex items-start gap-2">
+                  <Info className="w-4 h-4 text-[#176B57] shrink-0 mt-0.5" />
+                  <span>
+                    Ngày <strong>{selectedDate}</strong> chưa có món ăn nào trong Nhật ký (không quy đổi ngày trống thành 0).
+                    {vddComparison.eligibleForReferences
+                      ? ' Bên dưới là mốc khuyến nghị VDD 2025 cho đối tượng của bạn; khi bạn ghi nhận bữa ăn, hệ thống sẽ tự động đối chiếu lượng hấp thu theo từng bữa.'
+                      : ' Do hồ sơ đang bật chỉ định hạn chế dịch/điện giải, hệ thống chỉ tổng hợp lượng thực tế đã ghi và tắt mốc đối chiếu tự động.'}
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {filteredVddItems.map((cmp) => {
+                  const item = cmp.baseSummary;
+                  const target = cmp.vddTarget;
+                  const isExpanded = expandedNutrient === cmp.nutrientId;
+                  const isSodium = cmp.nutrientId === 'sodium';
+
+                  const statusBadgeColor =
+                    cmp.status === 'meets_reference_logged'
+                      ? 'bg-[#54A987]/15 text-[#176B57]'
+                      : cmp.status === 'above_guideline_limit' ||
+                        cmp.status === 'above_ul_logged'
+                      ? 'bg-[#C76C58]/15 text-[#9a4635]'
+                      : cmp.status === 'at_guideline_limit' ||
+                        cmp.status === 'below_rda_logged' ||
+                        cmp.status === 'tracking_today'
+                      ? 'bg-[#E5AD52]/20 text-[#8c5d12]'
+                      : 'bg-slate-100 text-slate-600';
+
+                  return (
+                    <div
+                      key={cmp.nutrientId}
+                      className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-2.5 break-inside-avoid"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h4 className="text-sm font-bold text-slate-900">
+                              {item.nutrient.labelVi}
+                            </h4>
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F3F6F5] text-slate-600">
+                              {target.unit}
+                            </span>
+                            {item.hasUserEnteredData && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#4D86C5]/15 text-[#376ba6]">
+                                Người dùng nhập
+                              </span>
+                            )}
+                            {item.hasEstimatedData && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
+                                Có ước tính
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {cmp.totalItemCount > 0
+                              ? `${cmp.coveredItemCount}/${cmp.totalItemCount} món có DL · `
+                              : ''}
+                            {!vddComparison.eligibleForReferences
+                              ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
+                              : isSodium
+                              ? `Giới hạn VDD 2025: < ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`
+                              : `VDD 2025 (${target.kind}): ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`}
+                            {vddComparison.eligibleForReferences && target.dgValue && !isSodium
+                              ? ` · DG ≥ ${target.dgValue.toLocaleString('vi-VN')}`
+                              : ''}
+                          </p>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <strong className="text-base font-bold text-slate-900 block">
+                            {cmp.totalKnown !== null
+                              ? formatMicronutrientAmount(cmp.totalKnown, target.unit)
+                              : cmp.totalItemCount === 0
+                              ? '—'
+                              : 'Chưa có DL'}
+                          </strong>
+                          {vddComparison.eligibleForReferences &&
+                            cmp.percentOfVdd !== null &&
+                            !isSodium && (
+                              <span className="text-[11px] font-semibold text-[#176B57]">
+                                {cmp.percentOfVdd}% mốc VDD
+                              </span>
+                            )}
+                        </div>
+                      </div>
+
+                      {/* Progress / Limit bar (hidden when automatic references are disabled) */}
+                      {!vddComparison.eligibleForReferences ? null : isSodium &&
+                        cmp.totalKnown !== null ? (
+                        <div className="space-y-1">
+                          <div className="h-2 rounded-full bg-slate-100 overflow-hidden relative">
+                            <div
+                              className={`h-full rounded-full ${
+                                cmp.totalKnown > target.targetValue
+                                  ? 'bg-[#C76C58]'
+                                  : Math.abs(cmp.totalKnown - target.targetValue) < 0.05
+                                  ? 'bg-[#E5AD52]'
+                                  : 'bg-[#72B5A0]'
+                              }`}
+                              style={{
+                                width: `${Math.min(100, (cmp.totalKnown / target.targetValue) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-slate-500">
+                            <span>0 mg</span>
+                            <span>
+                              {target.dgLabel ??
+                                `Giới hạn VDD 2025 (< ${target.targetValue.toLocaleString('vi-VN')} mg)`}
+                            </span>
+                          </div>
+                        </div>
+                      ) : cmp.percentOfVdd !== null ? (
+                        <div className="space-y-1">
+                          <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                cmp.status === 'above_ul_logged'
+                                  ? 'bg-[#C76C58]'
+                                  : cmp.percentOfVdd >= 100
+                                  ? 'bg-[#176B57]'
+                                  : 'bg-[#54A987]'
+                              }`}
+                              style={{ width: `${Math.min(100, cmp.percentOfVdd)}%` }}
+                            />
+                          </div>
+                          {cmp.deltaToTarget !== null && (
+                            <div className="flex items-center justify-between text-[10px] text-slate-500">
+                              <span>
+                                {cmp.deltaToTarget < 0
+                                  ? `Còn thiếu: ${formatMicronutrientAmount(Math.abs(cmp.deltaToTarget), target.unit)}`
+                                  : `Vượt mốc: +${formatMicronutrientAmount(cmp.deltaToTarget, target.unit)}`}
+                              </span>
+                              <span>{target.tableRef}</span>
+                            </div>
+                          )}
+                        </div>
+                      ) : null}
+
+                      {/* Per-meal absorbed contribution strip (strictly synchronized with daily summary) */}
+                      {cmp.mealContributions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <span className="text-[10px] font-semibold text-slate-500 mr-0.5">
+                            Theo bữa:
+                          </span>
+                          {cmp.mealContributions.map((mc) => (
+                            <span
+                              key={mc.mealType}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#F3F6F5] text-[10px] text-slate-700"
+                            >
+                              <span>
+                                {mc.mealLabel}:{' '}
+                                <strong>{formatMicronutrientAmount(mc.amount, target.unit)}</strong>
+                              </span>
+                              {mc.hasRetrospectiveData && (
+                                <span className="px-1 py-0.2 rounded bg-[#E5AD52]/25 text-[#8c5d12] font-semibold">
+                                  Hồi cứu
+                                </span>
+                              )}
+                              {!mc.hasRetrospectiveData && mc.hasEstimatedData && (
+                                <span className="px-1 py-0.2 rounded bg-[#E5AD52]/20 text-[#8c5d12] font-semibold">
+                                  Ước tính
+                                </span>
+                              )}
+                              {mc.missingItemCount > 0 && (
+                                <span className="text-slate-500">
+                                  ({mc.coveredItemCount}/{mc.totalItemCount} món)
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Status label & expand toggle */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusBadgeColor}`}
+                        >
+                          {cmp.statusLabel}
+                        </span>
+
+                        <div className="flex items-center gap-2 no-print">
+                          {vddComparison.eligibleForReferences &&
+                            !isSodium &&
+                            !item.nutrient.lowDatabaseCoverage && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedSuggestionNutrient(cmp.nutrientId);
+                                setSubView('suggestions');
+                              }}
+                              className="text-[11px] font-semibold text-[#176B57] hover:underline"
+                            >
+                              Gợi ý món
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedNutrient(isExpanded ? null : cmp.nutrientId)
+                            }
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                            aria-expanded={isExpanded}
+                          >
+                            Chi tiết
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="pt-2.5 mt-1 border-t border-slate-100 space-y-2 text-[11px] text-slate-600">
+                          <p>{cmp.statusDetail}</p>
+                          <p className="bg-[#F3F6F5] rounded-lg px-2.5 py-1.5 text-slate-700">
+                            <strong>
+                              {target.isFallbackSource
+                                ? `Nguồn thay thế (${target.sourceLabel} · ${target.tableRef}):`
+                                : `Tham chiếu VDD 2025 (${target.tableRef}):`}
+                            </strong>{' '}
+                            {target.note}{' '}
+                            {target.codexNrv !== '—' && `(Codex NRV nhãn: ${target.codexNrv}).`}
+                          </p>
+                          {target.ulValue !== null && (
+                            <p>
+                              <strong>
+                                {target.isUlFallbackSource
+                                  ? 'Ngưỡng tối đa (UL — nguồn thay thế):'
+                                  : 'Ngưỡng tối đa (UL) VDD 2025:'}
+                              </strong>{' '}
+                              {target.ulValue.toLocaleString('vi-VN')} {target.unit} —{' '}
+                              {target.isUlFallbackSource
+                                ? `${target.ulSourceLabel} (${target.ulSourceVersion}; ${target.ulSourceScope}).`
+                                : target.ulApplicableToTotalDiet
+                                ? 'áp dụng cho tổng khẩu phần.'
+                                : 'chỉ áp dụng cho nguồn bổ sung/tăng cường hoặc dạng tiền chất riêng, KHÔNG so với tổng thực phẩm thông thường.'}
+                            </p>
+                          )}
+                          {item.contributors.length > 0 && (
+                            <div className="space-y-1">
+                              <p className="font-semibold text-slate-800">
+                                Đóng góp từ từng món ăn trong ngày:
+                              </p>
+                              {item.contributors.map((c, idx) => (
+                                <div
+                                  key={`${c.foodId}-${idx}`}
+                                  className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1"
+                                >
+                                  <span className="truncate pr-2 flex items-center gap-1.5">
+                                    <span>
+                                      {c.foodName} ({c.categoryLabel} · {c.mealLabel})
+                                    </span>
+                                    {c.isRetrospective ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/25 text-[#8c5d12] text-[10px] font-semibold shrink-0">
+                                        Ước tính hồi cứu
+                                      </span>
+                                    ) : c.status === 'estimated' ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] text-[10px] font-semibold shrink-0">
+                                        Ước tính
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                  <span className="font-semibold text-slate-800 shrink-0">
+                                    {formatMicronutrientAmount(c.amount, target.unit)} ({c.sharePct}%)
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -873,7 +1570,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Trung bình so với mốc chỉ tính trên các ngày <strong>đã hoàn thành</strong> và{' '}
-                  <strong>đủ dữ liệu cho từng chất</strong>; dùng mốc đã lưu theo từng ngày.
+                  <strong>đủ dữ liệu cho từng chất</strong>.{' '}
+                  <strong className="text-[#176B57]">
+                    {periodReport.referenceSummaryLabel}
+                  </strong>
                 </p>
               </div>
               <div className="inline-flex rounded-xl bg-[#F3F6F5] p-1 gap-1">
@@ -948,9 +1648,14 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             {row.referenceGroups.map((g, idx) => (
                               <span
                                 key={idx}
-                                className="text-[10px] px-2 py-0.5 rounded bg-[#F3F6F5] text-slate-600"
+                                className={`text-[10px] px-2 py-0.5 rounded ${
+                                  g.isFallbackSource
+                                    ? 'bg-[#E5AD52]/20 text-[#8c5d12]'
+                                    : 'bg-[#F3F6F5] text-slate-600'
+                                }`}
                               >
-                                {g.kind} {g.value} {g.unit}: TB{' '}
+                                {g.sourceLabel ? `${g.sourceLabel} · ` : ''}
+                                {g.kind} {g.value.toLocaleString('vi-VN')} {g.unit}: TB{' '}
                                 {formatMicronutrientAmount(g.avgAmount, g.unit)} ({g.daysCount} ngày)
                               </span>
                             ))}
@@ -1062,7 +1767,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
               </p>
             </div>
 
-            {!activeSummary.eligibleForReferences ? (
+            {!activeSummary.eligibleForReferences || !vddComparison.eligibleForReferences ? (
               <div className="rounded-xl bg-[#E5AD52]/10 border border-[#E5AD52]/40 p-4 text-xs text-[#8c5d12]">
                 Gợi ý tự động đang tạm tắt vì hồ sơ nằm ngoài phạm vi người trưởng thành khỏe mạnh hoặc có chỉ định hạn chế dịch/điện giải.
               </div>

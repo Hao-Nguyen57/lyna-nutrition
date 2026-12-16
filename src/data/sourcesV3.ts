@@ -10,11 +10,35 @@ export interface DataSourceRecord {
   locator: string;
   scope: string;
   conditions: string;
-  usageStatus: 'active_primary' | 'active_fallback' | 'overview_only' | 'catalog_only';
+  usageStatus:
+    | 'active_primary'
+    | 'active_fallback'
+    | 'reference_fulltext'
+    | 'overview_only'
+    | 'catalog_only';
   transparencyNote?: string;
 }
 
 export const DATA_SOURCES_V3: DataSourceRecord[] = [
+  {
+    id: 'vdd_2025_book',
+    category: 'reference_standard',
+    title: 'Nhu cầu dinh dưỡng khuyến nghị cho người Việt Nam (Phiên bản năm 2025)',
+    organization: 'Bộ Y tế – Viện Dinh dưỡng Quốc gia (Nhà xuất bản Y học)',
+    version: 'Phiên bản năm 2025 (Toàn văn kèm Phụ lục 1–7 & Tháp dinh dưỡng)',
+    publishedYear: '2025',
+    accessedDate: '2026-12-15',
+    url: 'https://viendinhduong.vn/',
+    locator:
+      'Bảng 1–45, Phụ lục 1–7 (tr. 9–199) & Tháp dinh dưỡng cho người trưởng thành (Chiến lược Quốc gia về Dinh dưỡng 2021–2030, tầm nhìn 2045)',
+    scope:
+      'Chiều cao/cân nặng tham chiếu người Việt Nam (Bảng 1), CHCB & NCNLKN theo 3 mức HĐTL (Bảng 2–5), cân đối AMDR (Glucid 50–65%, Lipid 20–25%, Protein 13–20% · 0,93 g/kg theo PDCAAS 0,89), 12 chất khoáng (Bảng 13–25), 14 vitamin (Bảng 26–40), nhu cầu nước (30–40 mL/kg) & 3 chất điện giải Na/K/Cl (Bảng 41–45) và Tháp dinh dưỡng người trưởng thành.',
+    conditions:
+      'Áp dụng tra cứu tham khảo cho người Việt Nam theo tuổi, giới, mức hoạt động thể lực và tình trạng sinh lý. Giá trị dinh dưỡng tham chiếu (Codex NRVs) trong sách chỉ dùng cho ghi nhãn thực phẩm, KHÔNG dùng để xác định nhu cầu cá nhân.',
+    usageStatus: 'reference_fulltext',
+    transparencyNote:
+      'Toàn bộ bảng số liệu từ ấn phẩm 2025 đã được tích hợp trực tiếp để: (1) tra cứu tại trang Nguồn dữ liệu, (2) đề xuất Macro, 14 Vitamin, 12 Khoáng chất, Nước & Điện giải theo đúng đối tượng/lứa tuổi trong Hồ sơ cá nhân & Nhu cầu dinh dưỡng, và (3) đối chiếu lượng hấp thu từ bữa ăn tại trang Vitamin & khoáng chất (có thể chuyển đổi qua lại với chuẩn quốc tế NASEM DRI v0.3).',
+  },
   {
     id: 'vdd_2026_overview',
     category: 'reference_standard',

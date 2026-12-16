@@ -192,6 +192,8 @@ export interface MealPlanDaySummary {
     coveredNutrientsCount: number;
     totalNutrientsCount: number;
     hasIncompleteMicronutrientData: boolean;
+    referenceSetVersion?: string | null;
+    referenceSourceLabel?: string | null;
     highlights: Array<{
       nutrientId: MicronutrientId;
       labelVi: string;
@@ -202,6 +204,10 @@ export interface MealPlanDaySummary {
       totalItemCount: number;
       refValue: number | null;
       refKind: string | null;
+      refSourceId?: string | null;
+      refSourceLabel?: string | null;
+      refLocator?: string | null;
+      isFallbackSource?: boolean;
       percentOfRef: number | null;
     }>;
   };

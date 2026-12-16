@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Database, ExternalLink, FlaskConical, ShieldCheck } from 'lucide-react';
+import { Vdd2025ReferencePanel } from '../components/sources/Vdd2025ReferencePanel';
 import { FOOD_DATABASE_V2 } from '../data/foodsV2';
 import { DATA_SOURCES_V3 } from '../data/sourcesV3';
 import { SCIENTIFIC_REFERENCES } from '../data/standards';
@@ -16,6 +17,10 @@ const USAGE_STATUS_LABELS: Record<
   active_fallback: {
     label: 'Chuẩn thay thế đã đối chiếu',
     cls: 'bg-[#4D86C5]/15 text-[#376ba6]',
+  },
+  reference_fulltext: {
+    label: 'Đã tích hợp bảng tham khảo toàn văn',
+    cls: 'bg-emerald-100 text-emerald-800',
   },
   overview_only: {
     label: 'Bài tổng quan (chưa có bảng số)',
@@ -59,6 +64,9 @@ export const SourcesPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* VDD 2025 Interactive Reference Data Lookup */}
+      <Vdd2025ReferencePanel />
+
       {/* v0.3 Structured Data Sources (Reference Standards & Food Composition) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-4">
         <div className="flex items-start gap-2.5">

@@ -1,33 +1,59 @@
 import { MICRONUTRIENT_DEFINITIONS } from '../../data/micronutrientDefinitions';
+import { DATA_SOURCE_MAP_V3 } from '../../data/sourcesV3';
 import { DailyDiary } from '../../types/diary';
 import { Food } from '../../types/food';
 import {
+  DailyMicronutrientReferenceSnapshot,
   DailyMicronutrientSummary,
   MicronutrientPeriodReport,
   MicronutrientPeriodRow,
   NutrientReferenceKind,
 } from '../../types/micronutrients';
+import { UserProfile } from '../../types/user';
 import { getDateRangeList, shiftDateString } from '../diary/dateUtils';
+import {
+  buildVdd2025ReferenceSnapshotForProfile,
+  Vdd2025ResolutionOptions,
+} from '../vdd2025/vdd2025Engine';
 import { summarizeDailyMicronutrients } from './micronutrientEngine';
+
+export interface MicronutrientPeriodReportOptions {
+  referenceMode?: 'saved_snapshot' | 'vdd2025';
+  profile?: UserProfile;
+  vddOptions?: Vdd2025ResolutionOptions;
+}
 
 /**
  * Builds a 7-day or 30-day micronutrient report ending on `endDate`.
  * Rules enforced:
  * - Never counts empty (unlogged) days as 0.
  * - Averages used for reference comparison include ONLY completed days with full coverage for THAT nutrient.
- * - Uses each day's frozen `micronutrientReferenceSnapshot` (never today's profile references).
- * - Groups by reference if the reference changed during the period.
+ * - Preserves each day's saved `micronutrientReferenceSnapshot` (never mutates historical records).
+ * - When `options.referenceMode === 'vdd2025'`, performs a clearly labeled fresh VDD 2025 re-comparison
+ *   using the exact same profile & Iron/Zinc options as the Daily view and CSV export.
  * - Trend display rule: >= 3 eligible days in 7 days, >= 10 eligible days in 30 days (explicitly marked as display rule).
  */
 export function buildMicronutrientPeriodReport(
   diaries: Record<string, DailyDiary>,
   endDate: string,
   windowDays: 7 | 30,
-  allFoods: Food[]
+  allFoods: Food[],
+  options?: MicronutrientPeriodReportOptions
 ): MicronutrientPeriodReport {
   const startDate = shiftDateString(endDate, -(windowDays - 1));
   const dates = getDateRangeList(startDate, endDate);
   const minDaysRule = windowDays === 7 ? 3 : 10;
+
+  const useVdd2025 = options?.referenceMode === 'vdd2025' && Boolean(options?.profile);
+  const vddOverrideSnapshot: DailyMicronutrientReferenceSnapshot | undefined =
+    useVdd2025 && options?.profile
+      ? buildVdd2025ReferenceSnapshotForProfile(options.profile, options.vddOptions)
+      : undefined;
+
+  const referenceMode: 'vdd2025' | 'saved_snapshot' = useVdd2025 ? 'vdd2025' : 'saved_snapshot';
+  const referenceSummaryLabel = useVdd2025
+    ? `Đối chiếu mới theo Viện Dinh dưỡng VN 2025 (${vddOverrideSnapshot?.referenceSetVersion ?? 'vdd-2025'}) · giữ nguyên bản ghi & mốc lịch sử gốc`
+    : 'Đối chiếu theo mốc lịch sử đã lưu từng ngày (NASEM DRI / WHO v0.3)';
 
   const dayDetails: Array<{
     date: string;
@@ -60,7 +86,7 @@ export function buildMicronutrientPeriodReport(
       continue;
     }
 
-    const summary = summarizeDailyMicronutrients(diary, allFoods);
+    const summary = summarizeDailyMicronutrients(diary, allFoods, undefined, vddOverrideSnapshot);
     dayDetails.push({
       date,
       shortDate,
@@ -86,6 +112,9 @@ export function buildMicronutrientPeriodReport(
         kind: NutrientReferenceKind;
         unit: string;
         sourceId: string;
+        sourceLabel: string;
+        locator: string;
+        isFallbackSource: boolean;
         daysCount: number;
         sumAmount: number;
       }
@@ -116,11 +145,22 @@ export function buildMicronutrientPeriodReport(
             existing.daysCount++;
             existing.sumAmount += itemSummary.totalKnown;
           } else {
+            const srcMeta = DATA_SOURCE_MAP_V3[itemSummary.targetRef.sourceId];
+            const isFallback = useVdd2025 && itemSummary.targetRef.sourceId !== 'vdd_2025_book';
+            const srcLabel =
+              itemSummary.targetRef.sourceId === 'vdd_2025_book'
+                ? 'VDD 2025'
+                : isFallback
+                ? `${srcMeta?.organization ?? 'NASEM/WHO'} (nguồn thay thế)`
+                : srcMeta?.organization ?? 'NASEM DRI / WHO';
             refBuckets.set(refKey, {
               value: itemSummary.targetRef.value,
               kind: itemSummary.targetRef.kind,
               unit: itemSummary.targetRef.unit,
               sourceId: itemSummary.targetRef.sourceId,
+              sourceLabel: srcLabel,
+              locator: itemSummary.targetRef.locator,
+              isFallbackSource: isFallback,
               daysCount: 1,
               sumAmount: itemSummary.totalKnown,
             });
@@ -141,6 +181,9 @@ export function buildMicronutrientPeriodReport(
       kind: b.kind,
       unit: b.unit,
       sourceId: b.sourceId,
+      sourceLabel: b.sourceLabel,
+      locator: b.locator,
+      isFallbackSource: b.isFallbackSource,
       daysCount: b.daysCount,
       avgAmount: b.daysCount > 0 ? b.sumAmount / b.daysCount : 0,
     }));
@@ -197,6 +240,8 @@ export function buildMicronutrientPeriodReport(
     startDate,
     windowDays,
     minDaysRule,
+    referenceMode,
+    referenceSummaryLabel,
     rows,
     dayDetails,
   };

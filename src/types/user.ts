@@ -47,6 +47,8 @@ export interface UserProfile {
   /** Tùy chọn tốc độ tăng/giảm cân (kg/tuần); null/undefined dùng tỷ lệ % TDEE mặc định của mục tiêu */
   weightChangeRateKgPerWeek?: WeightChangeRateKgPerWeek | null;
   specialCondition: SpecialConditionId;
+  /** Giai đoạn thai kỳ (1: 3 tháng đầu, 2: 3 tháng giữa, 3: 3 tháng cuối) dùng cho đề xuất VDD 2025 khi mang thai */
+  pregnancyTrimester?: 1 | 2 | 3;
   /** Optional clinical flag for fluid or electrolyte (sodium/potassium) restriction (v0.3) */
   fluidOrElectrolyteRestriction?: boolean;
   macroOverride?: MacroRatioOverride | null;

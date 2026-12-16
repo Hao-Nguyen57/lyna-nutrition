@@ -104,3 +104,76 @@ export function matchesDietaryAndAllergyConstraints(
 
   return true;
 }
+
+export interface EssentialFattyAcidFoodSource {
+  id: string;
+  label: string;
+  linkedFoodId?: string;
+  category: 'fish_seafood' | 'nuts_seeds' | 'plant_oil' | 'plant_other';
+  isSeafood?: boolean;
+  isAnimalProduct?: boolean;
+  isNutOrSeed?: boolean;
+  isDairy?: boolean;
+  isEgg?: boolean;
+}
+
+/**
+ * Applies the exact same dietary/allergy exclusion rules as `matchesDietaryAndAllergyConstraints`
+ * to individual food sources shown on Essential Fatty Acid (DHA+EPA, Omega-3, Omega-6) cards.
+ */
+export function matchesEssentialFattyAcidFoodSource(
+  source: EssentialFattyAcidFoodSource,
+  preferences?: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'> | null
+): boolean {
+  if (!preferences) return true;
+
+  if (source.linkedFoodId && preferences.excludedFoodIds?.includes(source.linkedFoodId)) {
+    return false;
+  }
+
+  const prefs = new Set(
+    (preferences.dietaryPreferences ?? []).map((p) => p.toLowerCase().trim())
+  );
+  if (prefs.size === 0) return true;
+
+  if ((prefs.has('vegetarian') || prefs.has('chay')) && (source.isAnimalProduct || source.isSeafood)) {
+    return false;
+  }
+
+  if ((prefs.has('dairy_free') || prefs.has('khong_sua')) && source.isDairy) {
+    return false;
+  }
+
+  if ((prefs.has('seafood_free') || prefs.has('di_ung_hai_san')) && (source.isSeafood || source.category === 'fish_seafood')) {
+    return false;
+  }
+
+  if ((prefs.has('egg_free') || prefs.has('di_ung_trung')) && source.isEgg) {
+    return false;
+  }
+
+  if ((prefs.has('nut_free') || prefs.has('di_ung_hat')) && (source.isNutOrSeed || source.category === 'nuts_seeds')) {
+    return false;
+  }
+
+  return true;
+}
+
+export function filterEssentialFattyAcidFoodSources(
+  sources: EssentialFattyAcidFoodSource[],
+  preferences?: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'> | null
+): {
+  allowed: EssentialFattyAcidFoodSource[];
+  excluded: EssentialFattyAcidFoodSource[];
+} {
+  const allowed: EssentialFattyAcidFoodSource[] = [];
+  const excluded: EssentialFattyAcidFoodSource[] = [];
+  for (const s of sources) {
+    if (matchesEssentialFattyAcidFoodSource(s, preferences)) {
+      allowed.push(s);
+    } else {
+      excluded.push(s);
+    }
+  }
+  return { allowed, excluded };
+}

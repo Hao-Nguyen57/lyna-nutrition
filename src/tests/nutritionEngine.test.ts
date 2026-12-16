@@ -91,9 +91,14 @@ describe('Nutrition Engine - Core Calculators', () => {
     expect(loseFat.deltaKcal).toBeLessThan(0);
     expect(Math.abs(loseFat.deltaKcal)).toBeLessThanOrEqual(Math.abs(loseWeight.deltaKcal));
 
-    // Safe floor check for low-TDEE female
+    // Low-TDEE female deficit: blocks unsafe requested kcal from becoming applied target, adjusts to safe floor/TDEE, and warns clearly
     const safeLow = calculateEnergyGoal(1350, 1220, 'lose_weight', 'female', false);
+    expect(safeLow.requestedTargetKcal).toBe(Math.round(1350 * 0.83));
     expect(safeLow.targetKcal).toBeGreaterThanOrEqual(1200);
+    expect(safeLow.isBelowSafetyFloor).toBe(true);
+    expect(safeLow.isClampedBySafetyFloor).toBe(true);
+    expect(safeLow.isBlockedBySafetyFloor).toBe(true);
+    expect(safeLow.safetyAdjustmentReason).toContain('1.200');
   });
 });
 

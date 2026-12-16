@@ -730,7 +730,8 @@ describe('v0.4 Smart Meal Planner — Phase 1 (7-Day Meal Plan)', () => {
     expect(pGain050.energy.deltaKcal).toBe(500);
     expect(pGain075.energy.deltaKcal).toBe(750);
 
-    // Safety floor clamp check: smaller female profile with sedentary activity selecting -750 kcal/day
+    // Safety floor check: smaller female profile with sedentary activity selecting -750 kcal/day
+    // Exposes raw requested kcal for explanation, adjusts applied target to safe floor, and blocks meal planner creation
     const smallFemale: UserProfile = {
       ...FIXTURE_PROFILE,
       biologicalSex: 'female',
@@ -743,9 +744,13 @@ describe('v0.4 Smart Meal Planner — Phase 1 (7-Day Meal Plan)', () => {
     };
     const pClamped = computeNutritionPlan(smallFemale);
     const expectedFloor = Math.max(1200, Math.round(pClamped.ree.kcal * 0.95));
+    expect(pClamped.energy.requestedTargetKcal).toBe(pClamped.tdee.kcal - 750);
     expect(pClamped.energy.targetKcal).toBe(expectedFloor);
+    expect(pClamped.energy.isBelowSafetyFloor).toBe(true);
     expect(pClamped.energy.isClampedBySafetyFloor).toBe(true);
+    expect(pClamped.energy.isBlockedBySafetyFloor).toBe(true);
     expect(pClamped.energy.safetyAdjustmentReason).toBeTruthy();
+    expect(pClamped.safety.warnings.some((w) => w.includes('bị chặn'))).toBe(true);
   });
 
   it('H. Synchronizes inline meal percentages, macro override, and weight-change rate across Needs, Portions, Diary today, and Meal Planner', () => {

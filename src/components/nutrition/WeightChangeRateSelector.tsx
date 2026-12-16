@@ -69,7 +69,8 @@ export const WeightChangeRateSelector: React.FC<WeightChangeRateSelectorProps> =
           })}
         </div>
 
-        {energyResult?.isClampedBySafetyFloor && energyResult.safetyAdjustmentReason && (
+        {(energyResult?.isBelowSafetyFloor || energyResult?.isClampedBySafetyFloor) &&
+        energyResult.safetyAdjustmentReason && (
           <div className="rounded-lg border border-[#E5AD52]/60 bg-[#E5AD52]/10 px-3 py-2 text-[11px] text-[#8c5d12] flex items-start gap-1.5">
             <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>{energyResult.safetyAdjustmentReason}</span>
@@ -143,7 +144,8 @@ export const WeightChangeRateSelector: React.FC<WeightChangeRateSelectorProps> =
         })}
       </div>
 
-      {energyResult?.isClampedBySafetyFloor && energyResult.safetyAdjustmentReason && (
+      {(energyResult?.isBelowSafetyFloor || energyResult?.isClampedBySafetyFloor) &&
+        energyResult.safetyAdjustmentReason && (
         <div className="rounded-xl border border-[#E5AD52]/60 bg-[#E5AD52]/10 px-3.5 py-2.5 text-xs text-[#8c5d12] flex items-start gap-2">
           <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{energyResult.safetyAdjustmentReason}</span>

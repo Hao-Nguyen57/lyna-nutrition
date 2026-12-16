@@ -91,10 +91,20 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
       : getDefaultMealPercentages(profile.mealsPerDay);
   const goalMeta = NUTRITION_GOALS.find((g) => g.id === planSummary.energy.effectiveGoal);
 
+  const isClinicalHardBlockCondition =
+    profile.specialCondition === 'medical_condition' ||
+    profile.specialCondition === 'eating_disorder_risk';
+  const isMaternalCondition =
+    profile.biologicalSex === 'female' &&
+    (profile.specialCondition === 'pregnant' || profile.specialCondition === 'breastfeeding');
+  const isEnergyBlockedBySafetyFloor = Boolean(planSummary.energy.isBlockedBySafetyFloor);
   const isInvalidOrBlocked =
     !planSummary.safety.isValidInput ||
-    planSummary.safety.requiresMedicalSupervision ||
+    isClinicalHardBlockCondition ||
+    isEnergyBlockedBySafetyFloor ||
     planSummary.energy.targetKcal <= 0;
+  const isOutsideAdultAge =
+    !isInvalidOrBlocked && !planSummary.safety.isAdultTargetAge;
 
   const currentMacroOverride: MacroRatioOverride = {
     proteinPercent: Math.round(planSummary.macros.proteinPercent),
@@ -173,16 +183,66 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
             <span>
               {!planSummary.safety.isValidInput
                 ? 'Hồ sơ dinh dưỡng chưa đầy đủ hoặc có giá trị không hợp lệ. Vui lòng hoàn thiện hồ sơ trước khi tạo thực đơn.'
-                : 'Hồ sơ hiện thuộc nhóm cần giám sát y khoa hoặc ngoài độ tuổi trưởng thành hỗ trợ (19–59 tuổi), nên hệ thống không tự tạo thực đơn.'}
+                : isEnergyBlockedBySafetyFloor
+                ? planSummary.energy.safetyAdjustmentReason ??
+                  'Mức năng lượng theo tốc độ giảm cân đã chọn thấp hơn ngưỡng an toàn nên hệ thống chặn tạo thực đơn tự động. Vui lòng đổi tốc độ giảm nhẹ hơn hoặc chuyển về mục tiêu duy trì.'
+                : 'Hồ sơ hiện thuộc nhóm có bệnh lý đặc biệt hoặc nguy cơ rối loạn ăn uống cần giám sát y khoa, nên hệ thống không tự tạo thực đơn.'}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onNavigateProfile}
-            className="px-3 py-1.5 rounded-lg bg-[#176B57] text-white font-semibold"
-          >
-            Cập nhật hồ sơ cá nhân →
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isEnergyBlockedBySafetyFloor && (
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateProfile({
+                    goal: 'maintain',
+                    weightChangeRateKgPerWeek: null,
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg bg-[#176B57] text-white font-semibold"
+              >
+                Chuyển về Duy trì an toàn ({formatNumber(planSummary.tdee.kcal)} kcal)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onNavigateProfile}
+              className={`px-3 py-1.5 rounded-lg font-semibold ${
+                isEnergyBlockedBySafetyFloor
+                  ? 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                  : 'bg-[#176B57] text-white'
+              }`}
+            >
+              Cập nhật hồ sơ cá nhân →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!isInvalidOrBlocked && isMaternalCondition && (
+        <div className="rounded-xl border border-[#E5AD52]/50 bg-[#E5AD52]/10 p-3.5 flex items-start gap-2 text-xs text-[#8c5d12]">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#b57c1e]" />
+          <span>
+            Hồ sơ {profile.specialCondition === 'pregnant' ? 'phụ nữ đang mang thai' : 'phụ nữ đang cho con bú'}: bạn vẫn có thể tạo và tùy chỉnh thực đơn tham khảo theo mức năng lượng duy trì kèm cộng thêm chuẩn Viện Dinh dưỡng VN 2025; vui lòng tham vấn bác sĩ sản khoa hoặc chuyên gia dinh dưỡng trước khi áp dụng.
+          </span>
+        </div>
+      )}
+
+      {!isInvalidOrBlocked &&
+        planSummary.energy.isBelowSafetyFloor &&
+        planSummary.energy.safetyAdjustmentReason && (
+          <div className="rounded-xl border border-[#C76C58]/50 bg-[#C76C58]/10 p-3.5 flex items-start gap-2 text-xs text-[#9a4635]">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#C76C58]" />
+            <span>{planSummary.energy.safetyAdjustmentReason}</span>
+          </div>
+        )}
+
+      {isOutsideAdultAge && (
+        <div className="rounded-xl border border-[#E5AD52]/50 bg-[#E5AD52]/10 p-3.5 flex items-start gap-2 text-xs text-[#8c5d12]">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#b57c1e]" />
+          <span>
+            Hồ sơ ngoài nhóm tuổi trưởng thành chuẩn (18–59 tuổi): bạn vẫn có thể tạo và tùy chỉnh thực đơn tham khảo ở mức duy trì an toàn; vui lòng đối chiếu bảng khuyến nghị Viện Dinh dưỡng VN 2025 và tham vấn bác sĩ/chuyên gia dinh dưỡng trước khi áp dụng.
+          </span>
         </div>
       )}
 
