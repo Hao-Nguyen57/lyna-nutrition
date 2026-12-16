@@ -248,7 +248,7 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
               })}{' '}
               g
             </strong>{' '}
-            · Omega-6: <strong>{rec.macros.lipid.omega6Display}</strong> · DHA+EPA:{' '}
+            · Omega-6 (VDD 2026): <strong>{rec.macros.lipid.omega6Display}</strong> · DHA+EPA:{' '}
             <strong>{rec.macros.lipid.epaDhaDisplay}</strong>. Béo no{' '}
             {rec.macros.lipid.saturatedFatPct}, trans {rec.macros.lipid.transFatPct}.
           </p>
@@ -400,25 +400,15 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
                           </div>
                         </td>
                         <td className="py-2 px-3 whitespace-nowrap">
-                          <span
-                            className={`font-bold ${
-                              efa.isUnconfirmedGap ? 'text-[#8c5d12]' : 'text-[#176B57]'
-                            }`}
-                          >
-                            {efa.targetDisplay}
-                          </span>
+                          <span className="font-bold text-[#176B57]">{efa.targetDisplay}</span>
                           <span
                             className={`ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                              efa.isUnconfirmedGap || efa.isFallbackSource
+                              efa.isFallbackSource
                                 ? 'bg-[#E5AD52]/20 text-[#8c5d12]'
                                 : 'bg-[#176B57]/10 text-[#176B57]'
                             }`}
                           >
-                            {efa.isUnconfirmedGap
-                              ? 'Chưa xác nhận'
-                              : efa.isFallbackSource
-                              ? 'Nguồn thay thế'
-                              : efa.kind}
+                            {efa.isFallbackSource ? 'Nguồn thay thế' : efa.kind}
                           </span>
                         </td>
                         <td className="py-2 px-3 text-slate-500 whitespace-nowrap">—</td>

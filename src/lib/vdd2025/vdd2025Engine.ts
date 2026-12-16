@@ -3,7 +3,7 @@ import {
   MICRONUTRIENT_DEFINITIONS,
 } from '../../data/micronutrientDefinitions';
 import { DATA_SOURCE_MAP_V3 } from '../../data/sourcesV3';
-import { resolveVdd2025Omega6FromTable } from '../../data/vdd2025Reference';
+import { resolveVdd2025Omega6FromTable, VDD_OMEGA6_SOURCE } from '../../data/vdd2025Reference';
 import { DailyDiary, MealTypeId } from '../../types/diary';
 import { Food } from '../../types/food';
 import {
@@ -97,7 +97,7 @@ export interface Vdd2025MacroProposal {
     suggestedGrams: number;
     maternalExtraG: number;
     omega3G: number;
-    omega6G: number | null;
+    omega6G: number;
     omega6Display: string;
     epaDhaMg: number | null;
     epaDhaDisplay: string;
@@ -167,19 +167,16 @@ export interface Vdd2025EssentialFattyAcidTarget {
   group: 'fatty_acid';
   unit: string;
   kind: 'AI' | 'RNI' | 'DG';
-  /** Numeric reference point (null when unconfirmed in the loaded VDD table, e.g. Omega-6 at age 3) */
-  targetValue: number | null;
+  targetValue: number;
   targetMin?: number | null;
   targetMax?: number | null;
-  /** Formatted display value matching VDD 2025 exactly (e.g. '100–150 mg/ngày', '250 mg/ngày', '2,0 g/ngày') */
+  /** Mốc theo nguồn tham chiếu, gồm đơn vị và khoảng giá trị khi áp dụng. */
   targetDisplay: string;
   tableRef: string;
   sourceLabel: string;
   sourceVersion: string;
   sourceScope: string;
   isFallbackSource: boolean;
-  /** True when the loaded VDD table leaves this age unconfirmed (never borrows another age bracket) */
-  isUnconfirmedGap?: boolean;
   roleSummary: string;
   foodSources: EssentialFattyAcidFoodSource[];
   note: string;
@@ -632,8 +629,8 @@ export function buildVdd2025EssentialFattyAcidTargets(
     maximumFractionDigits: 1,
   });
 
-  // 3. Omega-6 / Axit linoleic — single lookup from VDD_2025_OMEGA6_TABLE (never borrows 4–17y for age 3!)
-  const omega6Lookup = resolveVdd2025Omega6FromTable(safeAge, physiologicalGroup);
+  // 3. Omega-6 / Axit linoleic — Bảng 10, bản PDF 258 trang
+  const omega6Lookup = resolveVdd2025Omega6FromTable(exactAge, physiologicalGroup);
 
   return [
     {
@@ -652,7 +649,6 @@ export function buildVdd2025EssentialFattyAcidTargets(
       sourceVersion: dhaSourceVersion,
       sourceScope: dhaSourceScope,
       isFallbackSource: dhaIsFallback,
-      isUnconfirmedGap: false,
       roleSummary:
         'Axit béo không no chuỗi dài (PUFA) thiết yếu cho cấu trúc tế bào não, võng mạc, thị lực và bảo vệ sức khỏe tim mạch.',
       foodSources: DHA_EPA_FOOD_SOURCES,
@@ -674,7 +670,6 @@ export function buildVdd2025EssentialFattyAcidTargets(
       sourceVersion: vddSourceVersion,
       sourceScope: baseScope,
       isFallbackSource: false,
-      isUnconfirmedGap: false,
       roleSummary:
         'Tiền chất eicosanoid điều hòa phản ứng viêm, miễn dịch, huyết áp, đông máu và cấu trúc vỏ myelin dây thần kinh.',
       foodSources: OMEGA3_FOOD_SOURCES,
@@ -694,18 +689,15 @@ export function buildVdd2025EssentialFattyAcidTargets(
       targetMin: null,
       targetMax: null,
       targetDisplay: omega6Lookup.displayValue,
-      tableRef: omega6Lookup.tableRef,
-      sourceLabel: omega6Lookup.isUnconfirmedGap
-        ? 'Chưa xác nhận mốc VDD cho tuổi 3 (bản PDF 224 trang bỏ trống tuổi 3)'
-        : vddSourceLabel,
-      sourceVersion: vddSourceVersion,
+      tableRef: VDD_OMEGA6_SOURCE.tableRef,
+      sourceLabel: `Viện Dinh dưỡng Quốc gia VN (${VDD_OMEGA6_SOURCE.edition})`,
+      sourceVersion: VDD_OMEGA6_SOURCE.edition,
       sourceScope: omega6Lookup.matchedAgeGroup,
       isFallbackSource: false,
-      isUnconfirmedGap: omega6Lookup.isUnconfirmedGap,
       roleSummary:
         'Axit béo không no đa nối đôi thiết yếu (LA) tham gia cấu trúc màng tế bào, tổng hợp eicosanoid và tăng hấp thu vitamin tan trong dầu (A, D, E, K).',
       foodSources: OMEGA6_FOOD_SOURCES,
-      note: omega6Lookup.note,
+      note: `Mốc axit linoleic cho nhóm ${omega6Lookup.matchedAgeGroup} là ${omega6Lookup.displayValue}.`,
     },
   ];
 }
@@ -775,7 +767,6 @@ export function buildNasemEssentialFattyAcidTargets(
         ? 'Phụ nữ cho con bú'
         : `${safeAge} tuổi · ${sex === 'male' ? 'Nam' : 'Nữ'}`,
       isFallbackSource: true,
-      isUnconfirmedGap: false,
       roleSummary:
         'Hỗ trợ phát triển thần kinh, võng mạc và giảm nguy cơ bệnh mạch vành.',
       foodSources: DHA_EPA_FOOD_SOURCES,
@@ -801,7 +792,6 @@ export function buildNasemEssentialFattyAcidTargets(
         ? 'Phụ nữ cho con bú'
         : `${safeAge} tuổi · ${sex === 'male' ? 'Nam' : 'Nữ'}`,
       isFallbackSource: false,
-      isUnconfirmedGap: false,
       roleSummary:
         'Mốc AI cho axit alpha-linolenic (ALA) theo DRI Hoa Kỳ & Canada.',
       foodSources: OMEGA3_FOOD_SOURCES,
@@ -827,7 +817,6 @@ export function buildNasemEssentialFattyAcidTargets(
         ? 'Phụ nữ cho con bú'
         : `${safeAge} tuổi · ${sex === 'male' ? 'Nam' : 'Nữ'}`,
       isFallbackSource: false,
-      isUnconfirmedGap: false,
       roleSummary:
         'Mốc AI axit linoleic theo mức tiêu thụ trung vị tại Hoa Kỳ/Canada.',
       foodSources: OMEGA6_FOOD_SOURCES,
@@ -1000,7 +989,7 @@ export function buildVdd2025MacroProposal(
   const dhaTarget = efaList.find((x) => x.id === 'dha_epa')!;
   const omega3Target = efaList.find((x) => x.id === 'omega_3')!;
   const omega6Target = efaList.find((x) => x.id === 'omega_6')!;
-  const omega3G = omega3Target.targetValue ?? 0;
+  const omega3G = omega3Target.targetValue;
   const omega6G = omega6Target.targetValue;
   const omega6Display = omega6Target.targetDisplay;
 

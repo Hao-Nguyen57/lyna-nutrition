@@ -505,14 +505,16 @@ describe('VDD 2025 Personalized Recommendation Engine', () => {
     );
     expect(recChild3.essentialFattyAcids.find((x) => x.id === 'dha_epa')?.targetDisplay).toBe('100–150 mg/ngày');
     expect(recChild3.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.1);
-    // Age 3 Omega-6: 224-page PDF leaves age 3 blank between 1–2y (3.0 g) and 4–17y (2.0 g) -> MUST NOT borrow 4–17y!
+    // Bảng 10 và Phụ lục 3.3 của bản 258 trang ghi nhóm 1–3 tuổi: 3,0 g/ngày.
     const o6Child3 = recChild3.essentialFattyAcids.find((x) => x.id === 'omega_6')!;
-    expect(o6Child3.targetValue).toBeNull();
-    expect(o6Child3.isUnconfirmedGap).toBe(true);
-    expect(o6Child3.targetDisplay).toContain('Chưa có mốc VDD');
-    expect(recChild3.macros.lipid.omega6G).toBeNull();
+    expect(o6Child3.targetValue).toBe(3);
+    expect(o6Child3.targetDisplay).toBe('3,0 g/ngày');
+    expect(o6Child3.sourceScope).toBe('1–3 tuổi');
+    expect(o6Child3.sourceLabel).toContain('bản PDF 258 trang');
+    expect(o6Child3.tableRef).toContain('Bảng 10 (tr. 41) và Phụ lục 3.3 (tr. 188)');
+    expect(recChild3.macros.lipid.omega6G).toBe(3);
     expect(recChild3.macros.lipid.omega6Display).toBe(o6Child3.targetDisplay);
-    expect(resolveVdd2025Omega6FromTable(3, 'general').valueG).toBeNull();
+    expect(resolveVdd2025Omega6FromTable(3, 'general').valueG).toBe(3);
 
     // Boundary 3 -> 4 tuổi: age 4 resolves directly to 4–17y (2.0 g/ngày)
     const recChild4 = buildVdd2025ProfileRecommendations(
@@ -522,8 +524,8 @@ describe('VDD 2025 Personalized Recommendation Engine', () => {
     expect(recChild4.essentialFattyAcids.find((x) => x.id === 'dha_epa')?.targetDisplay).toBe('150–200 mg/ngày');
     expect(recChild4.essentialFattyAcids.find((x) => x.id === 'omega_3')?.targetValue).toBe(1.3);
     expect(o6Child4.targetValue).toBe(2.0);
-    expect(o6Child4.isUnconfirmedGap).toBe(false);
     expect(o6Child4.targetDisplay).toBe('2,0 g/ngày');
+    expect(o6Child4.sourceScope).toBe('4–17 tuổi');
     expect(recChild4.macros.lipid.omega6G).toBe(2.0);
     expect(resolveVdd2025Omega6FromTable(4, 'general').valueG).toBe(2.0);
 

@@ -23,14 +23,15 @@ import {
   VDD_2025_METADATA,
   VDD_2025_MINERALS_TABLE,
   VDD_2025_OMEGA3_TABLE,
-  VDD_2025_OMEGA6_EDITION_CITATION,
   VDD_2025_OMEGA6_TABLE,
   VDD_2025_SPECIAL_ENERGY_ADDITIONS,
   VDD_2025_VITAMINS_TABLE,
   VDD_2025_WATER_BALANCE_SUMMARY,
   VDD_2025_WATER_FORMULAS,
+  VDD_OMEGA6_SOURCE,
   Vdd2025NutrientTableRow,
 } from '../../data/vdd2025Reference';
+import { formatNumber } from '../../utils/format';
 
 type ReferenceTabId =
   | 'overview'
@@ -649,7 +650,17 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                 <h3 className="text-xs font-semibold text-slate-800">
                   Bảng 10. Nhu cầu Omega-6 khuyến nghị – Axit linoleic (g/ngày)
                 </h3>
-                <p className="text-[11px] text-slate-500">{VDD_2025_OMEGA6_EDITION_CITATION}</p>
+                <p className="text-[11px] text-slate-500">
+                  {VDD_OMEGA6_SOURCE.tableRef} ·{' '}
+                  <a
+                    href={VDD_OMEGA6_SOURCE.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#176B57] underline"
+                  >
+                    {VDD_OMEGA6_SOURCE.edition}
+                  </a>
+                </p>
                 <div className="overflow-x-auto rounded-xl border border-slate-200/80">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -660,33 +671,16 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {VDD_2025_OMEGA6_TABLE.map((row) => (
-                        <tr
-                          key={row.ageGroup}
-                          className={
-                            row.numericValueG === null
-                              ? 'bg-[#E5AD52]/10'
-                              : 'hover:bg-slate-50/70'
-                          }
-                        >
+                        <tr key={row.ageGroup} className="hover:bg-slate-50/70">
                           <td className="py-1.5 px-3 font-medium text-slate-800">{row.ageGroup}</td>
-                          <td
-                            className={`py-1.5 px-3 text-right font-semibold ${
-                              row.numericValueG === null ? 'text-[#8c5d12]' : 'text-[#176B57]'
-                            }`}
-                          >
-                            {row.linoleicAcidGPerDay}
+                          <td className="py-1.5 px-3 text-right font-semibold text-[#176B57]">
+                            {formatNumber(row.valueG, 1)}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[11px] text-[#8c5d12] bg-[#E5AD52]/10 rounded-lg px-2.5 py-1.5">
-                  Lưu ý tuổi 3: Bản PDF đối chiếu 224 trang đang nạp trong app ghi nhóm 1–2 tuổi
-                  (3,0 g) và 4–17 tuổi (2,0 g), bỏ trống tuổi 3; app không tự mượn dòng 4–17 tuổi
-                  cho trẻ 3 tuổi khi chưa xác nhận trực tiếp bản in chính thức NXB Y học (QĐXB
-                  30/12/2025).
-                </p>
               </div>
             </div>
           </div>

@@ -872,7 +872,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                     </h3>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#176B57]/12 text-[#176B57]">
                       {referenceStandard === 'vdd2025'
-                        ? 'VDD (bản PDF 224 trang) · Mục 3.5.3, Bảng 9–10'
+                        ? 'VDD · Mục 3.5.3, Bảng 9–10'
                         : 'NASEM DRI (2002/2005) / FAO-WHO (2010)'}
                     </span>
                   </div>
@@ -945,11 +945,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <h4 className="text-sm font-bold text-slate-900">{efa.labelVi}</h4>
-                              {efa.isUnconfirmedGap ? (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5AD52]/25 text-[#8c5d12]">
-                                  Chưa xác nhận mốc VDD
-                                </span>
-                              ) : efa.isFallbackSource ? (
+                              {efa.isFallbackSource ? (
                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
                                   Nguồn thay thế
                                 </span>
@@ -967,21 +963,11 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           </div>
                         </div>
 
-                        <div
-                          className={`rounded-xl bg-white border px-3 py-2 flex items-baseline justify-between gap-2 ${
-                            efa.isUnconfirmedGap ? 'border-[#E5AD52]/60' : 'border-slate-200/70'
-                          }`}
-                        >
+                        <div className="rounded-xl bg-white border border-slate-200/70 px-3 py-2 flex items-baseline justify-between gap-2">
                           <span className="text-[11px] text-slate-500 font-medium shrink-0">
-                            {efa.isUnconfirmedGap ? 'Trạng thái mốc' : 'Mốc tham khảo/ngày'}
+                            Mốc tham khảo/ngày
                           </span>
-                          <strong
-                            className={`text-right ${
-                              efa.isUnconfirmedGap
-                                ? 'text-xs font-semibold text-[#8c5d12]'
-                                : 'text-sm sm:text-base font-bold text-[#176B57]'
-                            }`}
-                          >
+                          <strong className="text-right text-sm sm:text-base font-bold text-[#176B57]">
                             {efa.targetDisplay}
                           </strong>
                         </div>
@@ -1041,9 +1027,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             </p>
                             <p className="bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/60 text-slate-700">
                               <strong>
-                                {efa.isUnconfirmedGap
-                                  ? 'Lưu ý đối chiếu nguồn VDD:'
-                                  : efa.isFallbackSource
+                                {efa.isFallbackSource
                                   ? `Nguồn thay thế (${efa.sourceLabel} · ${efa.sourceVersion}):`
                                   : `Chi tiết nguồn (${efa.sourceLabel} · ${efa.tableRef}):`}
                               </strong>{' '}

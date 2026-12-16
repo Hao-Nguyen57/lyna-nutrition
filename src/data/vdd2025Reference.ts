@@ -8,6 +8,8 @@
  * hay bộ mốc NASEM DRI/WHO/EFSA đang dùng trong phân tích vi chất v0.3.
  */
 
+import { formatNumber } from '../utils/format';
+
 export interface Vdd2025Metadata {
   title: string;
   edition: string;
@@ -327,7 +329,7 @@ export const VDD_2025_MACRO_GUIDELINES: Vdd2025MacroGuideline[] = [
     adultRange: '20–25% tổng năng lượng',
     details:
       'Cập nhật theo khuyến cáo WHO 2023: Axit béo no 7–10%, axit béo không no 11–15%, axit béo chuyển hóa (trans) 0–1%. Tỷ lệ lipid động vật/tổng lipid ≤ 60%; cholesterol < 300 mg/ngày (< 200 mg/ngày nếu có nguy cơ tim mạch). EPA + DHA người trưởng thành: 250 mg/ngày; Omega-3: Nam 2,0–2,4 g/ngày, Nữ 1,6–2,0 g/ngày; Omega-6 (axit linoleic): 2,0 g/ngày.',
-    tableRef: 'Mục V.3, Bảng 8–10 & Phụ lục 3 (tr. 31–35, 161–162)',
+    tableRef: 'Mục V.3, Bảng 8–9 & Phụ lục 3 · Omega-6 theo Bảng 10, bản PDF 258 trang',
   },
   {
     id: 'glucid',
@@ -402,39 +404,29 @@ export const VDD_2025_OMEGA3_TABLE: Vdd2025Omega3Row[] = [
   { ageGroup: 'Phụ nữ cho con bú', maleGPerDay: '—', femaleGPerDay: '1,8' },
 ];
 
-export interface Vdd2025Omega6Row {
-  ageGroup: string;
-  linoleicAcidGPerDay: string;
-  numericValueG: number | null;
-  note?: string;
-}
+export const VDD_OMEGA6_SOURCE = {
+  edition: 'Phiên bản 2026 · bản PDF 258 trang',
+  tableRef: 'Bảng 10 (tr. 41) và Phụ lục 3.3 (tr. 188)',
+  url: 'https://www.scribd.com/document/1101853561/Nhu-cau-Dinh-Duong-VDD-ban-hanh-2026-pdf',
+};
 
-export const VDD_2025_OMEGA6_EDITION_CITATION =
-  'Bản PDF đối chiếu 224 trang (nhu-cau-dinh-duong-ban-doi-chieu-2026-01-10.pdf) · Bảng 10 (tr. 35) & Phụ lục 3.3 (tr. 162)';
+/** Axit linoleic (g/ngày) theo Bảng 10 và Phụ lục 3.3 của bản 258 trang. */
+const OMEGA6_ROWS = {
+  infant0To5Months: { ageGroup: '0–5 tháng tuổi', valueG: 4.5 },
+  infant6To11Months: { ageGroup: '6–11 tháng tuổi', valueG: 4.5 },
+  child1To3Years: { ageGroup: '1–3 tuổi', valueG: 3 },
+  child4To17Years: { ageGroup: '4–17 tuổi', valueG: 2 },
+  adult: { ageGroup: 'Từ 18 tuổi trở lên', valueG: 2 },
+  pregnant: { ageGroup: 'Phụ nữ có thai', valueG: 2 },
+  breastfeeding: { ageGroup: 'Phụ nữ cho con bú', valueG: 2 },
+};
 
-/** Bảng 10 & Phụ lục 3.3 (tr. 35 & 162, bản PDF đối chiếu 224 trang): Nhu cầu Omega-6 khuyến nghị – Axit linoleic (g/ngày) */
-export const VDD_2025_OMEGA6_TABLE: Vdd2025Omega6Row[] = [
-  { ageGroup: '0–5 tháng tuổi', linoleicAcidGPerDay: '4,5', numericValueG: 4.5 },
-  { ageGroup: '6–11 tháng tuổi', linoleicAcidGPerDay: '4,5', numericValueG: 4.5 },
-  { ageGroup: '1–2 tuổi', linoleicAcidGPerDay: '3,0', numericValueG: 3.0 },
-  {
-    ageGroup: '3 tuổi',
-    linoleicAcidGPerDay: 'Chưa xác nhận mốc VDD',
-    numericValueG: null,
-    note: 'Bản PDF đối chiếu 224 trang (Bảng 10 tr. 35, Phụ lục 3.3 tr. 162) ghi 1–2 tuổi (3,0 g) và 4–17 tuổi (2,0 g), bỏ trống tuổi 3; chưa tự mượn dòng 4–17 tuổi khi chưa đối chiếu trực tiếp bản in chính thức NXB Y học (QĐXB 30/12/2025).',
-  },
-  { ageGroup: '4–17 tuổi', linoleicAcidGPerDay: '2,0', numericValueG: 2.0 },
-  { ageGroup: 'Người trưởng thành', linoleicAcidGPerDay: '2,0', numericValueG: 2.0 },
-  { ageGroup: 'Phụ nữ có thai và cho con bú', linoleicAcidGPerDay: '2,0', numericValueG: 2.0 },
-];
+export const VDD_2025_OMEGA6_TABLE = Object.values(OMEGA6_ROWS);
 
 export interface Vdd2025Omega6LookupResult {
-  valueG: number | null;
+  valueG: number;
   displayValue: string;
   matchedAgeGroup: string;
-  isUnconfirmedGap: boolean;
-  tableRef: string;
-  note: string;
 }
 
 /**
@@ -446,67 +438,24 @@ export function resolveVdd2025Omega6FromTable(
   exactAge: number,
   physiologicalGroup: 'general' | 'pregnant' | 'breastfeeding'
 ): Vdd2025Omega6LookupResult {
-  const safeAge = Number.isFinite(exactAge) ? Math.floor(exactAge) : 28;
-  const tableRef = 'Bảng 10 (tr. 35) & Phụ lục 3.3 (tr. 162) · Bản PDF 224 trang';
-
+  const age = Number.isFinite(exactAge) && exactAge >= 0 ? exactAge : 28;
+  let row = OMEGA6_ROWS.adult;
   if (physiologicalGroup !== 'general') {
-    const row = VDD_2025_OMEGA6_TABLE.find((r) => r.ageGroup === 'Phụ nữ có thai và cho con bú')!;
-    return {
-      valueG: row.numericValueG,
-      displayValue: `${row.linoleicAcidGPerDay} g/ngày`,
-      matchedAgeGroup: row.ageGroup,
-      isUnconfirmedGap: false,
-      tableRef,
-      note: 'Bảng 10 & Phụ lục 3.3 (bản PDF 224 trang; dẫn FAO/WHO 2010): phụ nữ có thai và cho con bú khuyến nghị 2,0 g axit linoleic (Omega-6)/ngày.',
-    };
+    row = OMEGA6_ROWS[physiologicalGroup];
+  } else if (age < 0.5) {
+    row = OMEGA6_ROWS.infant0To5Months;
+  } else if (age < 1) {
+    row = OMEGA6_ROWS.infant6To11Months;
+  } else if (age < 4) {
+    row = OMEGA6_ROWS.child1To3Years;
+  } else if (age < 18) {
+    row = OMEGA6_ROWS.child4To17Years;
   }
 
-  if (safeAge >= 18) {
-    const row = VDD_2025_OMEGA6_TABLE.find((r) => r.ageGroup === 'Người trưởng thành')!;
-    return {
-      valueG: row.numericValueG,
-      displayValue: `${row.linoleicAcidGPerDay} g/ngày`,
-      matchedAgeGroup: row.ageGroup,
-      isUnconfirmedGap: false,
-      tableRef,
-      note: 'Bảng 10 & Phụ lục 3.3 (bản PDF 224 trang; dẫn FAO/WHO 2010): người trưởng thành khuyến nghị 2,0 g axit linoleic (Omega-6)/ngày; cân đối cùng Omega-3 và giữ tổng axit béo không no 11–15% năng lượng.',
-    };
-  }
-
-  if (safeAge >= 4) {
-    const row = VDD_2025_OMEGA6_TABLE.find((r) => r.ageGroup === '4–17 tuổi')!;
-    return {
-      valueG: row.numericValueG,
-      displayValue: `${row.linoleicAcidGPerDay} g/ngày`,
-      matchedAgeGroup: row.ageGroup,
-      isUnconfirmedGap: false,
-      tableRef,
-      note: 'Bảng 10 & Phụ lục 3.3 (bản PDF 224 trang; dẫn FAO/WHO 2010): trẻ 4–17 tuổi khuyến nghị 2,0 g axit linoleic (Omega-6)/ngày.',
-    };
-  }
-
-  if (safeAge === 3) {
-    const row = VDD_2025_OMEGA6_TABLE.find((r) => r.ageGroup === '3 tuổi')!;
-    return {
-      valueG: null,
-      displayValue: 'Chưa có mốc VDD đã xác nhận cho tuổi 3',
-      matchedAgeGroup: '3 tuổi (chưa có dòng xác nhận trong bản PDF 224 trang)',
-      isUnconfirmedGap: true,
-      tableRef,
-      note:
-        row.note ??
-        'Bản PDF đối chiếu 224 trang bỏ trống tuổi 3 giữa dòng 1–2 tuổi (3,0 g) và 4–17 tuổi (2,0 g). Hệ thống không tự mượn mốc 4–17 tuổi.',
-    };
-  }
-
-  const row12 = VDD_2025_OMEGA6_TABLE.find((r) => r.ageGroup === '1–2 tuổi')!;
   return {
-    valueG: row12.numericValueG,
-    displayValue: `${row12.linoleicAcidGPerDay} g/ngày`,
-    matchedAgeGroup: row12.ageGroup,
-    isUnconfirmedGap: false,
-    tableRef,
-    note: 'Bảng 10 & Phụ lục 3.3 (bản PDF 224 trang): trẻ 1–2 tuổi khuyến nghị 3,0 g axit linoleic (Omega-6)/ngày.',
+    valueG: row.valueG,
+    displayValue: `${formatNumber(row.valueG, 1)} g/ngày`,
+    matchedAgeGroup: row.ageGroup,
   };
 }
 
