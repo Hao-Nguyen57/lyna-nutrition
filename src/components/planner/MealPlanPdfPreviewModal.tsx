@@ -161,7 +161,16 @@ export const MealPlanPdfPreviewModal: React.FC<MealPlanPdfPreviewModalProps> = (
                                   {cell.items.map((it) => (
                                     <div key={it.id} className="leading-snug">
                                       {it.name}{' '}
-                                      <strong className="text-slate-900">{it.weightG}g</strong>
+                                      <strong className="text-slate-900">
+                                        {it.isLynaProduct && it.servingText
+                                          ? it.servingText
+                                          : `${it.weightG}g`}
+                                      </strong>
+                                      {it.isLynaProduct && (
+                                        <span className="ml-1 text-[10px] font-semibold text-[#176B57]">
+                                          [SP Lyna]
+                                        </span>
+                                      )}
                                     </div>
                                   ))}
                                 </td>

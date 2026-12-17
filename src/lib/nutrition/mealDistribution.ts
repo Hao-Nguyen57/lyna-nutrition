@@ -1,3 +1,4 @@
+import { MealTypeId } from '../../types/diary';
 import { DailyPortionPlan } from '../../types/food';
 import {
   MealDistributionResult,
@@ -5,7 +6,113 @@ import {
   MealPlanItem,
 } from '../../types/meal';
 import { MacroTargets } from '../../types/nutrition';
+import { SnackMealTypeId } from '../../types/user';
 import { formatHouseholdUnit } from './portion';
+
+const CHRONOLOGICAL_MEAL_ORDER: MealTypeId[] = [
+  'breakfast',
+  'morning_snack',
+  'lunch',
+  'afternoon_snack',
+  'dinner',
+  'evening_snack',
+];
+
+const ALL_SNACK_OPTIONS: Array<{ id: SnackMealTypeId; label: string }> = [
+  { id: 'morning_snack', label: 'Bữa phụ sáng' },
+  { id: 'afternoon_snack', label: 'Bữa phụ chiều' },
+  { id: 'evening_snack', label: 'Bữa phụ tối' },
+];
+
+export const SNACK_MEAL_SLOT_OPTIONS = ALL_SNACK_OPTIONS;
+
+const DEFAULT_SNACK_ORDER_BY_COUNT: Record<number, SnackMealTypeId[]> = {
+  3: [],
+  4: ['afternoon_snack'],
+  5: ['morning_snack', 'afternoon_snack'],
+  6: ['morning_snack', 'afternoon_snack', 'evening_snack'],
+};
+
+const MEAL_LABEL_BY_ID: Record<MealTypeId, string> = {
+  breakfast: 'Bữa sáng',
+  morning_snack: 'Bữa phụ sáng',
+  lunch: 'Bữa trưa',
+  afternoon_snack: 'Bữa phụ chiều',
+  dinner: 'Bữa tối',
+  evening_snack: 'Bữa phụ tối',
+};
+
+/**
+ * Resolves the exact list of snack MealTypeIds for a given `mealsPerDay` (3/4/5/6)
+ * and optional user preference `preferredSnackMealTypes`.
+ */
+export function resolvePreferredSnacksForCount(
+  mealsPerDay: 3 | 4 | 5 | 6,
+  preferredSnackMealTypes?: SnackMealTypeId[] | null
+): SnackMealTypeId[] {
+  const needed = Math.max(0, Math.min(3, mealsPerDay - 3));
+  if (needed === 0) return [];
+  const validSet = new Set<SnackMealTypeId>(['morning_snack', 'afternoon_snack', 'evening_snack']);
+  const defaults = DEFAULT_SNACK_ORDER_BY_COUNT[mealsPerDay] ?? DEFAULT_SNACK_ORDER_BY_COUNT[4];
+  const chosen: SnackMealTypeId[] = [];
+  for (const s of preferredSnackMealTypes ?? []) {
+    if (validSet.has(s) && !chosen.includes(s)) {
+      chosen.push(s);
+    }
+    if (chosen.length >= needed) break;
+  }
+  for (const fallback of [...defaults, 'afternoon_snack', 'morning_snack', 'evening_snack'] as SnackMealTypeId[]) {
+    if (chosen.length >= needed) break;
+    if (!chosen.includes(fallback)) {
+      chosen.push(fallback);
+    }
+  }
+  return chosen;
+}
+
+/**
+ * Resolves chronologically ordered MealTypeIds (`breakfast`, snacks..., `lunch`, ..., `dinner`, ...)
+ * respecting user's selected snack time slots.
+ */
+export function resolveMealTypesForProfile(
+  mealsPerDay: 3 | 4 | 5 | 6,
+  preferredSnackMealTypes?: SnackMealTypeId[] | null
+): MealTypeId[] {
+  const chosenSnacks = resolvePreferredSnacksForCount(mealsPerDay, preferredSnackMealTypes);
+  const activeSet = new Set<MealTypeId>(['breakfast', 'lunch', 'dinner', ...chosenSnacks]);
+  return CHRONOLOGICAL_MEAL_ORDER.filter((mt) => activeSet.has(mt));
+}
+
+export function getDefaultMealPercentagesForTypes(mealTypes: MealTypeId[]): number[] {
+  const count = mealTypes.length;
+  if (count <= 3) {
+    return mealTypes.map((mt) => (mt === 'lunch' ? 40 : 30));
+  }
+  if (count === 4) {
+    return mealTypes.map((mt) => {
+      if (mt === 'breakfast') return 25;
+      if (mt === 'lunch') return 35;
+      if (mt === 'dinner') return 25;
+      return 15;
+    });
+  }
+  if (count === 5) {
+    return mealTypes.map((mt) => {
+      if (mt === 'breakfast') return 25;
+      if (mt === 'lunch') return 35;
+      if (mt === 'dinner') return 20;
+      return 10;
+    });
+  }
+  return mealTypes.map((mt) => {
+    if (mt === 'breakfast') return 25;
+    if (mt === 'morning_snack') return 10;
+    if (mt === 'lunch') return 30;
+    if (mt === 'afternoon_snack') return 10;
+    if (mt === 'dinner') return 20;
+    return 5;
+  });
+}
 
 const MEAL_SLOTS_BY_COUNT: Record<number, Array<{ id: string; label: string; defaultPct: number }>> = {
   3: [
@@ -127,13 +234,30 @@ function allocateGramsAcrossMeals(totalGrams: number, percentages: number[]): nu
 
 export function calculateMealDistribution(params: {
   mealsPerDay: 3 | 4 | 5 | 6;
+  preferredSnackMealTypes?: SnackMealTypeId[] | null;
   customPercentages?: number[] | null;
   macros: MacroTargets;
   dailyTargetKcal: number;
   dailyPortions: DailyPortionPlan;
 }): MealDistributionResult {
-  const { mealsPerDay, customPercentages, macros, dailyTargetKcal, dailyPortions } = params;
-  const slots = MEAL_SLOTS_BY_COUNT[mealsPerDay] ?? MEAL_SLOTS_BY_COUNT[4];
+  const {
+    mealsPerDay,
+    preferredSnackMealTypes,
+    customPercentages,
+    macros,
+    dailyTargetKcal,
+    dailyPortions,
+  } = params;
+  const resolvedTypes = resolveMealTypesForProfile(mealsPerDay, preferredSnackMealTypes);
+  const defaultPctsForTypes = getDefaultMealPercentagesForTypes(resolvedTypes);
+  const slots =
+    resolvedTypes.length > 0
+      ? resolvedTypes.map((id, idx) => ({
+          id,
+          label: MEAL_LABEL_BY_ID[id],
+          defaultPct: defaultPctsForTypes[idx] ?? 25,
+        }))
+      : MEAL_SLOTS_BY_COUNT[mealsPerDay] ?? MEAL_SLOTS_BY_COUNT[4];
 
   let percentages =
     customPercentages &&

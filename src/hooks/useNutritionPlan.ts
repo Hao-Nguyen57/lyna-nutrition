@@ -24,6 +24,7 @@ export function useNutritionPlan(profile: UserProfile) {
     () =>
       calculateMealDistribution({
         mealsPerDay: profile.mealsPerDay,
+        preferredSnackMealTypes: profile.preferredSnackMealTypes,
         customPercentages: profile.mealEnergyPercentages,
         macros: plan.macros,
         dailyTargetKcal: plan.energy.targetKcal,
@@ -31,6 +32,7 @@ export function useNutritionPlan(profile: UserProfile) {
       }),
     [
       profile.mealsPerDay,
+      profile.preferredSnackMealTypes,
       profile.mealEnergyPercentages,
       plan.macros,
       plan.energy.targetKcal,

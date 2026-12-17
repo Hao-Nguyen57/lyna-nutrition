@@ -13,11 +13,21 @@ import {
   UserFoodPreferences,
 } from '../../types/diary';
 import { Food } from '../../types/food';
+import { LynaProduct } from '../../types/lynaProduct';
+import { MealPlanDay } from '../../types/mealPlan';
+import { UserProfile } from '../../types/user';
+import {
+  getCombinedUsedInMealByProductId,
+  getCombinedUsedTodayByProductId,
+} from '../../lib/lyna/lynaProductEngine';
+import { LynaProductSuggestionSection } from '../lyna/LynaProductSuggestionSection';
 
 interface FoodRecommendationCardProps {
   /** Fallback overall output (used when diary/foods are not provided) */
   output: RecommendationOutput;
+  profile?: UserProfile;
   diary?: DailyDiary;
+  mealPlanDay?: MealPlanDay | null;
   summary?: DailyDiarySummary;
   allFoods?: Food[];
   preferences?: UserFoodPreferences;
@@ -28,17 +38,33 @@ interface FoodRecommendationCardProps {
     foodId: string;
     weightG: number;
   }) => { ok: boolean; error?: string } | void;
+  onSelectLynaAdd?: (
+    product: LynaProduct,
+    mealType: MealTypeId,
+    suggestedServings?: number
+  ) => void;
+  onSelectLynaDetail?: (product: LynaProduct, mealType: MealTypeId | null) => void;
+  onHideLynaProduct?: (productId: string) => void;
+  onToggleHideLynaSuggestions?: () => void;
+  onResetHiddenLynaProducts?: () => void;
 }
 
 export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
   output,
+  profile,
   diary,
+  mealPlanDay = null,
   summary,
   allFoods,
   preferences,
   meals,
   isLocked,
   onConfirmAdd,
+  onSelectLynaAdd,
+  onSelectLynaDetail,
+  onHideLynaProduct,
+  onToggleHideLynaSuggestions,
+  onResetHiddenLynaProducts,
 }) => {
   const defaultMeal =
     meals.find((m) => m.status === 'PENDING' || m.status === 'IN_PROGRESS')?.mealType ??
@@ -216,6 +242,45 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
           )}
         </div>
       </div>
+
+      {/* v0.5 Priority Lyna Products Suggestion Group at top of recommendations */}
+      {profile && preferences && onSelectLynaAdd && onSelectLynaDetail && (
+        <LynaProductSuggestionSection
+          profile={profile}
+          preferences={preferences}
+          mealLabel={activeMeal?.label}
+          usedTodayByProductId={getCombinedUsedTodayByProductId({
+            date: diary?.date ?? '',
+            diary,
+            mealPlanDay,
+          })}
+          usedInMealByProductId={
+            activeMeal
+              ? getCombinedUsedInMealByProductId({
+                  date: diary?.date ?? '',
+                  mealType: activeMeal.mealType,
+                  diary,
+                  mealPlanDay,
+                })
+              : undefined
+          }
+          disabled={isLocked || !activeMeal}
+          disabledReason={
+            !activeMeal
+              ? 'Không còn bữa ăn nào đang mở. Hãy mở lại hoặc khôi phục một bữa để thêm sản phẩm Lyna.'
+              : isLocked
+              ? 'Ngày này đã khóa hoặc là ngày tương lai.'
+              : null
+          }
+          onSelectAdd={(prod, suggestedServings) => {
+            if (activeMeal) onSelectLynaAdd(prod, activeMeal.mealType, suggestedServings);
+          }}
+          onSelectDetail={(prod) => onSelectLynaDetail(prod, activeMeal?.mealType ?? null)}
+          onHideProduct={onHideLynaProduct}
+          onToggleCollapseGlobal={onToggleHideLynaSuggestions}
+          onResetHidden={onResetHiddenLynaProducts}
+        />
+      )}
 
       {actionError && (
         <div className="rounded-xl bg-[#C76C58]/10 border border-[#C76C58]/40 p-3 text-xs text-[#9a4635]">

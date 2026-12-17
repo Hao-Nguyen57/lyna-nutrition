@@ -44,7 +44,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'history', label: 'Lịch sử dinh dưỡng', shortLabel: 'Lịch sử', icon: History },
   { id: 'micronutrients', label: 'Vitamin & khoáng chất', shortLabel: 'Vi chất', icon: Sparkles },
   { id: 'needs', label: 'Nhu cầu dinh dưỡng', shortLabel: 'Nhu cầu', icon: Calculator },
-  { id: 'portions', label: 'Khẩu phần & Bữa ăn', shortLabel: 'Khẩu phần', icon: Apple },
+  { id: 'portions', label: 'Tra cứu thực phẩm', shortLabel: 'Tra cứu', icon: Apple },
   { id: 'knowledge', label: 'Kiến thức dinh dưỡng', shortLabel: 'Kiến thức', icon: BookOpen },
   { id: 'sources', label: 'Nguồn dữ liệu', shortLabel: 'Nguồn', icon: FileText },
 ];
@@ -103,7 +103,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <h1 className="text-sm font-bold tracking-tight text-slate-900">
                 LYNA NUTRITION
               </h1>
-              <p className="text-[11px] text-slate-500">v0.4 · Lyna Pharmtech</p>
+              <p className="text-[11px] text-slate-500">v0.5 · Lyna Pharmtech</p>
             </div>
           </div>
         </div>

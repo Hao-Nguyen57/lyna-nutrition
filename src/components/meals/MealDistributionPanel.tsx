@@ -47,6 +47,7 @@ export const MealDistributionPanel: React.FC<MealDistributionPanelProps> = ({
                   key={cnt}
                   type="button"
                   onClick={() => {
+                    if (mealsPerDay === cnt) return;
                     onChangeMealsPerDay(cnt);
                     onChangePercentages(getDefaultMealPercentages(cnt));
                   }}

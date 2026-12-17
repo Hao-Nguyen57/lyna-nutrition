@@ -7,6 +7,11 @@ import {
 } from './diary';
 import { FoodCategoryV2, NutrientValues, VerificationStatus } from './food';
 import {
+  DailyFattyAcidsSummary,
+  FattyAcidsSnapshot,
+  LynaProductItemSnapshot,
+} from './lynaProduct';
+import {
   DailyMicronutrientReferenceSnapshot,
   FoodNutrientStatus,
   MealItemMicronutrientsSnapshot,
@@ -16,7 +21,11 @@ import { ActivityLevelId, BiologicalSex, NutritionGoalId } from './user';
 
 export type MealPlanDurationDays = 7 | 14 | 30;
 export type MealPlanRepetitionMode = 'variety' | 'allow_repeat';
-export type PlannedItemKind = 'single_food' | 'vietnamese_dish' | 'custom_recipe';
+export type PlannedItemKind =
+  | 'single_food'
+  | 'vietnamese_dish'
+  | 'custom_recipe'
+  | 'lyna_product';
 export type PlannedMealStatus = 'active' | 'skipped';
 
 export interface PlannedItemPortion {
@@ -50,7 +59,13 @@ export interface PlannedMealItem {
   portion: PlannedItemPortion;
   nutritionSnapshot: NutrientValues;
   incompleteMacros?: boolean;
+  /** True when the item's label does not declare energy (e.g., Omega-3 S2/S3 capsules) */
+  incompleteEnergy?: boolean;
   micronutrientsSnapshot?: MealItemMicronutrientsSnapshot;
+  /** Frozen v0.5 essential fatty acids snapshot */
+  fattyAcidsSnapshot?: FattyAcidsSnapshot;
+  /** Frozen v0.5 Lyna product metadata snapshot */
+  lynaProductSnapshot?: LynaProductItemSnapshot;
   waterContentG?: number | null;
   waterContentStatus?: FoodNutrientStatus;
   micronutrientDataVersion?: string;
@@ -181,6 +196,8 @@ export interface MealPlanDaySummary {
   loggedItemsCount: number;
   plannedTotals: NutrientValues;
   hasIncompleteMacros: boolean;
+  hasIncompleteEnergy?: boolean;
+  fattyAcids?: DailyFattyAcidsSummary;
   variance: {
     energyKcal: number;
     proteinG: number | null;

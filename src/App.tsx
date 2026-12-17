@@ -25,8 +25,8 @@ const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients', 
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
-  const [portionsSubView, setPortionsSubView] = useState<'all' | 'portions' | 'meals'>('all');
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
+  const [expandDiaryMealRatios, setExpandDiaryMealRatios] = useState<boolean>(false);
   const [plannerFocusDate, setPlannerFocusDate] = useState<string | null>(null);
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
@@ -43,14 +43,21 @@ export function App() {
 
   useEffect(() => {
     if (!pendingScrollId) return;
-    const timer = window.setTimeout(() => {
-      const el = document.getElementById(pendingScrollId);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      setPendingScrollId(null);
-    }, 80);
-    return () => window.clearTimeout(timer);
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        const el = document.getElementById(pendingScrollId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+        setPendingScrollId(null);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
   }, [activeTab, pendingScrollId]);
 
   const handleNavigate = (tab: string) => {
@@ -65,14 +72,12 @@ export function App() {
       setPendingScrollId('hydration-tracker-section');
       return;
     }
-    if (tab === 'meals') {
-      setPortionsSubView('meals');
-      setActiveTab('portions');
-      setPendingScrollId('meal-distribution-section');
+    if (tab === 'meals' || tab === 'diary-meals') {
+      diaryState.setSelectedDate(diaryState.todayStr);
+      setExpandDiaryMealRatios(true);
+      setActiveTab('diary');
+      setPendingScrollId('diary-meal-settings-section');
       return;
-    }
-    if (tab === 'portions') {
-      setPortionsSubView('all');
     }
     setActiveTab(tab as NavTabId);
   };
@@ -102,7 +107,6 @@ export function App() {
     <DashboardLayout
       activeTab={activeTab}
       onSelectTab={(tab) => {
-        if (tab === 'portions') setPortionsSubView('all');
         setActiveTab(tab);
       }}
       onCopySummary={handleCopySummary}
@@ -167,6 +171,7 @@ export function App() {
 
       {(!hardBlocked || allowSupervisedLogging) && activeTab === 'diary' && (
         <FoodDiaryPage
+          profile={profile}
           todayStr={diaryState.todayStr}
           selectedDate={diaryState.selectedDate}
           isSelectedDateFuture={diaryState.isSelectedDateFuture}
@@ -188,10 +193,20 @@ export function App() {
           }
           onOpenMacroAdjust={handleSwitchToMacroAdjust}
           hasMealPlan={Boolean(diaryState.mealPlan)}
+          mealPlan={diaryState.mealPlan}
           mealPlanDurationDays={diaryState.mealPlan?.durationDays ?? null}
           onOpenMealPlanner={handleOpenMealPlanner}
+          mealDistribution={mealDistribution}
+          onUpdateProfile={updateProfile}
+          autoExpandMealRatios={expandDiaryMealRatios}
+          onConsumeAutoExpandMealRatios={() => setExpandDiaryMealRatios(false)}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
+          onAddLynaProduct={(params) => diaryState.addLynaProductToDiaryMeal(params)}
           onUpdateItemWeight={diaryState.updateItemWeight}
+          onUpdateLynaServings={diaryState.updateLynaDiaryItemServings}
+          onHideLynaProduct={diaryState.toggleHideLynaProduct}
+          onToggleHideLynaSuggestions={diaryState.toggleHideLynaSuggestions}
+          onResetHiddenLynaProducts={diaryState.resetHiddenLynaProducts}
           onRemoveItem={diaryState.removeItem}
           onDuplicateItem={diaryState.duplicateItem}
           onCopyMealPrevDay={diaryState.copyMealFromPreviousDay}
@@ -244,6 +259,11 @@ export function App() {
           onSwapItem={diaryState.swapMealPlanItem}
           onToggleLockItem={diaryState.toggleLockMealPlanItem}
           onAddFoodToPlanMeal={diaryState.addFoodToMealPlanMeal}
+          onAddLynaProductToPlanMeal={diaryState.addLynaProductToMealPlanMeal}
+          onUpdateLynaPlanItemServings={diaryState.updateLynaMealPlanItemServings}
+          onHideLynaProduct={diaryState.toggleHideLynaProduct}
+          onToggleHideLynaSuggestions={diaryState.toggleHideLynaSuggestions}
+          onResetHiddenLynaProducts={diaryState.resetHiddenLynaProducts}
           onRemoveItemFromPlan={diaryState.removeItemFromMealPlan}
           onSkipMeal={diaryState.skipMealInMealPlan}
           onRestoreMeal={diaryState.restoreMealInMealPlan}
@@ -263,7 +283,7 @@ export function App() {
           }}
           onNavigateProfile={() => setActiveTab('profile')}
           onNavigateMacroAdjust={handleSwitchToMacroAdjust}
-          onNavigateMealDistribution={() => handleNavigate('meals')}
+          onNavigateMealDistribution={() => handleNavigate('diary-meals')}
         />
       )}
 
@@ -275,6 +295,7 @@ export function App() {
           isSelectedDateFuture={diaryState.isSelectedDateFuture}
           diaries={diaryState.diaries}
           activeDiary={diaryState.activeDiary}
+          mealPlan={diaryState.mealPlan}
           activeSummary={diaryState.activeMicronutrientSummary}
           activeHydrationSummary={diaryState.activeHydrationSummary}
           allFoods={diaryState.allFoods}
@@ -298,6 +319,10 @@ export function App() {
           onSelectDate={diaryState.setSelectedDate}
           onToggleComplete={diaryState.toggleDayComplete}
           onAddFood={(params) => diaryState.addFoodToMeal(params)}
+          onAddLynaProduct={(params) => diaryState.addLynaProductToDiaryMeal(params)}
+          onHideLynaProduct={diaryState.toggleHideLynaProduct}
+          onToggleHideLynaSuggestions={diaryState.toggleHideLynaSuggestions}
+          onResetHiddenLynaProducts={diaryState.resetHiddenLynaProducts}
           onReplaceMealItem={diaryState.replaceMealItem}
           onApplyRetrospectiveEstimate={diaryState.applyRetrospectiveMicronutrientEstimate}
           onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}
@@ -363,16 +388,7 @@ export function App() {
         />
       )}
 
-      {!hardBlocked && activeTab === 'portions' && (
-        <PortionsPage
-          profile={profile}
-          portions={portions}
-          mealDistribution={mealDistribution}
-          initialSubView={portionsSubView}
-          onUpdateProfile={updateProfile}
-          onOpenMealPlanner={() => handleOpenMealPlanner()}
-        />
-      )}
+      {!hardBlocked && activeTab === 'portions' && <PortionsPage />}
 
       {activeTab === 'knowledge' && <KnowledgePage />}
 

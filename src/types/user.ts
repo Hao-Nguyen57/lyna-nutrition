@@ -24,6 +24,8 @@ export type SpecialConditionId =
   | 'medical_condition'
   | 'eating_disorder_risk';
 
+export type SnackMealTypeId = 'morning_snack' | 'afternoon_snack' | 'evening_snack';
+
 export interface MacroRatioOverride {
   proteinPercent: number;
   carbPercent: number;
@@ -43,6 +45,8 @@ export interface UserProfile {
   activityLevel: ActivityLevelId;
   workoutsPerWeek: number;
   mealsPerDay: 3 | 4 | 5 | 6;
+  /** Tùy chọn buổi ăn phụ khi mealsPerDay >= 4 (vd: Bữa phụ sáng / chiều / tối) */
+  preferredSnackMealTypes?: SnackMealTypeId[] | null;
   goal: NutritionGoalId;
   /** Tùy chọn tốc độ tăng/giảm cân (kg/tuần); null/undefined dùng tỷ lệ % TDEE mặc định của mục tiêu */
   weightChangeRateKgPerWeek?: WeightChangeRateKgPerWeek | null;

@@ -65,7 +65,16 @@ export function getOrderedMealColumns(mealPlan: MealPlan): MealTypeId[] {
 export type MealPdfCellState =
   | { kind: 'skipped'; label: 'Đã bỏ bữa' }
   | { kind: 'empty'; label: 'Chưa có món' }
-  | { kind: 'items'; items: Array<{ id: string; name: string; weightG: number }> };
+  | {
+      kind: 'items';
+      items: Array<{
+        id: string;
+        name: string;
+        weightG: number;
+        servingText?: string;
+        isLynaProduct?: boolean;
+      }>;
+    };
 
 /**
  * Single source of truth for both PDF preview modal and printable HTML:
@@ -82,6 +91,8 @@ export function resolveMealPdfCell(meal: PlannedMeal | undefined): MealPdfCellSt
       id: it.stableItemId,
       name: it.foodSnapshot.name,
       weightG: it.portion.weightG,
+      servingText: it.lynaProductSnapshot?.servingDisplayLabel,
+      isLynaProduct: Boolean(it.lynaProductSnapshot),
     })),
   };
 }
@@ -89,7 +100,11 @@ export function resolveMealPdfCell(meal: PlannedMeal | undefined): MealPdfCellSt
 export function formatMealCellLines(meal: PlannedMeal | undefined): string[] {
   const cell = resolveMealPdfCell(meal);
   if (cell.kind === 'skipped' || cell.kind === 'empty') return [cell.label];
-  return cell.items.map((it) => `${it.name} ${it.weightG}g`);
+  return cell.items.map((it) =>
+    it.isLynaProduct && it.servingText
+      ? `${it.name} (${it.servingText})`
+      : `${it.name} ${it.weightG}g`
+  );
 }
 
 export interface MealPlanWeekChunk {
@@ -162,9 +177,10 @@ export function buildMealPlanPrintHtml(
                 return `<td style="background:${bg};color:#64748b;font-style:italic;">${cell.label}</td>`;
               }
               const itemsHtml = cell.items
-                .map(
-                  (it) =>
-                    `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong></div>`
+                .map((it) =>
+                  it.isLynaProduct && it.servingText
+                    ? `<div class="dish-line">${escapeHtml(it.name)} <strong>${escapeHtml(it.servingText)}</strong> <em>[SP Lyna]</em></div>`
+                    : `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong></div>`
                 )
                 .join('');
               return `<td style="background:${bg};">${itemsHtml}</td>`;

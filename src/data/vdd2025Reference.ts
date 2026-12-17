@@ -61,6 +61,8 @@ export interface Vdd2025MacroGuideline {
   adultRange: string;
   details: string;
   tableRef: string;
+  /** Short multi-source attribution formatted strictly as "Tên nguồn (Năm)" for UI cards */
+  shortSourceCitation?: string;
 }
 
 export interface Vdd2025AdultProteinRow {
@@ -320,16 +322,19 @@ export const VDD_2025_MACRO_GUIDELINES: Vdd2025MacroGuideline[] = [
     label: 'Protein (Chất đạm)',
     adultRange: '13–20% tổng năng lượng · 0,93 g/kg/ngày',
     details:
-      'Hiệu chỉnh từ khuyến cáo WHO/FAO/UNU 2007 (0,83 g/kg/ngày) theo chỉ số PDCAAS khẩu phần Việt Nam = 0,89. Nhóm 50–64 tuổi: 14–20%; ≥65 tuổi: 15–20% (mục tiêu chế độ ăn không quá 20%). Nên tránh khẩu phần liên tục > 2 g/kg/ngày; giới hạn thịt đỏ chín 350–500 g/tuần; Codex NRV = 50 g/ngày.',
+      'Hiệu chỉnh từ khuyến cáo WHO/FAO/UNU (2007) (0,83 g/kg/ngày) theo chỉ số PDCAAS khẩu phần Việt Nam = 0,89. Nhóm 50–64 tuổi: 14–20%; ≥65 tuổi: 15–20% (mục tiêu chế độ ăn không quá 20%). Nên tránh khẩu phần liên tục > 2 g/kg/ngày; giới hạn thịt đỏ chín 350–500 g/tuần; Codex NRV = 50 g/ngày.',
     tableRef: 'Mục V.2, Bảng 7 & Phụ lục 2 (tr. 23–28, 157–160)',
+    shortSourceCitation: 'Viện Dinh dưỡng Quốc gia VN (2025) · WHO/FAO/UNU (2007)',
   },
   {
     id: 'lipid',
     label: 'Lipid & Axit béo',
     adultRange: '20–25% tổng năng lượng',
     details:
-      'Cập nhật theo khuyến cáo WHO 2023: Axit béo no 7–10%, axit béo không no 11–15%, axit béo chuyển hóa (trans) 0–1%. Tỷ lệ lipid động vật/tổng lipid ≤ 60%; cholesterol < 300 mg/ngày (< 200 mg/ngày nếu có nguy cơ tim mạch). EPA + DHA người trưởng thành: 250 mg/ngày; Omega-3: Nam 2,0–2,4 g/ngày, Nữ 1,6–2,0 g/ngày; Omega-6 (axit linoleic): 2,0 g/ngày.',
+      'Chất lượng chất béo theo WHO (2023): Axit béo no 7–10%, axit béo không no 11–15%, axit béo chuyển hóa (trans) 0–1%. Mốc Viện Dinh dưỡng Quốc gia VN (2025): tỷ lệ lipid động vật/tổng lipid ≤ 60%, cholesterol < 300 mg/ngày (< 200 mg/ngày nếu có nguy cơ tim mạch), EPA + DHA người trưởng thành 250 mg/ngày, Omega-3 Nam 2,0–2,4 g/ngày và Nữ 1,6–2,0 g/ngày. Omega-6 (axit linoleic — Viện Dinh dưỡng Quốc gia VN (2026)): 2,0 g/ngày.',
     tableRef: 'Mục V.3, Bảng 8–9 & Phụ lục 3 · Omega-6 theo Bảng 10, bản PDF 258 trang',
+    shortSourceCitation:
+      'Lipid, EPA+DHA & Omega-3: Viện Dinh dưỡng Quốc gia VN (2025) · Omega-6: Viện Dinh dưỡng Quốc gia VN (2026) · Chất lượng chất béo: WHO (2023)',
   },
   {
     id: 'glucid',
@@ -338,6 +343,7 @@ export const VDD_2025_MACRO_GUIDELINES: Vdd2025MacroGuideline[] = [
     details:
       'Cập nhật khoảng AMDR người trưởng thành Việt Nam thành 50–65% (so với 55–65% ở bản 2016), trong đó glucid phức hợp nên chiếm ≥ 70%. Áp dụng chung cho các nhóm tuổi từ 6 tuổi trở lên, phụ nữ có thai và cho con bú.',
     tableRef: 'Mục III & V.4.1, Bảng 11 & Phụ lục 4.1 (tr. 12, 38, 163)',
+    shortSourceCitation: 'Viện Dinh dưỡng Quốc gia VN (2025)',
   },
   {
     id: 'fiber',
@@ -346,6 +352,7 @@ export const VDD_2025_MACRO_GUIDELINES: Vdd2025MacroGuideline[] = [
     details:
       '18–49 tuổi: Nam > 21 g/ngày, Nữ > 18 g/ngày; từ 50 tuổi trở lên: Nam > 20 g/ngày, Nữ > 17 g/ngày; phụ nữ có thai và cho con bú: > 18 g/ngày. Nguồn chính từ rau, hoa quả, ngũ cốc nguyên hạt, khoai củ.',
     tableRef: 'Mục V.4.2, Bảng 12 & Phụ lục 4.2 (tr. 39–40, 164)',
+    shortSourceCitation: 'Viện Dinh dưỡng Quốc gia VN (2025)',
   },
   {
     id: 'sugars',
@@ -354,6 +361,7 @@ export const VDD_2025_MACRO_GUIDELINES: Vdd2025MacroGuideline[] = [
     details:
       'Hạn chế tiêu thụ đồ uống có đường và đường tinh chế (theo WHO 2015) để dự phòng thừa cân, béo phì và sâu răng.',
     tableRef: 'Mục V.4.3 (tr. 41)',
+    shortSourceCitation: 'Viện Dinh dưỡng Quốc gia VN (2025) · WHO (2015)',
   },
 ];
 
