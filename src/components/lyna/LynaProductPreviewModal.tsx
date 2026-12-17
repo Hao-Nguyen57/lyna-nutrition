@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 import {
+  calculateLynaMixingWaterMl,
   calculateLynaProductForServings,
   evaluateLynaProductSuitability,
   getAgeBasedLynaDoseRule,
@@ -93,7 +94,8 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   const [selectedMealType, setSelectedMealType] = useState<MealTypeId>(initialMealType);
   const [servings, setServings] = useState<number>(product?.defaultServings ?? 1);
   const [logMixingWater, setLogMixingWater] = useState<boolean>(false);
-  const [mixingWaterMl, setMixingWaterMl] = useState<number>(150);
+  const [mixingWaterMl, setMixingWaterMl] = useState<number>(100);
+  const [userEditedWater, setUserEditedWater] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -131,16 +133,9 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
 
       setSelectedMealType(initialMealType);
       setServings(clampedDefault);
-      setLogMixingWater(false);
-      setMixingWaterMl(
-        product.id === 'lyna-ultra-colostrum'
-          ? clampedDefault <= 0.5
-            ? 50
-            : clampedDefault <= 1
-            ? 100
-            : 150
-          : product.hydrationSpec?.mixingPresets[0]?.waterMl ?? 150
-      );
+      setLogMixingWater(Boolean(product.hydrationSpec?.isPowderMixDrink));
+      setMixingWaterMl(calculateLynaMixingWaterMl(product, clampedDefault) ?? 100);
+      setUserEditedWater(false);
       setErrorMsg(null);
     }
   }, [
@@ -154,6 +149,14 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
     existingUsedByMealType,
     existingItemContributionInCombined,
   ]);
+
+  useEffect(() => {
+    if (!isOpen || !product || userEditedWater) return;
+    const autoMl = calculateLynaMixingWaterMl(product, servings);
+    if (autoMl !== null) {
+      setMixingWaterMl(autoMl);
+    }
+  }, [isOpen, product, servings, userEditedWater]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -792,7 +795,7 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                 <div>
                   <span className="font-bold text-[#2d629b] flex items-center gap-1">
                     <Droplets className="w-3.5 h-3.5" />
-                    Ghi kèm lượng nước nguội dùng để pha vào mục Nước uống
+                    Liên kết ghi nhận lượng nước pha sữa non (1 muỗng = 100 mL → {mixingWaterMl} mL) vào mục Nước uống
                   </span>
                   <span className="text-[11px] text-slate-600 block mt-0.5">
                     {product.hydrationSpec.beverageVolumeSeparationNote}
@@ -807,7 +810,10 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                       <button
                         key={preset.id}
                         type="button"
-                        onClick={() => setMixingWaterMl(preset.waterMl)}
+                        onClick={() => {
+                          setUserEditedWater(true);
+                          setMixingWaterMl(preset.waterMl);
+                        }}
                         className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
                           mixingWaterMl === preset.waterMl
                             ? 'bg-[#176B57] text-white border-[#176B57]'
@@ -826,7 +832,10 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                       max={1000}
                       step={10}
                       value={mixingWaterMl}
-                      onChange={(e) => setMixingWaterMl(Number(e.target.value))}
+                      onChange={(e) => {
+                        setUserEditedWater(true);
+                        setMixingWaterMl(Number(e.target.value));
+                      }}
                       className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
                     />
                   </label>

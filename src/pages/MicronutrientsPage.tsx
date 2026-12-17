@@ -36,6 +36,10 @@ import {
 import {
   formatMicronutrientAmount,
 } from '../lib/micronutrients/micronutrientEngine';
+import {
+  formatShortSourceCitation,
+  stripCitationLocatorsFromNote,
+} from '../utils/sourceCitation';
 import { sumNutrients } from '../lib/diary/portionMath';
 import {
   countCombinedDailyLynaServings,
@@ -1100,8 +1104,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                     </h3>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#176B57]/12 text-[#176B57]">
                       {referenceStandard === 'vdd2025'
-                        ? 'VDD · Mục 3.5.3, Bảng 9–10'
-                        : 'NASEM DRI (2002/2005) / FAO-WHO (2010)'}
+                        ? 'Viện Dinh dưỡng Quốc gia VN (2025)'
+                        : 'NASEM DRI (2002–2005) / FAO-WHO (2010)'}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 mt-0.5">
@@ -1185,10 +1189,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                 </span>
                               )}
                             </div>
-                            {/* Always-visible source & reference citation without expanding "Chi tiết" */}
+                            {/* Always-visible source & reference citation ("Tên nguồn (Năm)") */}
                             <p className="text-[11px] text-slate-600 mt-1 leading-snug">
-                              <strong className="text-slate-700">Nguồn:</strong> {efa.sourceLabel} ·{' '}
-                              {efa.tableRef}
+                              <strong className="text-slate-700">Nguồn:</strong>{' '}
+                              {formatShortSourceCitation(efa.sourceLabel)}
                             </p>
                           </div>
                         </div>
@@ -1335,10 +1339,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             <p className="bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/60 text-slate-700">
                               <strong>
                                 {efa.isFallbackSource
-                                  ? `Nguồn thay thế (${efa.sourceLabel} · ${efa.sourceVersion}):`
-                                  : `Chi tiết nguồn (${efa.sourceLabel} · ${efa.tableRef}):`}
+                                  ? `Nguồn thay thế (${formatShortSourceCitation(efa.sourceLabel)}):`
+                                  : `Nguồn (${formatShortSourceCitation(efa.sourceLabel)}):`}
                               </strong>{' '}
-                              {efa.note}
+                              {stripCitationLocatorsFromNote(efa.note)}
                             </p>
                           </div>
                         )}
@@ -1526,7 +1530,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                   ? `Còn thiếu: ${formatMicronutrientAmount(Math.abs(cmp.deltaToTarget), target.unit)}`
                                   : `Vượt mốc: +${formatMicronutrientAmount(cmp.deltaToTarget, target.unit)}`}
                               </span>
-                              <span>{target.tableRef}</span>
+                              <span>Nguồn: {formatShortSourceCitation(target.sourceLabel ?? target.tableRef)}</span>
                             </div>
                           )}
                         </div>
@@ -1614,10 +1618,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           <p className="bg-[#F3F6F5] rounded-lg px-2.5 py-1.5 text-slate-700">
                             <strong>
                               {target.isFallbackSource
-                                ? `Nguồn thay thế (${target.sourceLabel} · ${target.tableRef}):`
-                                : `Tham chiếu VDD 2025 (${target.tableRef}):`}
+                                ? `Nguồn thay thế (${formatShortSourceCitation(target.sourceLabel ?? target.tableRef)}):`
+                                : `Nguồn (${formatShortSourceCitation(target.sourceLabel ?? target.tableRef)}):`}
                             </strong>{' '}
-                            {target.note}{' '}
+                            {stripCitationLocatorsFromNote(target.note)}{' '}
                             {target.codexNrv !== '—' && `(Codex NRV nhãn: ${target.codexNrv}).`}
                           </p>
                           {target.ulValue !== null && (
@@ -1835,7 +1839,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                         )}
                         {sourceObj && item.targetRef && (
                           <p>
-                            <strong>Nguồn mốc:</strong> {sourceObj.title} ({item.targetRef.locator}).
+                            <strong>Nguồn mốc:</strong> {formatShortSourceCitation(sourceObj.title)}.
                           </p>
                         )}
                         {item.contributors.length > 0 && (
@@ -1963,7 +1967,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                     : 'bg-[#F3F6F5] text-slate-600'
                                 }`}
                               >
-                                {g.sourceLabel ? `${g.sourceLabel} · ` : ''}
+                                {g.sourceLabel ? `${formatShortSourceCitation(g.sourceLabel)} · ` : ''}
                                 {g.kind} {g.value.toLocaleString('vi-VN')} {g.unit}: TB{' '}
                                 {formatMicronutrientAmount(g.avgAmount, g.unit)} ({g.daysCount} ngày)
                               </span>

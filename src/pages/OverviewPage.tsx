@@ -32,7 +32,7 @@ const MAX_OVERVIEW_MICRONUTRIENTS = 8;
 interface OverviewPageProps {
   profile: UserProfile;
   plan: NutritionPlanSummary;
-  portions: DailyPortionPlan;
+  portions?: DailyPortionPlan;
   mealDistribution: MealDistributionResult;
   todayDiary?: DailyDiary;
   todaySummary?: DailyDiarySummary;
@@ -50,7 +50,6 @@ interface OverviewPageProps {
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   profile,
   plan,
-  portions,
   mealDistribution,
   todayDiary,
   todaySummary,
@@ -169,7 +168,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               ? 'VDD 2025'
               : formatNumber(plan.ree.kcal)
           }
-          unit={plan.energy.energyBasisSource === 'vdd_2025' ? 'Bảng 5' : 'kcal/ngày'}
+          unit={plan.energy.energyBasisSource === 'vdd_2025' ? 'VDD (2025)' : 'kcal/ngày'}
           icon={Activity}
           accentColor="#72B5A0"
           subtitle={
@@ -190,7 +189,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           accentColor="#4D86C5"
           subtitle={
             plan.energy.energyBasisSource === 'vdd_2025'
-              ? plan.energy.energyBasisLabel ?? 'Viện Dinh dưỡng VN 2025 (Bảng 5)'
+              ? 'Viện Dinh dưỡng Quốc gia VN (2025)'
               : `Hệ số vận động x${plan.tdee.activityFactor}`
           }
         />
@@ -279,9 +278,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     {profile.fluidOrElectrolyteRestriction
                       ? 'Mốc nước tự động đang tắt theo chỉ định y tế hạn chế dịch/điện giải.'
                       : referenceStandard === 'vdd2025'
-                      ? `Tham chiếu nước VDD 2025 (Bảng 42): ${overviewVddRec.macros.water.recommendedMl.toLocaleString('vi-VN')} mL/ngày (${overviewVddRec.macros.water.mlPerKg} mL/kg).`
+                      ? `Tham chiếu nước: ${overviewVddRec.macros.water.recommendedMl.toLocaleString('vi-VN')} mL/ngày · Nguồn: Viện Dinh dưỡng Quốc gia VN (2025).`
                       : todayHydrationSummary.scientificTotalWaterRefMl
-                      ? `Tham chiếu tổng nước EFSA (đồ uống + thực phẩm): AI ${todayHydrationSummary.scientificTotalWaterRefMl.toLocaleString('vi-VN')} mL/ngày.`
+                      ? `Tham chiếu tổng nước: AI ${todayHydrationSummary.scientificTotalWaterRefMl.toLocaleString('vi-VN')} mL/ngày · Nguồn: EFSA (2010).`
                       : 'Mốc nước tự động đang tắt theo thiết lập hồ sơ.'}
                   </p>
                 </div>
@@ -361,14 +360,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     {profile.fluidOrElectrolyteRestriction
                       ? 'Mốc vi chất tự động đang tạm tắt theo chỉ định y tế hạn chế dịch/điện giải (chỉ hiển thị tổng thực tế đã ghi).'
                       : referenceStandard === 'vdd2025'
-                      ? `Nguồn: USDA SR Legacy (2018-04) & mốc Viện Dinh dưỡng VN 2025 (Sắt SHK ${ironBioavailability}%, Kẽm ${
+                      ? `Nguồn: USDA SR Legacy (2018) & Viện Dinh dưỡng Quốc gia VN (2025) (Sắt SHK ${ironBioavailability}%, Kẽm ${
                           zincAbsorption === 'high'
                             ? '50%'
                             : zincAbsorption === 'low'
                             ? '15%'
                             : '30%'
                         }).`
-                      : 'Nguồn: USDA SR Legacy (2018-04) & mốc lịch sử NASEM DRI / WHO Natri (< 2.000 mg).'}
+                      : 'Nguồn: USDA SR Legacy (2018) & NASEM DRI / WHO (2012).'}
                   </p>
                 </div>
               )}
@@ -561,7 +560,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </h3>
           <button
             type="button"
-            onClick={() => onNavigate('meals')}
+            onClick={() => onNavigate('diary-meals')}
             className="text-xs font-semibold text-[#176B57] hover:underline no-print"
           >
             Tùy chỉnh tỷ lệ bữa ăn →
@@ -576,19 +575,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         />
       </div>
 
-      {/* Compact link to Khẩu phần ăn (full daily portion table lives in PortionsPage) */}
+      {/* Compact link to Tra cứu thực phẩm (food reference table lives in PortionsPage) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 no-print">
         <p className="text-xs text-slate-600">
-          Bảng khẩu phần thực phẩm gợi ý hằng ngày ({portions.items.length} thực phẩm ·{' '}
-          <strong className="text-slate-900">{formatNumber(portions.totals.kcal)} kcal</strong>) nằm tại mục{' '}
-          <strong>Khẩu phần ăn</strong>.
+          Bảng giá trị dinh dưỡng thực phẩm Việt Nam nằm tại mục{' '}
+          <strong>Tra cứu thực phẩm</strong>.
         </p>
         <button
           type="button"
           onClick={() => onNavigate('portions')}
           className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B57] hover:underline"
         >
-          Mở Khẩu phần ăn
+          Mở Tra cứu thực phẩm
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>

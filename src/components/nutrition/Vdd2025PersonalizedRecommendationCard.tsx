@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Droplets,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
@@ -17,6 +16,7 @@ import {
 } from '../../lib/vdd2025/vdd2025Engine';
 import { MacroRatioOverride, UserProfile } from '../../types/user';
 import { formatNumber } from '../../utils/format';
+import { formatShortSourceCitation, stripCitationLocatorsFromNote } from '../../utils/sourceCitation';
 
 interface Vdd2025PersonalizedRecommendationCardProps {
   profile: UserProfile;
@@ -180,105 +180,54 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
         </div>
       )}
 
-      {/* Macro + Energy + Water personalized proposal cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+      {/* Macro + Energy personalized proposal cards (clean: name + recommended amount) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {/* Energy */}
         <div className="rounded-xl bg-[#F3F6F5] p-3.5 space-y-1">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide block">
             Năng lượng tham chiếu VDD
           </span>
           <p className="text-lg font-bold text-[#176B57]">
             {formatNumber(rec.macros.vddReferenceEnergyKcal)} kcal/ngày
           </p>
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            Theo Bảng 5 ({rec.classification.ageBracketLabel}, {rec.classification.palLabel.toLowerCase()})
-            {rec.macros.maternalEnergyDeltaKcal > 0
-              ? `, đã cộng +${rec.macros.maternalEnergyDeltaKcal} kcal/ngày`
-              : ''}
-            . Mức tính gram bên cạnh: <strong>{formatNumber(rec.macros.energyBasisKcal)} kcal</strong>{' '}
-            (tổng Macro: {formatNumber(rec.macros.totalMacroKcal)} kcal
-            {rec.macros.roundingDiffKcal !== 0
-              ? `, chênh làm tròn ${rec.macros.roundingDiffKcal > 0 ? '+' : ''}${rec.macros.roundingDiffKcal} kcal`
-              : ''}
-            ).
-          </p>
         </div>
 
         {/* Protein */}
         <div className="rounded-xl bg-[#F3F6F5] p-3.5 space-y-1">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Protein đề xuất
-            </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#4D86C5]/15 text-[#376ba6]">
-              AMDR {rec.macros.protein.amdrMinPct}–{rec.macros.protein.amdrMaxPct}%
-            </span>
-          </div>
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide block">
+            Protein đề xuất
+          </span>
           <p className="text-lg font-bold text-slate-900">
             {rec.macros.protein.suggestedGrams} g/ngày{' '}
             <span className="text-xs font-semibold text-[#376ba6]">
               ({rec.macros.protein.suggestedPct}%)
             </span>
           </p>
-          <p className="text-[11px] text-slate-600 leading-relaxed">{rec.macros.protein.note}</p>
         </div>
 
         {/* Lipid */}
         <div className="rounded-xl bg-[#F3F6F5] p-3.5 space-y-1">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Lipid &amp; Axit béo
-            </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
-              AMDR {rec.macros.lipid.amdrMinPct}–{rec.macros.lipid.amdrMaxPct}%
-            </span>
-          </div>
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide block">
+            Lipid đề xuất
+          </span>
           <p className="text-lg font-bold text-slate-900">
             {rec.macros.lipid.suggestedGrams} g/ngày{' '}
             <span className="text-xs font-semibold text-[#8c5d12]">
               ({rec.macros.lipid.suggestedPct}%)
             </span>
           </p>
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            Omega-3:{' '}
-            <strong>
-              {rec.macros.lipid.omega3G.toLocaleString('vi-VN', {
-                minimumFractionDigits: 1,
-                maximumFractionDigits: 1,
-              })}{' '}
-              g
-            </strong>{' '}
-            · Omega-6 (VDD 2026): <strong>{rec.macros.lipid.omega6Display}</strong> · DHA+EPA:{' '}
-            <strong>{rec.macros.lipid.epaDhaDisplay}</strong>. Béo no{' '}
-            {rec.macros.lipid.saturatedFatPct}, trans {rec.macros.lipid.transFatPct}.
-          </p>
         </div>
 
-        {/* Glucid, Fiber & Water */}
+        {/* Glucid */}
         <div className="rounded-xl bg-[#F3F6F5] p-3.5 space-y-1">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Glucid, Chất xơ &amp; Nước
-            </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#54A987]/15 text-[#176B57]">
-              AMDR {rec.macros.glucid.amdrMinPct}–{rec.macros.glucid.amdrMaxPct}%
-            </span>
-          </div>
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide block">
+            Glucid đề xuất
+          </span>
           <p className="text-lg font-bold text-slate-900">
             {rec.macros.glucid.suggestedGrams} g/ngày{' '}
             <span className="text-xs font-semibold text-[#176B57]">
               ({rec.macros.glucid.suggestedPct}%)
             </span>
-          </p>
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            Chất xơ <strong>&gt; {rec.macros.fiber.minGrams} g</strong> · Đường ngọt{' '}
-            <strong>≤ {rec.macros.freeSugars.max10PctGrams} g</strong> (tốt hơn &lt;{' '}
-            {rec.macros.freeSugars.ideal5PctGrams} g).
-          </p>
-          <p className="text-[11px] text-[#376ba6] font-medium flex items-center gap-1 pt-0.5">
-            <Droplets className="w-3 h-3 shrink-0" />
-            Nước: {formatNumber(rec.macros.water.recommendedMl)} mL ({rec.macros.water.mlPerKg}{' '}
-            mL/kg)
           </p>
         </div>
       </div>
@@ -292,8 +241,8 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
               {rec.essentialFattyAcids.length} Axit béo thiết yếu cho hồ sơ của bạn
             </h3>
             <p className="text-[11px] text-slate-500">
-              Tính riêng cho <strong>{rec.classification.summaryLabel}</strong> theo Mục 3.5.3, Bảng
-              9–10 và Phụ lục 5–7 VDD 2025.
+              Tính riêng cho <strong>{rec.classification.summaryLabel}</strong> · Nguồn: Viện Dinh
+              dưỡng Quốc gia VN (2025).
             </p>
           </div>
           <button
@@ -386,7 +335,7 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
                     <th className="py-2 px-3">Vi chất</th>
                     <th className="py-2 px-3">Đề xuất cho hồ sơ</th>
                     <th className="py-2 px-3">Ngưỡng tối đa (UL)</th>
-                    <th className="py-2 px-3">Ghi chú &amp; Bảng gốc VDD 2025</th>
+                    <th className="py-2 px-3">Ghi chú</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -413,9 +362,9 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
                         </td>
                         <td className="py-2 px-3 text-slate-500 whitespace-nowrap">—</td>
                         <td className="py-2 px-3 text-slate-600 leading-relaxed">
-                          <div>{efa.note}</div>
+                          <div>{stripCitationLocatorsFromNote(efa.note)}</div>
                           <div className="text-[10px] text-slate-400 mt-0.5">
-                            {efa.sourceLabel} · {efa.tableRef}
+                            Nguồn: {formatShortSourceCitation(efa.sourceLabel)}
                           </div>
                         </td>
                       </tr>
@@ -458,9 +407,9 @@ export const Vdd2025PersonalizedRecommendationCard: React.FC<
                         )}
                       </td>
                       <td className="py-2 px-3 text-slate-600 leading-relaxed">
-                        <div>{t.note}</div>
+                        <div>{stripCitationLocatorsFromNote(t.note)}</div>
                         <div className="text-[10px] text-slate-400 mt-0.5">
-                          {t.tableRef}
+                          Nguồn: {formatShortSourceCitation(t.sourceLabel ?? t.tableRef)}
                           {t.codexNrv !== '—' ? ` · Codex NRV nhãn: ${t.codexNrv}` : ''}
                         </div>
                       </td>

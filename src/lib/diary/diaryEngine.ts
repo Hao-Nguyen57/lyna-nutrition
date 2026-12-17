@@ -12,7 +12,10 @@ import {
 import { Food, NutrientValues } from '../../types/food';
 import { NutritionPlanSummary } from '../../types/nutrition';
 import { UserProfile } from '../../types/user';
-import { getDefaultMealPercentages } from '../nutrition/mealDistribution';
+import {
+  getDefaultMealPercentagesForTypes,
+  resolveMealTypesForProfile,
+} from '../nutrition/mealDistribution';
 import { DEFAULT_TIMEZONE } from './dateUtils';
 import { calculateNutrientsForWeight, sumNutrients } from './portionMath';
 import {
@@ -166,12 +169,15 @@ export function createEmptyMealsForProfile(
   profile: UserProfile,
   targetSnapshot: NutritionTargetSnapshot
 ): Meal[] {
-  const mealTypes = MEAL_ORDER_BY_COUNT[profile.mealsPerDay] ?? MEAL_ORDER_BY_COUNT[4];
+  const mealTypes = resolveMealTypesForProfile(
+    profile.mealsPerDay,
+    profile.preferredSnackMealTypes
+  );
   const pcts =
     profile.mealEnergyPercentages &&
     profile.mealEnergyPercentages.length === mealTypes.length
       ? profile.mealEnergyPercentages
-      : getDefaultMealPercentages(profile.mealsPerDay);
+      : getDefaultMealPercentagesForTypes(mealTypes);
 
   const reconciledTargets = reconcileMealTargetsToDailyTotal(
     mealTypes.map((_, idx) => buildMealTarget(targetSnapshot, pcts[idx] ?? 25)),
@@ -238,12 +244,15 @@ export function syncMealsWithProfilePreserveItems(
     return diary;
   }
 
-  const desiredTypes = MEAL_ORDER_BY_COUNT[profile.mealsPerDay] ?? MEAL_ORDER_BY_COUNT[4];
+  const desiredTypes = resolveMealTypesForProfile(
+    profile.mealsPerDay,
+    profile.preferredSnackMealTypes
+  );
   const pcts =
     profile.mealEnergyPercentages &&
     profile.mealEnergyPercentages.length === desiredTypes.length
       ? profile.mealEnergyPercentages
-      : getDefaultMealPercentages(profile.mealsPerDay);
+      : getDefaultMealPercentagesForTypes(desiredTypes);
 
   const reconciledTargets = reconcileMealTargetsToDailyTotal(
     desiredTypes.map((_, idx) =>

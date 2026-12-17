@@ -51,6 +51,16 @@ export function resolveLynaPowderGrams(product: LynaProduct, servings: number): 
 }
 
 /**
+ * Calculates cold mixing water volume (mL) for Ultra Colostrum using exact ratio: 1 muỗng = 100 mL.
+ * Returns null for non-powder products (e.g. Omega-3 capsules).
+ */
+export function calculateLynaMixingWaterMl(product: LynaProduct, servings: number): number | null {
+  if (!product.hydrationSpec?.isPowderMixDrink) return null;
+  const safe = Math.max(product.minServings, r2(servings));
+  return Math.max(10, Math.round(safe * 100));
+}
+
+/**
  * Age-based per-meal and daily maximum rules:
  * - Ultra Colostrum (1 muỗng = 10 g):
  *   - 3–12 tuổi: tối đa 1 muỗng (10 g)/lần · tối đa 2 muỗng (20 g)/ngày
@@ -795,10 +805,14 @@ export function rescaleLynaDiaryItem(
   const product = getLynaProductById(item.foodId);
   if (!product) return item;
   const calc = calculateLynaProductForServings(product, newServings);
+  const syncedMixingWaterMl =
+    item.hydrationLinkId && item.lynaProductSnapshot?.mixingWaterMl != null
+      ? calculateLynaMixingWaterMl(product, newServings)
+      : item.lynaProductSnapshot?.mixingWaterMl ?? null;
   const lynaSnapshot = buildLynaProductItemSnapshot(
     product,
     calc,
-    item.lynaProductSnapshot?.mixingWaterMl ?? null
+    syncedMixingWaterMl
   );
   return {
     ...item,

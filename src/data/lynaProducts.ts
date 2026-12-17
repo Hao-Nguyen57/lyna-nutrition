@@ -299,7 +299,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
       waterTemperatureWarning:
         'Pha với nước nguội (< 30°C), không dùng nước ấm trên 30°C hoặc nước sôi.',
       scoopGramConfirmationNote:
-        'Quy ước đồng nhất trong toàn ứng dụng: 1 muỗng = 10 g bột (trẻ 3–12 tuổi: tối đa 1 muỗng = 10 g/lần, 2 muỗng/ngày; trên 12 tuổi: tối đa 1,5 muỗng = 15 g/lần, 3 muỗng/ngày).',
+        'Quy ước đồng nhất trong toàn ứng dụng: 1 muỗng = 10 g bột (tỉ lệ pha chuẩn: 1 muỗng = 100 mL nước nguội; trẻ 3–12 tuổi tối đa 1 muỗng/lần, 2 muỗng/ngày; trên 12 tuổi tối đa 1,5 muỗng/lần, 3 muỗng/ngày).',
       beverageVolumeSeparationNote:
         'Tách riêng lượng bột (g) và lượng nước nguội dùng để pha (mL). Không mặc định thể tích đồ uống sau pha bằng nước tinh khiết và không cộng trùng giữa bữa ăn và mục Nước uống.',
       mixingPresets: [

@@ -4,14 +4,24 @@ import {
   ArrowLeftRight,
   CalendarRange,
   Check,
+  ChevronDown,
+  ChevronUp,
   Coffee,
   Plus,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
+  Utensils,
 } from 'lucide-react';
 import { shiftDateString } from '../lib/diary/dateUtils';
 import { DailyDiarySummary, MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
+import {
+  rebalanceMealPercentages,
+  resolveMealTypesForProfile,
+  resolvePreferredSnacksForCount,
+  SNACK_MEAL_SLOT_OPTIONS,
+} from '../lib/nutrition/mealDistribution';
 import { sumNutrients } from '../lib/diary/portionMath';
 import {
   countCombinedDailyLynaServings,
@@ -38,7 +48,8 @@ import {
 import { Food } from '../types/food';
 import { LynaProduct } from '../types/lynaProduct';
 import { MealPlan } from '../types/mealPlan';
-import { UserProfile } from '../types/user';
+import { MealDistributionResult } from '../types/meal';
+import { SnackMealTypeId, UserProfile } from '../types/user';
 import {
   BeverageTypeId,
   DailyHydrationLog,
@@ -86,6 +97,10 @@ interface FoodDiaryPageProps {
   mealPlan?: MealPlan | null;
   mealPlanDurationDays?: number | null;
   onOpenMealPlanner?: (date?: string) => void;
+  mealDistribution?: MealDistributionResult;
+  onUpdateProfile?: (patch: Partial<UserProfile>) => void;
+  autoExpandMealRatios?: boolean;
+  onConsumeAutoExpandMealRatios?: () => void;
   onAddFood: (params: {
     mealType: MealTypeId;
     food: Food;
@@ -204,6 +219,10 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
   mealPlan = null,
   mealPlanDurationDays = null,
   onOpenMealPlanner,
+  mealDistribution,
+  onUpdateProfile,
+  autoExpandMealRatios = false,
+  onConsumeAutoExpandMealRatios,
   onAddFood,
   onAddLynaProduct,
   onUpdateItemWeight,
@@ -255,6 +274,14 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
     initialServings?: number;
   } | null>(null);
   const [lynaToast, setLynaToast] = useState<string | null>(null);
+  const [showMealRatioSliders, setShowMealRatioSliders] = useState<boolean>(autoExpandMealRatios);
+
+  React.useEffect(() => {
+    if (autoExpandMealRatios) {
+      setShowMealRatioSliders(true);
+      onConsumeAutoExpandMealRatios?.();
+    }
+  }, [autoExpandMealRatios, onConsumeAutoExpandMealRatios]);
 
   const prevDateStr = shiftDateString(selectedDate, -1);
   const prevDiary = diaries[prevDateStr];
@@ -394,6 +421,190 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         onSelectDate={onSelectDate}
         onToggleComplete={onToggleComplete}
       />
+
+      {/* Meal Count & Snack Time-Slot Selector + Ratio Customizer */}
+      {onUpdateProfile && (
+        <div
+          id="diary-meal-settings-section"
+          className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3.5 no-print scroll-mt-20"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#176B57]/10 text-[#176B57] flex items-center justify-center shrink-0">
+                <Utensils className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Chọn số lượng bữa ăn &amp; Bữa phụ
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chọn 3–6 bữa/ngày và buổi ăn phụ (Áp dụng ngay cho Nhật ký hôm nay).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([3, 4, 5, 6] as const).map((cnt) => {
+                const active = profile.mealsPerDay === cnt;
+                return (
+                  <button
+                    key={cnt}
+                    type="button"
+                    disabled={isDayLocked}
+                    onClick={() => {
+                      const nextSnacks = resolvePreferredSnacksForCount(
+                        cnt,
+                        profile.preferredSnackMealTypes
+                      );
+                      onUpdateProfile({
+                        mealsPerDay: cnt,
+                        preferredSnackMealTypes: nextSnacks,
+                        mealEnergyPercentages: null,
+                      });
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-50 ${
+                      active
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
+                    }`}
+                  >
+                    {cnt} bữa
+                  </button>
+                );
+              })}
+
+              {mealDistribution && (
+                <button
+                  type="button"
+                  onClick={() => setShowMealRatioSliders((v) => !v)}
+                  aria-expanded={showMealRatioSliders}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-[#F3F6F5] text-xs font-semibold text-[#176B57] transition-colors ml-1"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Tùy chỉnh tỷ lệ</span>
+                  {showMealRatioSliders ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Snack time-slot selector when mealsPerDay >= 4 */}
+          {profile.mealsPerDay >= 4 && (() => {
+            const neededSnacks = profile.mealsPerDay - 3;
+            const activeSnacks = resolvePreferredSnacksForCount(
+              profile.mealsPerDay,
+              profile.preferredSnackMealTypes
+            );
+            const handleSelectSnack = (snackId: SnackMealTypeId) => {
+              if (isDayLocked) return;
+              if (neededSnacks === 3) return;
+              if (neededSnacks === 1) {
+                onUpdateProfile({
+                  preferredSnackMealTypes: [snackId],
+                  mealEnergyPercentages: null,
+                });
+                return;
+              }
+              // neededSnacks === 2: keep 2 chosen snacks seamlessly
+              if (activeSnacks.includes(snackId)) return;
+              const nextSnacks = [...activeSnacks.slice(-(neededSnacks - 1)), snackId];
+              onUpdateProfile({
+                preferredSnackMealTypes: nextSnacks,
+                mealEnergyPercentages: null,
+              });
+            };
+
+            return (
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+                <span className="text-xs font-medium text-slate-600">
+                  {neededSnacks === 3
+                    ? 'Buổi ăn phụ (đang bật cả 3 buổi):'
+                    : `Tùy chọn buổi ăn phụ (chọn ${neededSnacks} buổi):`}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SNACK_MEAL_SLOT_OPTIONS.map((opt) => {
+                    const selected = activeSnacks.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={isDayLocked || neededSnacks === 3}
+                        aria-pressed={selected}
+                        onClick={() => handleSelectSnack(opt.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-70 ${
+                          selected
+                            ? 'bg-[#176B57]/12 text-[#176B57] border-[#176B57]/40'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-[#72B5A0]'
+                        }`}
+                      >
+                        {selected && <Check className="w-3 h-3 shrink-0" />}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Optional meal energy percentage sliders */}
+          {showMealRatioSliders && mealDistribution && (
+            <div className="pt-3 border-t border-slate-100 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-500">
+                  Tổng tỷ lệ các bữa luôn cân bằng 100% ({mealDistribution.totalKcal} kcal/ngày).
+                  {resolveMealTypesForProfile(profile.mealsPerDay, profile.preferredSnackMealTypes).length} bữa đang bật.
+                </span>
+                <button
+                  type="button"
+                  disabled={isDayLocked}
+                  onClick={() => onUpdateProfile({ mealEnergyPercentages: null })}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  title="Đặt lại tỷ lệ bữa mặc định"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Đặt lại mặc định
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {mealDistribution.meals.map((m, idx) => (
+                  <div key={m.id} className="rounded-xl bg-[#F3F6F5] p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-800 mb-1.5">
+                      <span>{m.label}</span>
+                      <span className="text-[#176B57]">
+                        {m.percentage}% ({m.targetKcal} kcal)
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={60}
+                      disabled={isDayLocked}
+                      value={m.percentage}
+                      onChange={(e) => {
+                        const cur = mealDistribution.meals.map((x) => x.percentage);
+                        onUpdateProfile({
+                          mealEnergyPercentages: rebalanceMealPercentages(
+                            cur,
+                            idx,
+                            Number(e.target.value)
+                          ),
+                        });
+                      }}
+                      className="w-full h-1.5 rounded-lg cursor-pointer disabled:opacity-50"
+                      aria-label={`Tỷ lệ năng lượng ${m.label}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {onOpenMealPlanner && (
         <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 no-print">

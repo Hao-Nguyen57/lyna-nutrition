@@ -61,7 +61,7 @@ export const NutritionNeedsPage: React.FC<NutritionNeedsPageProps> = ({
                 </span>
                 <p className="text-xl font-bold text-slate-900 mt-1">
                   {plan.energy.energyBasisSource === 'vdd_2025'
-                    ? 'VDD 2025 · Bảng 5'
+                    ? 'Viện Dinh dưỡng Quốc gia VN (2025)'
                     : `${formatNumber(plan.ree.kcal)} kcal`}
                 </p>
               </div>

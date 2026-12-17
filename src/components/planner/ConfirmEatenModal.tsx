@@ -11,6 +11,7 @@ import {
 import { getLynaProductById } from '../../data/lynaProducts';
 import { calculateNutrientsForWeight } from '../../lib/diary/portionMath';
 import {
+  calculateLynaMixingWaterMl,
   calculateLynaProductForServings,
   countCombinedDailyLynaServings,
   validateLynaServingLimit,
@@ -71,20 +72,24 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
     if (isOpen) {
       const initW: Record<string, number> = {};
       const initS: Record<string, number> = {};
+      const initLogWater: Record<string, boolean> = {};
       const initWaterMl: Record<string, number> = {};
       for (const it of items) {
         initW[it.stableItemId] = it.portion.weightG;
         if (it.lynaProductSnapshot) {
-          initS[it.stableItemId] = it.lynaProductSnapshot.servings;
+          const initServings = it.lynaProductSnapshot.servings;
+          initS[it.stableItemId] = initServings;
           const prod = getLynaProductById(it.foodId);
           if (prod?.hydrationSpec?.isPowderMixDrink) {
-            initWaterMl[it.stableItemId] = prod.hydrationSpec.mixingPresets[0]?.waterMl ?? 150;
+            initLogWater[it.stableItemId] = true;
+            initWaterMl[it.stableItemId] =
+              calculateLynaMixingWaterMl(prod, initServings) ?? 100;
           }
         }
       }
       setWeights(initW);
       setServingsMap(initS);
-      setLogWaterMap({});
+      setLogWaterMap(initLogWater);
       setWaterMlMap(initWaterMl);
       setLinkChoice({});
       setFailedMap({});
@@ -344,12 +349,20 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                             step={lynaProd.servingStep}
                             disabled={isFutureDate || Boolean(linkChoice[it.stableItemId])}
                             value={actualServings}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextS = Number(e.target.value);
                               setServingsMap((prev) => ({
                                 ...prev,
-                                [it.stableItemId]: Number(e.target.value),
-                              }))
-                            }
+                                [it.stableItemId]: nextS,
+                              }));
+                              const autoMl = calculateLynaMixingWaterMl(lynaProd, nextS);
+                              if (autoMl !== null && Number.isFinite(nextS) && nextS > 0) {
+                                setWaterMlMap((prev) => ({
+                                  ...prev,
+                                  [it.stableItemId]: autoMl,
+                                }));
+                              }
+                            }}
                             className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 disabled:opacity-50"
                             aria-label={`Khẩu phần thực tế ${it.foodSnapshot.name}`}
                           />
@@ -416,8 +429,8 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                           <span className="text-slate-700">
                             <strong className="text-[#2d629b] inline-flex items-center gap-1">
                               <Droplets className="w-3 h-3" />
-                              Ghi kèm nước nguội pha ({waterMlMap[it.stableItemId] ?? 150} mL) vào
-                              mục Nước uống
+                              Ghi kèm nước nguội pha (1 muỗng = 100 mL →{' '}
+                              {waterMlMap[it.stableItemId] ?? 100} mL) vào mục Nước uống
                             </strong>{' '}
                             (tách riêng với lượng bột &amp; không cộng trùng)
                           </span>

@@ -49,7 +49,6 @@ import { UserProfile } from '../../types/user';
 import { shiftDateString } from '../diary/dateUtils';
 import {
   buildMealTarget,
-  MEAL_ORDER_BY_COUNT,
   MEAL_TYPE_LABELS,
   reconcileMealTargetsToDailyTotal,
 } from '../diary/diaryEngine';
@@ -66,7 +65,10 @@ import {
   buildVdd2025ReferenceSnapshotForProfile,
   Vdd2025ResolutionOptions,
 } from '../vdd2025/vdd2025Engine';
-import { getDefaultMealPercentages } from '../nutrition';
+import {
+  getDefaultMealPercentagesForTypes,
+  resolveMealTypesForProfile,
+} from '../nutrition';
 import { DIETARY_PREFERENCE_OPTIONS } from '../diary/dietaryFilter';
 import {
   classifyFoodKind,
@@ -1733,11 +1735,14 @@ export function generateSevenDayMealPlan(
     };
   }
 
-  const mealTypes = MEAL_ORDER_BY_COUNT[profile.mealsPerDay] ?? MEAL_ORDER_BY_COUNT[4];
+  const mealTypes = resolveMealTypesForProfile(
+    profile.mealsPerDay,
+    profile.preferredSnackMealTypes
+  );
   const rawPcts =
     profile.mealEnergyPercentages && profile.mealEnergyPercentages.length === mealTypes.length
       ? [...profile.mealEnergyPercentages]
-      : getDefaultMealPercentages(profile.mealsPerDay);
+      : getDefaultMealPercentagesForTypes(mealTypes);
 
   const targetSnapshot: NutritionTargetSnapshot = {
     bmi: planSummary.bmi.value,
@@ -3444,13 +3449,22 @@ export function isMealPlanOutdatedVsProfile(
   if (pSnap.mealsPerDay !== currentProfile.mealsPerDay) {
     reasons.push(`Số bữa ăn đã đổi (${pSnap.mealsPerDay} → ${currentProfile.mealsPerDay} bữa)`);
   } else {
+    const desiredMealTypes = resolveMealTypesForProfile(
+      currentProfile.mealsPerDay,
+      currentProfile.preferredSnackMealTypes
+    );
+    const planMealTypes = mealPlan.days[0]?.meals.map((m) => m.mealType) ?? [];
     const currentPcts =
       currentProfile.mealEnergyPercentages &&
-      currentProfile.mealEnergyPercentages.length === currentProfile.mealsPerDay
+      currentProfile.mealEnergyPercentages.length === desiredMealTypes.length
         ? currentProfile.mealEnergyPercentages
-        : getDefaultMealPercentages(currentProfile.mealsPerDay);
+        : getDefaultMealPercentagesForTypes(desiredMealTypes);
     const planPcts = mealPlan.days[0]?.meals.map((m) => m.originalTarget.percentageOfDay) ?? [];
     if (
+      planMealTypes.join(',') !== desiredMealTypes.join(',')
+    ) {
+      reasons.push('Cơ cấu buổi ăn phụ đã thay đổi');
+    } else if (
       planPcts.length === currentPcts.length &&
       planPcts.some((pct, idx) => Math.abs(pct - currentPcts[idx]) >= 1)
     ) {

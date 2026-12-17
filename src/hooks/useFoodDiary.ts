@@ -32,6 +32,7 @@ import {
 } from '../lib/diary/diaryEngine';
 import { getLynaProductById } from '../data/lynaProducts';
 import {
+  calculateLynaMixingWaterMl,
   countCombinedDailyLynaServings,
   createMealItemFromLynaProduct,
   validateLynaServingLimit,
@@ -263,6 +264,7 @@ export function useFoodDiary(
     JSON.stringify({
       macroOverride: profile.macroOverride ?? null,
       mealsPerDay: profile.mealsPerDay,
+      preferredSnackMealTypes: profile.preferredSnackMealTypes ?? null,
       mealEnergyPercentages: profile.mealEnergyPercentages ?? null,
       goal: profile.goal,
       weightChangeRateKgPerWeek: profile.weightChangeRateKgPerWeek ?? null,
@@ -277,6 +279,7 @@ export function useFoodDiary(
     const currentSyncKey = JSON.stringify({
       macroOverride: profile.macroOverride ?? null,
       mealsPerDay: profile.mealsPerDay,
+      preferredSnackMealTypes: profile.preferredSnackMealTypes ?? null,
       mealEnergyPercentages: profile.mealEnergyPercentages ?? null,
       goal: profile.goal,
       weightChangeRateKgPerWeek: profile.weightChangeRateKgPerWeek ?? null,
@@ -734,6 +737,36 @@ export function useFoodDiary(
       mutateSelectedDiary(selectedDate, (base) =>
         updateLynaMealItemServings(base, mealType, itemId, newServings)
       );
+
+      // Sync linked hydration entry volume using 1 muỗng = 100 mL when Ultra Colostrum servings change
+      if (targetItem.hydrationLinkId && prod) {
+        const syncedWaterMl = calculateLynaMixingWaterMl(prod, newServings);
+        if (syncedWaterMl !== null) {
+          const linkId = targetItem.hydrationLinkId;
+          const curHyd = hydrationLogsRef.current[selectedDate];
+          if (curHyd) {
+            const targetEntry = curHyd.entries.find((e) => e.hydrationLinkId === linkId);
+            if (targetEntry) {
+              const res = updateHydrationEntryInLog(curHyd, targetEntry.id, {
+                volumeMl: syncedWaterMl,
+              });
+              if (res.ok) {
+                hydrationLogsRef.current = { ...hydrationLogsRef.current, [selectedDate]: res.log };
+              }
+            }
+          }
+          setHydrationLogs((prev) => {
+            const log = prev[selectedDate];
+            if (!log) return prev;
+            const targetEntry = log.entries.find((e) => e.hydrationLinkId === linkId);
+            if (!targetEntry) return prev;
+            const res = updateHydrationEntryInLog(log, targetEntry.id, {
+              volumeMl: syncedWaterMl,
+            });
+            return res.ok ? { ...prev, [selectedDate]: res.log } : prev;
+          });
+        }
+      }
       return { ok: true };
     },
     [selectedDate, activeDiary, profile.age, mutateSelectedDiary]

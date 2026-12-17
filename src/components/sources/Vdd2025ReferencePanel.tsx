@@ -32,6 +32,7 @@ import {
   Vdd2025NutrientTableRow,
 } from '../../data/vdd2025Reference';
 import { formatNumber } from '../../utils/format';
+import { formatShortSourceCitation } from '../../utils/sourceCitation';
 
 type ReferenceTabId =
   | 'overview'
@@ -511,7 +512,9 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-slate-700 leading-relaxed">{item.details}</p>
-                <p className="text-[11px] text-slate-500">Nguồn: {item.tableRef}</p>
+                <p className="text-[11px] text-slate-500">
+                  Nguồn: {formatShortSourceCitation(item.tableRef)}
+                </p>
               </div>
             ))}
           </div>
@@ -651,14 +654,14 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                   Bảng 10. Nhu cầu Omega-6 khuyến nghị – Axit linoleic (g/ngày)
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  {VDD_OMEGA6_SOURCE.tableRef} ·{' '}
+                  Nguồn:{' '}
                   <a
                     href={VDD_OMEGA6_SOURCE.url}
                     target="_blank"
                     rel="noreferrer"
                     className="text-[#176B57] underline"
                   >
-                    {VDD_OMEGA6_SOURCE.edition}
+                    Viện Dinh dưỡng Quốc gia VN (2026)
                   </a>
                 </p>
                 <div className="overflow-x-auto rounded-xl border border-slate-200/80">
@@ -765,7 +768,7 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                     <th className="py-2 px-3">Mức tiêu thụ đủ (AI)</th>
                     <th className="py-2 px-3">Mục tiêu chế độ ăn (DG)</th>
                     <th className="py-2 px-3">Mang thai / Cho con bú</th>
-                    <th className="py-2 px-3">Ghi chú &amp; Bảng gốc</th>
+                    <th className="py-2 px-3">Ghi chú</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -779,7 +782,9 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                       <td className="py-2.5 px-3 text-slate-700">{row.pregnantLactating}</td>
                       <td className="py-2.5 px-3 text-slate-600">
                         <div>{row.note}</div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{row.tableRef}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Nguồn: {formatShortSourceCitation(row.tableRef)}
+                        </div>
                       </td>
                     </tr>
                   ))}
