@@ -916,6 +916,7 @@ export interface DailyDiarySummary {
   carbCompletionPct: number;
   fatCompletionPct: number;
   totalItemsCount: number;
+  activeScheduleMealsCount: number;
   mealsLoggedCount: number;
   skippedMealsCount: number;
   completedMealsCount: number;
@@ -949,9 +950,11 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
   const carbCompletionPct = pct(consumedCarb, target.carbohydrateTarget);
   const fatCompletionPct = pct(consumedFat, target.fatTarget);
 
-  const mealsLoggedCount = diary.meals.filter((m) => m.items.length > 0).length;
-  const skippedMealsCount = diary.meals.filter((m) => m.status === 'SKIPPED').length;
-  const completedMealsCount = diary.meals.filter((m) => m.status === 'COMPLETED').length;
+  const activeScheduleMeals = diary.meals.filter((m) => !m.archivedFromSchedule);
+  const activeScheduleMealsCount = activeScheduleMeals.length;
+  const mealsLoggedCount = activeScheduleMeals.filter((m) => m.items.length > 0).length;
+  const skippedMealsCount = activeScheduleMeals.filter((m) => m.status === 'SKIPPED').length;
+  const completedMealsCount = activeScheduleMeals.filter((m) => m.status === 'COMPLETED').length;
 
   const incompleteMacroItems = allItems.filter(
     (it) =>
@@ -1007,6 +1010,7 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
     carbCompletionPct,
     fatCompletionPct,
     totalItemsCount: allItems.length,
+    activeScheduleMealsCount,
     mealsLoggedCount,
     skippedMealsCount,
     completedMealsCount,

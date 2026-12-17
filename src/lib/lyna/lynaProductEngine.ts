@@ -61,6 +61,26 @@ export function calculateLynaMixingWaterMl(product: LynaProduct, servings: numbe
 }
 
 /**
+ * Resolves confirmed mixing water volume (mL) synchronously at render/confirm time
+ * from current servings + optional user override so rapid UI/keyboard confirms never
+ * read stale effect-synced state.
+ */
+export function resolveLynaModalMixingWaterMl(params: {
+  product: LynaProduct;
+  servings: number;
+  logMixingWater: boolean;
+  customMixingWaterMl: number | null;
+}): number | null {
+  const { product, servings, logMixingWater, customMixingWaterMl } = params;
+  if (!product.hydrationSpec?.isPowderMixDrink || !logMixingWater) return null;
+  const resolved =
+    customMixingWaterMl !== null && Number.isFinite(customMixingWaterMl) && customMixingWaterMl > 0
+      ? customMixingWaterMl
+      : calculateLynaMixingWaterMl(product, servings) ?? 100;
+  return Math.max(10, Math.round(resolved));
+}
+
+/**
  * Age-based per-meal and daily maximum rules:
  * - Ultra Colostrum (1 muỗng = 10 g):
  *   - 3–12 tuổi: tối đa 1 muỗng (10 g)/lần · tối đa 2 muỗng (20 g)/ngày

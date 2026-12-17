@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -17,6 +17,7 @@ import {
   evaluateLynaProductSuitability,
   getAgeBasedLynaDoseRule,
   getLynaMicronutrientHighlights,
+  resolveLynaModalMixingWaterMl,
   validateLynaServingLimit,
 } from '../../lib/lyna/lynaProductEngine';
 import { formatMicronutrientAmount } from '../../lib/micronutrients/micronutrientEngine';
@@ -94,9 +95,9 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   const [selectedMealType, setSelectedMealType] = useState<MealTypeId>(initialMealType);
   const [servings, setServings] = useState<number>(product?.defaultServings ?? 1);
   const [logMixingWater, setLogMixingWater] = useState<boolean>(false);
-  const [mixingWaterMl, setMixingWaterMl] = useState<number>(100);
-  const [userEditedWater, setUserEditedWater] = useState<boolean>(false);
+  const [customMixingWaterInput, setCustomMixingWaterInput] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (isOpen && product) {
@@ -134,9 +135,11 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
       setSelectedMealType(initialMealType);
       setServings(clampedDefault);
       setLogMixingWater(Boolean(product.hydrationSpec?.isPowderMixDrink));
-      setMixingWaterMl(calculateLynaMixingWaterMl(product, clampedDefault) ?? 100);
-      setUserEditedWater(false);
+      setCustomMixingWaterInput(null);
       setErrorMsg(null);
+      submittingRef.current = false;
+    } else if (!isOpen) {
+      submittingRef.current = false;
     }
   }, [
     isOpen,
@@ -149,14 +152,6 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
     existingUsedByMealType,
     existingItemContributionInCombined,
   ]);
-
-  useEffect(() => {
-    if (!isOpen || !product || userEditedWater) return;
-    const autoMl = calculateLynaMixingWaterMl(product, servings);
-    if (autoMl !== null) {
-      setMixingWaterMl(autoMl);
-    }
-  }, [isOpen, product, servings, userEditedWater]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -183,6 +178,16 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   );
 
   if (!isOpen || !product || !calc || !suitability) return null;
+
+  const autoMixingWaterMl = calculateLynaMixingWaterMl(product, calc.servings) ?? 100;
+  const parsedCustomWaterMl =
+    customMixingWaterInput !== null &&
+    customMixingWaterInput.trim() !== '' &&
+    Number.isFinite(Number(customMixingWaterInput)) &&
+    Number(customMixingWaterInput) > 0
+      ? Number(customMixingWaterInput)
+      : null;
+  const displayMixingWaterMl = parsedCustomWaterMl ?? autoMixingWaterMl;
 
   const selectedMealObj = mealOptions.find((m) => m.mealType === selectedMealType) ?? null;
   const isTargetSkipped = Boolean(selectedMealObj?.isSkipped);
@@ -292,17 +297,25 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
     servings <= 0;
 
   const handleConfirm = () => {
-    if (confirmDisabled) return;
+    if (confirmDisabled || submittingRef.current) return;
+    submittingRef.current = true;
+    const resolvedMixingWaterMl =
+      mode === 'diary_add'
+        ? resolveLynaModalMixingWaterMl({
+            product,
+            servings: calc.servings,
+            logMixingWater,
+            customMixingWaterMl: parsedCustomWaterMl,
+          })
+        : null;
     const res = onConfirm({
       mealType: selectedMealType,
       product,
       servings: calc.servings,
-      mixingWaterMl:
-        mode === 'diary_add' && product.hydrationSpec?.isPowderMixDrink && logMixingWater
-          ? Math.max(10, Math.round(mixingWaterMl))
-          : null,
+      mixingWaterMl: resolvedMixingWaterMl,
     });
     if (res && !res.ok) {
+      submittingRef.current = false;
       setErrorMsg(res.error ?? 'Không thể thêm sản phẩm vào bữa ăn này.');
       return;
     }
@@ -795,7 +808,11 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                 <div>
                   <span className="font-bold text-[#2d629b] flex items-center gap-1">
                     <Droplets className="w-3.5 h-3.5" />
-                    Liên kết ghi nhận lượng nước pha sữa non (1 muỗng = 100 mL → {mixingWaterMl} mL) vào mục Nước uống
+                    Liên kết ghi nhận lượng nước pha sữa non (
+                    {parsedCustomWaterMl !== null
+                      ? `tùy chỉnh ${displayMixingWaterMl} mL`
+                      : `1 muỗng = 100 mL → ${displayMixingWaterMl} mL`}
+                    ) vào mục Nước uống
                   </span>
                   <span className="text-[11px] text-slate-600 block mt-0.5">
                     {product.hydrationSpec.beverageVolumeSeparationNote}
@@ -811,11 +828,10 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                         key={preset.id}
                         type="button"
                         onClick={() => {
-                          setUserEditedWater(true);
-                          setMixingWaterMl(preset.waterMl);
+                          setCustomMixingWaterInput(String(preset.waterMl));
                         }}
                         className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
-                          mixingWaterMl === preset.waterMl
+                          displayMixingWaterMl === preset.waterMl
                             ? 'bg-[#176B57] text-white border-[#176B57]'
                             : 'bg-white text-slate-700 border-slate-200 hover:border-[#176B57]'
                         }`}
@@ -831,10 +847,13 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                       min={10}
                       max={1000}
                       step={10}
-                      value={mixingWaterMl}
+                      value={
+                        customMixingWaterInput !== null
+                          ? customMixingWaterInput
+                          : String(autoMixingWaterMl)
+                      }
                       onChange={(e) => {
-                        setUserEditedWater(true);
-                        setMixingWaterMl(Number(e.target.value));
+                        setCustomMixingWaterInput(e.target.value);
                       }}
                       className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
                     />

@@ -6,8 +6,10 @@ import {
   addMealItemToDiary,
   createDailyDiary,
   createMealItemFromFood,
+  summarizeDailyDiary,
   syncMealsWithProfilePreserveItems,
 } from '../lib/diary/diaryEngine';
+import { generateDailyInsights } from '../lib/diary/insightsEngine';
 import { applyRedistributionToDiary } from '../lib/diary/redistributionEngine';
 import {
   addHydrationEntryToLog,
@@ -19,6 +21,7 @@ import {
   calculateLynaMixingWaterMl,
   createMealItemFromLynaProduct,
   rescaleLynaDiaryItem,
+  resolveLynaModalMixingWaterMl,
 } from '../lib/lyna/lynaProductEngine';
 import {
   calculateDailyPortions,
@@ -451,5 +454,130 @@ describe('feature/dieu-chinh – Tra cứu, Bữa phụ Nhật ký, Nước pha 
     expect(omega6Target).toBeDefined();
     expect(omega6Target.targetValue).toBe(3);
     expect(formatShortSourceCitation(omega6Target.sourceLabel)).toBe('Viện Dinh dưỡng Quốc gia VN (2026)');
+  });
+
+  it('Follow-up Bug 1: excludes archived out-of-schedule meals from progress counts (0/4 -> 1/4, not 1/5) while preserving 130 kcal total', () => {
+    const today = '2026-12-17';
+    const profileAfternoon: UserProfile = {
+      ...BASE_PROFILE,
+      heightCm: 170,
+      mealsPerDay: 4,
+      preferredSnackMealTypes: ['afternoon_snack'],
+    };
+    const planAfternoon = computeNutritionPlan(profileAfternoon);
+    expect(planAfternoon.energy.targetKcal).toBe(2446);
+
+    const rice = getFoodV2ById('com-trang')!;
+    let diary = createDailyDiary(today, profileAfternoon, planAfternoon);
+    diary = addMealItemToDiary(
+      diary,
+      'afternoon_snack',
+      createMealItemFromFood({
+        food: rice,
+        weightG: 100,
+        quantity: 100,
+        portionId: null,
+        entryMethod: 'manual',
+      })
+    );
+
+    const profileEvening: UserProfile = {
+      ...profileAfternoon,
+      preferredSnackMealTypes: ['evening_snack'],
+    };
+    const synced = syncMealsWithProfilePreserveItems(diary, profileEvening, today);
+    const redistributed = applyRedistributionToDiary(synced, { foods: FOOD_DATABASE_V2 });
+
+    const summaryAfterSwitch = summarizeDailyDiary(redistributed);
+    expect(summaryAfterSwitch.activeScheduleMealsCount).toBe(4);
+    expect(summaryAfterSwitch.mealsLoggedCount).toBe(0);
+    expect(summaryAfterSwitch.consumed.energyKcal).toBe(130);
+    expect(summaryAfterSwitch.remainingKcal).toBe(2316);
+
+    const insightsAfterSwitch = generateDailyInsights(redistributed, summaryAfterSwitch);
+    const partialInsight = insightsAfterSwitch.find((i) => i.id === 'partial-day');
+    expect(partialInsight?.message).toContain('0/4 bữa ăn');
+    expect(partialInsight?.message).toContain('2316 kcal');
+
+    // Now log a food in an active meal (breakfast) -> becomes 1/4
+    const withBreakfast = addMealItemToDiary(
+      redistributed,
+      'breakfast',
+      createMealItemFromFood({
+        food: rice,
+        weightG: 100,
+        quantity: 100,
+        portionId: null,
+        entryMethod: 'manual',
+      })
+    );
+    const summaryWithBreakfast = summarizeDailyDiary(withBreakfast);
+    expect(summaryWithBreakfast.activeScheduleMealsCount).toBe(4);
+    expect(summaryWithBreakfast.mealsLoggedCount).toBe(1);
+    const insightsWithBreakfast = generateDailyInsights(withBreakfast, summaryWithBreakfast);
+    expect(insightsWithBreakfast.find((i) => i.id === 'partial-day')?.message).toContain('1/4 bữa ăn');
+  });
+
+  it('Follow-up Bug 2: resolves modal mixing water synchronously from saved servings, custom override, and toggle', () => {
+    const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+    const s2 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'];
+
+    expect(
+      resolveLynaModalMixingWaterMl({
+        product: colostrum,
+        servings: 1.5,
+        logMixingWater: true,
+        customMixingWaterMl: null,
+      })
+    ).toBe(150);
+
+    // Simulates rapid confirm right after 1.5 -> 1 muỗng before any useEffect runs
+    expect(
+      resolveLynaModalMixingWaterMl({
+        product: colostrum,
+        servings: 1,
+        logMixingWater: true,
+        customMixingWaterMl: null,
+      })
+    ).toBe(100);
+
+    expect(
+      resolveLynaModalMixingWaterMl({
+        product: colostrum,
+        servings: 0.5,
+        logMixingWater: true,
+        customMixingWaterMl: null,
+      })
+    ).toBe(50);
+
+    // User custom override takes precedence
+    expect(
+      resolveLynaModalMixingWaterMl({
+        product: colostrum,
+        servings: 1,
+        logMixingWater: true,
+        customMixingWaterMl: 180,
+      })
+    ).toBe(180);
+
+    // Unchecked toggle yields null (do not create Hydration entry)
+    expect(
+      resolveLynaModalMixingWaterMl({
+        product: colostrum,
+        servings: 1,
+        logMixingWater: false,
+        customMixingWaterMl: 180,
+      })
+    ).toBeNull();
+
+    // Non-powder supplement yields null
+    expect(
+      resolveLynaModalMixingWaterMl({
+        product: s2,
+        servings: 2,
+        logMixingWater: true,
+        customMixingWaterMl: null,
+      })
+    ).toBeNull();
   });
 });

@@ -327,13 +327,15 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
 
   const diaryMealOptions: ActiveMealOption[] = useMemo(
     () =>
-      activeDiary.meals.map((m) => ({
-        mealType: m.mealType,
-        label: m.label,
-        isSkipped: m.status === 'SKIPPED',
-        isCompleted: m.status === 'COMPLETED',
-        currentTotals: sumNutrients(m.items.map((it) => it.nutrientsSnapshot)).totals,
-      })),
+      activeDiary.meals
+        .filter((m) => !m.archivedFromSchedule)
+        .map((m) => ({
+          mealType: m.mealType,
+          label: m.label,
+          isSkipped: m.status === 'SKIPPED',
+          isCompleted: m.status === 'COMPLETED',
+          currentTotals: sumNutrients(m.items.map((it) => it.nutrientsSnapshot)).totals,
+        })),
     [activeDiary.meals]
   );
 

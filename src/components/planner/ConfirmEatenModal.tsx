@@ -14,6 +14,7 @@ import {
   calculateLynaMixingWaterMl,
   calculateLynaProductForServings,
   countCombinedDailyLynaServings,
+  resolveLynaModalMixingWaterMl,
   validateLynaServingLimit,
 } from '../../lib/lyna/lynaProductEngine';
 import { findMatchingManualDiaryItems } from '../../lib/planner/mealPlannerEngine';
@@ -63,7 +64,7 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [servingsMap, setServingsMap] = useState<Record<string, number>>({});
   const [logWaterMap, setLogWaterMap] = useState<Record<string, boolean>>({});
-  const [waterMlMap, setWaterMlMap] = useState<Record<string, number>>({});
+  const [customWaterInputMap, setCustomWaterInputMap] = useState<Record<string, string>>({});
   const [linkChoice, setLinkChoice] = useState<Record<string, string>>({});
   const [failedMap, setFailedMap] = useState<Record<string, string>>({});
   const [succeededSet, setSucceededSet] = useState<Set<string>>(new Set());
@@ -73,7 +74,6 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
       const initW: Record<string, number> = {};
       const initS: Record<string, number> = {};
       const initLogWater: Record<string, boolean> = {};
-      const initWaterMl: Record<string, number> = {};
       for (const it of items) {
         initW[it.stableItemId] = it.portion.weightG;
         if (it.lynaProductSnapshot) {
@@ -82,15 +82,13 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
           const prod = getLynaProductById(it.foodId);
           if (prod?.hydrationSpec?.isPowderMixDrink) {
             initLogWater[it.stableItemId] = true;
-            initWaterMl[it.stableItemId] =
-              calculateLynaMixingWaterMl(prod, initServings) ?? 100;
           }
         }
       }
       setWeights(initW);
       setServingsMap(initS);
       setLogWaterMap(initLogWater);
-      setWaterMlMap(initWaterMl);
+      setCustomWaterInputMap({});
       setLinkChoice({});
       setFailedMap({});
       setSucceededSet(new Set());
@@ -155,9 +153,22 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
             Number(servingsMap[it.stableItemId] ?? it.lynaProductSnapshot?.servings ?? 1)
           )
         : undefined;
+      const rawCustom = customWaterInputMap[it.stableItemId];
+      const parsedCustom =
+        rawCustom !== undefined &&
+        rawCustom.trim() !== '' &&
+        Number.isFinite(Number(rawCustom)) &&
+        Number(rawCustom) > 0
+          ? Number(rawCustom)
+          : null;
       const mixingWaterMl =
-        isLyna && lynaProd?.hydrationSpec?.isPowderMixDrink && logWaterMap[it.stableItemId]
-          ? Math.max(10, Math.round(Number(waterMlMap[it.stableItemId] ?? 150)))
+        isLyna && lynaProd && actualServings !== undefined
+          ? resolveLynaModalMixingWaterMl({
+              product: lynaProd,
+              servings: actualServings,
+              logMixingWater: Boolean(logWaterMap[it.stableItemId]),
+              customMixingWaterMl: parsedCustom,
+            })
           : null;
       return {
         stableItemId: it.stableItemId,
@@ -355,13 +366,6 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                                 ...prev,
                                 [it.stableItemId]: nextS,
                               }));
-                              const autoMl = calculateLynaMixingWaterMl(lynaProd, nextS);
-                              if (autoMl !== null && Number.isFinite(nextS) && nextS > 0) {
-                                setWaterMlMap((prev) => ({
-                                  ...prev,
-                                  [it.stableItemId]: autoMl,
-                                }));
-                              }
                             }}
                             className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 disabled:opacity-50"
                             aria-label={`Khẩu phần thực tế ${it.foodSnapshot.name}`}
@@ -412,70 +416,89 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                       </div>
                     </div>
 
-                    {isLyna && lynaProd?.hydrationSpec?.isPowderMixDrink && !linkChoice[it.stableItemId] && (
-                      <div className="rounded-lg border border-[#4D86C5]/35 bg-white p-2.5 space-y-2 text-[11px]">
-                        <label className="flex items-start gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(logWaterMap[it.stableItemId])}
-                            onChange={(e) =>
-                              setLogWaterMap((prev) => ({
-                                ...prev,
-                                [it.stableItemId]: e.target.checked,
-                              }))
-                            }
-                            className="mt-0.5 rounded border-slate-300 text-[#176B57]"
-                          />
-                          <span className="text-slate-700">
-                            <strong className="text-[#2d629b] inline-flex items-center gap-1">
-                              <Droplets className="w-3 h-3" />
-                              Ghi kèm nước nguội pha (1 muỗng = 100 mL →{' '}
-                              {waterMlMap[it.stableItemId] ?? 100} mL) vào mục Nước uống
-                            </strong>{' '}
-                            (tách riêng với lượng bột &amp; không cộng trùng)
-                          </span>
-                        </label>
-                        {logWaterMap[it.stableItemId] && (
-                          <div className="flex flex-wrap items-center gap-1.5 pl-5">
-                            {lynaProd.hydrationSpec.mixingPresets.map((p) => (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() =>
-                                  setWaterMlMap((prev) => ({
-                                    ...prev,
-                                    [it.stableItemId]: p.waterMl,
-                                  }))
-                                }
-                                className={`px-2 py-1 rounded-md text-[10px] font-semibold border ${
-                                  (waterMlMap[it.stableItemId] ?? 150) === p.waterMl
-                                    ? 'bg-[#176B57] text-white border-[#176B57]'
-                                    : 'bg-slate-50 text-slate-700 border-slate-200'
-                                }`}
-                              >
-                                {p.waterMl} mL
-                              </button>
-                            ))}
+                    {isLyna && lynaProd?.hydrationSpec?.isPowderMixDrink && !linkChoice[it.stableItemId] && (() => {
+                      const autoItemWaterMl = calculateLynaMixingWaterMl(lynaProd, actualServings) ?? 100;
+                      const rawCustomItemWater = customWaterInputMap[it.stableItemId];
+                      const parsedCustomItemWater =
+                        rawCustomItemWater !== undefined &&
+                        rawCustomItemWater.trim() !== '' &&
+                        Number.isFinite(Number(rawCustomItemWater)) &&
+                        Number(rawCustomItemWater) > 0
+                          ? Number(rawCustomItemWater)
+                          : null;
+                      const displayItemWaterMl = parsedCustomItemWater ?? autoItemWaterMl;
+                      return (
+                        <div className="rounded-lg border border-[#4D86C5]/35 bg-white p-2.5 space-y-2 text-[11px]">
+                          <label className="flex items-start gap-2 cursor-pointer">
                             <input
-                              type="number"
-                              min={10}
-                              max={1000}
-                              step={10}
-                              value={waterMlMap[it.stableItemId] ?? 150}
+                              type="checkbox"
+                              checked={Boolean(logWaterMap[it.stableItemId])}
                               onChange={(e) =>
-                                setWaterMlMap((prev) => ({
+                                setLogWaterMap((prev) => ({
                                   ...prev,
-                                  [it.stableItemId]: Number(e.target.value),
+                                  [it.stableItemId]: e.target.checked,
                                 }))
                               }
-                              className="w-20 rounded-md border border-slate-300 px-2 py-1 text-[11px] font-semibold"
-                              aria-label="Lượng nước nguội pha (mL)"
+                              className="mt-0.5 rounded border-slate-300 text-[#176B57]"
                             />
-                            <span className="text-[10px] text-slate-500">mL nước nguội (&lt;30°C)</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                            <span className="text-slate-700">
+                              <strong className="text-[#2d629b] inline-flex items-center gap-1">
+                                <Droplets className="w-3 h-3" />
+                                Ghi kèm nước nguội pha (
+                                {parsedCustomItemWater !== null
+                                  ? `tùy chỉnh ${displayItemWaterMl} mL`
+                                  : `1 muỗng = 100 mL → ${displayItemWaterMl} mL`}
+                                ) vào mục Nước uống
+                              </strong>{' '}
+                              (tách riêng với lượng bột &amp; không cộng trùng)
+                            </span>
+                          </label>
+                          {logWaterMap[it.stableItemId] && (
+                            <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                              {lynaProd.hydrationSpec.mixingPresets.map((p) => (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setCustomWaterInputMap((prev) => ({
+                                      ...prev,
+                                      [it.stableItemId]: String(p.waterMl),
+                                    }))
+                                  }
+                                  className={`px-2 py-1 rounded-md text-[10px] font-semibold border ${
+                                    displayItemWaterMl === p.waterMl
+                                      ? 'bg-[#176B57] text-white border-[#176B57]'
+                                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                                  }`}
+                                >
+                                  {p.waterMl} mL
+                                </button>
+                              ))}
+                              <input
+                                type="number"
+                                min={10}
+                                max={1000}
+                                step={10}
+                                value={
+                                  rawCustomItemWater !== undefined
+                                    ? rawCustomItemWater
+                                    : String(autoItemWaterMl)
+                                }
+                                onChange={(e) =>
+                                  setCustomWaterInputMap((prev) => ({
+                                    ...prev,
+                                    [it.stableItemId]: e.target.value,
+                                  }))
+                                }
+                                className="w-20 rounded-md border border-slate-300 px-2 py-1 text-[11px] font-semibold"
+                                aria-label="Lượng nước nguội pha (mL)"
+                              />
+                              <span className="text-[10px] text-slate-500">mL nước nguội (&lt;30°C)</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {manualMatches.length > 0 && (
                       <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-1.5 text-[11px]">

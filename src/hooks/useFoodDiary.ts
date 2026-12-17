@@ -663,6 +663,7 @@ export function useFoodDiary(
         }
         const committedHyd = hydCheck.entry;
         hydrationLogsRef.current = { ...hydrationLogsRef.current, [targetDate]: hydCheck.log };
+        saveHydrationLogs(hydrationLogsRef.current);
         setHydrationLogs((prev) => {
           const baseLog =
             prev[targetDate] ?? createEmptyHydrationLog(targetDate, profile, hydrationSettings);

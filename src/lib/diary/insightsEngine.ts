@@ -34,7 +34,7 @@ export function generateDailyInsights(
       id: 'partial-day',
       tone: 'info',
       title: 'Đang theo dõi trong ngày',
-      message: `Bạn mới ghi nhận ${summary.mealsLoggedCount}/${diary.meals.length} bữa ăn. Vẫn còn ${Math.max(0, summary.remainingKcal)} kcal để phân bổ cho các bữa còn lại.`,
+      message: `Bạn mới ghi nhận ${summary.mealsLoggedCount}/${summary.activeScheduleMealsCount} bữa ăn. Vẫn còn ${Math.max(0, summary.remainingKcal)} kcal để phân bổ cho các bữa còn lại.`,
     });
   }
 
