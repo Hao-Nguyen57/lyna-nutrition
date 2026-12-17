@@ -272,9 +272,19 @@ export function syncMealsWithProfilePreserveItems(
       const actualItems = existing.items ?? existing.actualItems ?? [];
       nextMeals.push({
         ...existing,
-        status: existing.status ?? (actualItems.length > 0 ? 'IN_PROGRESS' : 'PENDING'),
-        targetSnapshot: existing.status === 'COMPLETED' ? existing.targetSnapshot : baseTarget,
-        originalTarget: existing.status === 'COMPLETED' ? existing.originalTarget : { ...baseTarget },
+        archivedFromSchedule: false,
+        status:
+          existing.archivedFromSchedule
+            ? actualItems.length > 0
+              ? 'IN_PROGRESS'
+              : 'PENDING'
+            : existing.status ?? (actualItems.length > 0 ? 'IN_PROGRESS' : 'PENDING'),
+        targetSnapshot: existing.status === 'COMPLETED' && !existing.archivedFromSchedule
+          ? existing.targetSnapshot
+          : baseTarget,
+        originalTarget: existing.status === 'COMPLETED' && !existing.archivedFromSchedule
+          ? existing.originalTarget
+          : { ...baseTarget },
         items: actualItems,
         actualItems,
         plannedItems: existing.plannedItems ?? [],
@@ -298,15 +308,39 @@ export function syncMealsWithProfilePreserveItems(
     }
   });
 
-  // Giữ lại các bữa cũ có món ăn, có kế hoạch hoặc đã có trạng thái đặc biệt nếu số bữa giảm xuống
+  // Giữ lại các bữa cũ có món đã ghi / kế hoạch (khóa phân bổ & gợi ý để không cộng trùng vào tổng ngày)
   existingByType.forEach((leftoverMeal) => {
-    if (
-      leftoverMeal.items.length > 0 ||
-      (leftoverMeal.plannedItems && leftoverMeal.plannedItems.length > 0) ||
-      leftoverMeal.status === 'SKIPPED' ||
-      leftoverMeal.status === 'COMPLETED'
-    ) {
-      nextMeals.push(leftoverMeal);
+    const actualItems = leftoverMeal.items ?? leftoverMeal.actualItems ?? [];
+    const plannedItems = leftoverMeal.plannedItems ?? [];
+    if (actualItems.length > 0 || plannedItems.length > 0) {
+      const mTotals = sumNutrients(actualItems.map((it) => it.nutrientsSnapshot)).totals;
+      const dailyKcal = diary.nutritionTargetSnapshot.targetEnergy;
+      const pctOfDay =
+        dailyKcal > 0 ? Math.round((mTotals.energyKcal / dailyKcal) * 1000) / 10 : 0;
+      const actualSnapshot: MealTargetSnapshot = {
+        targetEnergyKcal: mTotals.energyKcal,
+        proteinTargetG: mTotals.proteinG ?? 0,
+        carbohydrateTargetG: mTotals.carbohydrateG ?? 0,
+        fatTargetG: mTotals.fatG ?? 0,
+        percentageOfDay: pctOfDay,
+      };
+      nextMeals.push({
+        ...leftoverMeal,
+        status: leftoverMeal.status === 'SKIPPED' ? 'SKIPPED' : 'COMPLETED',
+        archivedFromSchedule: true,
+        originalTarget: {
+          targetEnergyKcal: 0,
+          proteinTargetG: 0,
+          carbohydrateTargetG: 0,
+          fatTargetG: 0,
+          percentageOfDay: 0,
+        },
+        targetSnapshot: actualSnapshot,
+        adjustedTarget: null,
+        items: actualItems,
+        actualItems,
+        plannedItems,
+      });
     }
   });
 
@@ -640,18 +674,27 @@ export function removeMealItemFromDiary(
   mealType: MealTypeId,
   itemId: string
 ): DailyDiary {
-  const nextMeals = diary.meals.map((meal) => {
-    if (meal.mealType !== mealType) return meal;
-    const nextItems = meal.items.filter((it) => it.id !== itemId);
-    const nextStatus: MealStatus =
-      meal.status === 'IN_PROGRESS' && nextItems.length === 0 ? 'PENDING' : meal.status;
-    return {
-      ...meal,
-      status: nextStatus,
-      items: nextItems,
-      actualItems: nextItems,
-    };
-  });
+  const nextMeals = diary.meals
+    .map((meal) => {
+      if (meal.mealType !== mealType) return meal;
+      const nextItems = meal.items.filter((it) => it.id !== itemId);
+      const nextStatus: MealStatus =
+        meal.status === 'IN_PROGRESS' && nextItems.length === 0 ? 'PENDING' : meal.status;
+      return {
+        ...meal,
+        status: nextStatus,
+        items: nextItems,
+        actualItems: nextItems,
+      };
+    })
+    .filter(
+      (meal) =>
+        !(
+          meal.archivedFromSchedule &&
+          meal.items.length === 0 &&
+          (!meal.plannedItems || meal.plannedItems.length === 0)
+        )
+    );
 
   return {
     ...diary,

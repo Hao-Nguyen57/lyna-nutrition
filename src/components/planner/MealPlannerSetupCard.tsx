@@ -17,12 +17,13 @@ import {
 } from 'lucide-react';
 import { NUTRITION_GOALS } from '../../data/goals';
 import { shiftDateString } from '../../lib/diary/dateUtils';
-import { MEAL_ORDER_BY_COUNT, MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
+import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 import { DIETARY_PREFERENCE_OPTIONS } from '../../lib/diary/dietaryFilter';
 import {
-  getDefaultMealPercentages,
+  getDefaultMealPercentagesForTypes,
   rebalanceMacroPercentages,
   rebalanceMealPercentages,
+  resolveMealTypesForProfile,
 } from '../../lib/nutrition';
 import { UserFoodPreferences } from '../../types/diary';
 import { MealPlanDurationDays, MealPlanRepetitionMode } from '../../types/mealPlan';
@@ -84,11 +85,14 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
   const [showMealEditor, setShowMealEditor] = useState(false);
 
   const endDate = shiftDateString(startDate, durationDays - 1);
-  const mealTypes = MEAL_ORDER_BY_COUNT[profile.mealsPerDay] ?? MEAL_ORDER_BY_COUNT[4];
+  const mealTypes = resolveMealTypesForProfile(
+    profile.mealsPerDay,
+    profile.preferredSnackMealTypes
+  );
   const pcts =
     profile.mealEnergyPercentages && profile.mealEnergyPercentages.length === mealTypes.length
       ? profile.mealEnergyPercentages
-      : getDefaultMealPercentages(profile.mealsPerDay);
+      : getDefaultMealPercentagesForTypes(mealTypes);
   const goalMeta = NUTRITION_GOALS.find((g) => g.id === planSummary.energy.effectiveGoal);
 
   const isClinicalHardBlockCondition =
@@ -494,12 +498,17 @@ export const MealPlannerSetupCard: React.FC<MealPlannerSetupCardProps> = ({
                       <button
                         key={cnt}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          if (profile.mealsPerDay === cnt) return;
+                          const nextTypes = resolveMealTypesForProfile(
+                            cnt,
+                            profile.preferredSnackMealTypes
+                          );
                           onUpdateProfile({
                             mealsPerDay: cnt,
-                            mealEnergyPercentages: getDefaultMealPercentages(cnt),
-                          })
-                        }
+                            mealEnergyPercentages: getDefaultMealPercentagesForTypes(nextTypes),
+                          });
+                        }}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                           profile.mealsPerDay === cnt
                             ? 'bg-[#176B57] text-white border-[#176B57]'

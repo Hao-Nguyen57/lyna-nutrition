@@ -452,6 +452,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                     type="button"
                     disabled={isDayLocked}
                     onClick={() => {
+                      if (cnt === profile.mealsPerDay) return;
                       const nextSnacks = resolvePreferredSnacksForCount(
                         cnt,
                         profile.preferredSnackMealTypes
@@ -502,6 +503,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
             const handleSelectSnack = (snackId: SnackMealTypeId) => {
               if (isDayLocked) return;
               if (neededSnacks === 3) return;
+              if (activeSnacks.includes(snackId)) return;
               if (neededSnacks === 1) {
                 onUpdateProfile({
                   preferredSnackMealTypes: [snackId],
@@ -510,7 +512,6 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                 return;
               }
               // neededSnacks === 2: keep 2 chosen snacks seamlessly
-              if (activeSnacks.includes(snackId)) return;
               const nextSnacks = [...activeSnacks.slice(-(neededSnacks - 1)), snackId];
               onUpdateProfile({
                 preferredSnackMealTypes: nextSnacks,

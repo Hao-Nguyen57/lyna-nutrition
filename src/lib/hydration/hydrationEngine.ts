@@ -319,6 +319,8 @@ export function updateHydrationEntryInLog(
     beverageType?: BeverageTypeId;
     label?: string;
     notes?: string;
+    /** Explicit verified cold mixing water (mL) for linked powdered Lyna products */
+    explicitMixingWaterMl?: number | null;
   },
   linkedFood?: Food | null
 ): { ok: boolean; error?: string; log: DailyHydrationLog } {
@@ -336,7 +338,29 @@ export function updateHydrationEntryInLog(
     return { ok: false, error: 'Giờ không hợp lệ.', log };
   }
 
-  const waterEst = estimateWaterForBeverage(nextType, nextVolume, linkedFood);
+  const isLinkedMixingWater =
+    (typeof patch.explicitMixingWaterMl === 'number' &&
+      Number.isFinite(patch.explicitMixingWaterMl) &&
+      patch.explicitMixingWaterMl > 0) ||
+    ((target.sourceId === 'user_mixing_water_confirmed' ||
+      target.recordId === 'MIXING_WATER_CONFIRMED') &&
+      nextType === 'other_beverage');
+
+  const resolvedMixingWaterMl =
+    typeof patch.explicitMixingWaterMl === 'number' &&
+    Number.isFinite(patch.explicitMixingWaterMl) &&
+    patch.explicitMixingWaterMl > 0
+      ? patch.explicitMixingWaterMl
+      : nextVolume;
+
+  const waterEst = isLinkedMixingWater
+    ? {
+        estimatedWaterMl: Math.round(resolvedMixingWaterMl * 10) / 10,
+        status: 'verified' as const,
+        sourceId: 'user_mixing_water_confirmed',
+        recordId: 'MIXING_WATER_CONFIRMED',
+      }
+    : estimateWaterForBeverage(nextType, nextVolume, linkedFood);
   const nowIso = new Date().toISOString();
 
   return {

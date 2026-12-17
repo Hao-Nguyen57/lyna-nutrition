@@ -78,6 +78,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
 
   const isSkipped = meal.status === 'SKIPPED';
   const isCompleted = meal.status === 'COMPLETED';
+  const isArchived = Boolean(meal.archivedFromSchedule);
   const mealActionsDisabled = isLocked || isSkipped;
 
   const pct =
@@ -122,9 +123,11 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                 {meal.label}
               </h4>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusBadgeClass[meal.status]}`}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  isArchived ? 'bg-slate-200/80 text-slate-700' : statusBadgeClass[meal.status]
+                }`}
               >
-                {MEAL_STATUS_LABELS[meal.status]}
+                {isArchived ? 'Đã ghi · Ngoài cơ cấu bữa' : MEAL_STATUS_LABELS[meal.status]}
               </span>
             </div>
 
@@ -133,7 +136,9 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                 Thực tế: <strong className="text-slate-800">{consumedKcal} kcal</strong>
               </span>
               <span>·</span>
-              {isSkipped ? (
+              {isArchived ? (
+                <span>Đã tính vào tổng ngày (bữa phụ trước khi đổi cơ cấu)</span>
+              ) : isSkipped ? (
                 <span>Mục tiêu ban đầu: {originalTarget.targetEnergyKcal} kcal</span>
               ) : hasAdjustedTarget ? (
                 <span className="inline-flex items-center gap-1">
@@ -172,7 +177,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
             </button>
           )}
 
-          {!isLocked && isCompleted && (
+          {!isLocked && isCompleted && !isArchived && (
             <button
               type="button"
               onClick={() => onRestoreMeal(meal.mealType)}
@@ -257,7 +262,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
               ? 'Chưa có DL'
               : `${mealHasMissingP ? '~' : ''}${agg.totals.proteinG ?? 0} g`}
           </span>
-          {!isSkipped && (
+          {!isSkipped && !isArchived && (
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.proteinTargetG}g
               {hasAdjustedTarget ? ` (gốc ${originalTarget.proteinTargetG}g)` : ''}
@@ -271,7 +276,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
               ? 'Chưa có DL'
               : `${mealHasMissingC ? '~' : ''}${agg.totals.carbohydrateG ?? 0} g`}
           </span>
-          {!isSkipped && (
+          {!isSkipped && !isArchived && (
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.carbohydrateTargetG}g
               {hasAdjustedTarget ? ` (gốc ${originalTarget.carbohydrateTargetG}g)` : ''}
@@ -285,7 +290,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
               ? 'Chưa có DL'
               : `${mealHasMissingF ? '~' : ''}${agg.totals.fatG ?? 0} g`}
           </span>
-          {!isSkipped && (
+          {!isSkipped && !isArchived && (
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.fatTargetG}g
               {hasAdjustedTarget ? ` (gốc ${originalTarget.fatTargetG}g)` : ''}
@@ -425,9 +430,9 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                   )}
                 </div>
 
-                {!isLocked && !isCompleted && (
+                {!isLocked && (!isCompleted || isArchived) && (
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {isEditing ? (
+                    {isEditing && !isArchived ? (
                       <>
                         <input
                           type="number"
@@ -466,23 +471,25 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                       </>
                     ) : (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingItemId(item.id);
-                            setEditError(null);
-                            setEditWeight(
-                              isLynaItem
-                                ? item.lynaProductSnapshot?.servings ?? 1
-                                : item.weightG
-                            );
-                          }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                          title="Điều chỉnh khẩu phần"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        {onDuplicateItem && (
+                        {!isArchived && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingItemId(item.id);
+                              setEditError(null);
+                              setEditWeight(
+                                isLynaItem
+                                  ? item.lynaProductSnapshot?.servings ?? 1
+                                  : item.weightG
+                              );
+                            }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                            title="Điều chỉnh khẩu phần"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDuplicateItem && !isArchived && (
                           <button
                             type="button"
                             onClick={() => onDuplicateItem(meal.mealType, item.id)}

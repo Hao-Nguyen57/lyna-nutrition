@@ -46,9 +46,18 @@ export function formatShortSourceCitation(rawSource: string | null | undefined):
     lower.includes('vdd') ||
     lower.includes('bảng ') ||
     lower.includes('phụ lục') ||
-    lower.includes('mục 3.5.3')
+    lower.includes('mục 3.5.3') ||
+    lower.includes('258 trang')
   ) {
-    if (lower.includes('2026')) {
+    const has2026 = lower.includes('2026') || lower.includes('258 trang');
+    const has2025Context =
+      lower.includes('2025') ||
+      lower.includes('bảng 8–9') ||
+      lower.includes('phụ lục 3 ·');
+    if (has2026 && has2025Context) {
+      return 'Viện Dinh dưỡng Quốc gia VN (2025) · Omega-6: Viện Dinh dưỡng Quốc gia VN (2026)';
+    }
+    if (has2026) {
       return 'Viện Dinh dưỡng Quốc gia VN (2026)';
     }
     return 'Viện Dinh dưỡng Quốc gia VN (2025)';

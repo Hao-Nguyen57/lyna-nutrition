@@ -33,6 +33,7 @@ import {
 import { getLynaProductById } from '../data/lynaProducts';
 import {
   calculateLynaMixingWaterMl,
+  calculateLynaProductForServings,
   countCombinedDailyLynaServings,
   createMealItemFromLynaProduct,
   validateLynaServingLimit,
@@ -148,6 +149,8 @@ function hasTodayPlanSnapshotChanged(a: DailyDiary, b: DailyDiary): boolean {
     const mB = b.meals[i];
     if (
       mA.mealType !== mB.mealType ||
+      mA.status !== mB.status ||
+      Boolean(mA.archivedFromSchedule) !== Boolean(mB.archivedFromSchedule) ||
       mA.originalTarget.percentageOfDay !== mB.originalTarget.percentageOfDay ||
       mA.originalTarget.targetEnergyKcal !== mB.originalTarget.targetEnergyKcal ||
       mA.originalTarget.proteinTargetG !== mB.originalTarget.proteinTargetG ||
@@ -738,20 +741,26 @@ export function useFoodDiary(
         updateLynaMealItemServings(base, mealType, itemId, newServings)
       );
 
-      // Sync linked hydration entry volume using 1 muỗng = 100 mL when Ultra Colostrum servings change
+      // Sync linked hydration entry volume + estimated water (1 muỗng = 100 mL) when Ultra Colostrum servings change
       if (targetItem.hydrationLinkId && prod) {
         const syncedWaterMl = calculateLynaMixingWaterMl(prod, newServings);
         if (syncedWaterMl !== null) {
           const linkId = targetItem.hydrationLinkId;
+          const updatedItemLabel = calculateLynaProductForServings(prod, newServings).servingDisplayLabel;
+          const syncedNotes = `Nước nguội dùng để pha ${updatedItemLabel} (tách riêng với lượng bột & không cộng trùng)`;
           const curHyd = hydrationLogsRef.current[selectedDate];
           if (curHyd) {
             const targetEntry = curHyd.entries.find((e) => e.hydrationLinkId === linkId);
             if (targetEntry) {
               const res = updateHydrationEntryInLog(curHyd, targetEntry.id, {
                 volumeMl: syncedWaterMl,
+                explicitMixingWaterMl: syncedWaterMl,
+                notes: syncedNotes,
               });
               if (res.ok) {
-                hydrationLogsRef.current = { ...hydrationLogsRef.current, [selectedDate]: res.log };
+                const nextHydLogs = { ...hydrationLogsRef.current, [selectedDate]: res.log };
+                hydrationLogsRef.current = nextHydLogs;
+                saveHydrationLogs(nextHydLogs);
               }
             }
           }
@@ -762,6 +771,8 @@ export function useFoodDiary(
             if (!targetEntry) return prev;
             const res = updateHydrationEntryInLog(log, targetEntry.id, {
               volumeMl: syncedWaterMl,
+              explicitMixingWaterMl: syncedWaterMl,
+              notes: syncedNotes,
             });
             return res.ok ? { ...prev, [selectedDate]: res.log } : prev;
           });
@@ -818,6 +829,18 @@ export function useFoodDiary(
       );
 
       if (linkedHydrationId) {
+        const curHyd = hydrationLogsRef.current[selectedDate];
+        if (curHyd) {
+          const entry = curHyd.entries.find((e) => e.hydrationLinkId === linkedHydrationId);
+          if (entry) {
+            const nextHydLogs = {
+              ...hydrationLogsRef.current,
+              [selectedDate]: removeHydrationEntryFromLog(curHyd, entry.id),
+            };
+            hydrationLogsRef.current = nextHydLogs;
+            saveHydrationLogs(nextHydLogs);
+          }
+        }
         setHydrationLogs((prev) => {
           const log = prev[selectedDate];
           if (!log) return prev;

@@ -513,7 +513,7 @@ export const Vdd2025ReferencePanel: React.FC = () => {
                 </div>
                 <p className="text-slate-700 leading-relaxed">{item.details}</p>
                 <p className="text-[11px] text-slate-500">
-                  Nguồn: {formatShortSourceCitation(item.tableRef)}
+                  Nguồn: {item.shortSourceCitation ?? formatShortSourceCitation(item.tableRef)}
                 </p>
               </div>
             ))}

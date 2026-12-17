@@ -288,7 +288,9 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                 const adj = redistribution.adjustedDistribution[meal.mealType];
                 const actualAgg = sumNutrients(meal.items.map((it) => it.nutrientsSnapshot)).totals;
                 const statusBadge =
-                  meal.status === 'SKIPPED'
+                  meal.archivedFromSchedule
+                    ? 'bg-slate-200/80 text-slate-700'
+                    : meal.status === 'SKIPPED'
                     ? 'bg-slate-100 text-slate-500'
                     : meal.status === 'COMPLETED'
                     ? 'bg-[#54A987]/15 text-[#176B57]'
@@ -296,7 +298,9 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                     ? 'bg-[#4D86C5]/15 text-[#376ba6]'
                     : 'bg-slate-100 text-slate-600';
                 const statusText =
-                  meal.status === 'SKIPPED'
+                  meal.archivedFromSchedule
+                    ? 'Ngoài cơ cấu bữa'
+                    : meal.status === 'SKIPPED'
                     ? 'Đã bỏ bữa'
                     : meal.status === 'COMPLETED'
                     ? 'Đã hoàn thành'
@@ -333,7 +337,9 @@ export const MealRedistributionSummary: React.FC<MealRedistributionSummaryProps>
                       ) : meal.status === 'COMPLETED' ? (
                         <span className="text-slate-800">
                           {actualAgg.energyKcal} kcal{' '}
-                          <span className="text-[10px] font-normal text-slate-500">(Đã chốt)</span>
+                          <span className="text-[10px] font-normal text-slate-500">
+                            {meal.archivedFromSchedule ? '(Đã ghi · ngoài cơ cấu)' : '(Đã chốt)'}
+                          </span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[#176B57]">

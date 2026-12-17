@@ -77,6 +77,8 @@ export interface Meal {
   mealType: MealTypeId;
   label: string;
   status: MealStatus;
+  /** True when this meal was replaced by another snack slot in today's schedule but preserved read-only for already-logged items */
+  archivedFromSchedule?: boolean;
   /** v0.2 backward-compatible active target (mirrors originalTarget unless redistributed) */
   targetSnapshot: MealTargetSnapshot;
   originalTarget: MealTargetSnapshot;
