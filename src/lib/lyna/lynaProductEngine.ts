@@ -1177,6 +1177,33 @@ export function getVisibleLynaProducts(
   return LYNA_PRODUCTS.filter((p) => p.visible && !hidden.has(p.id));
 }
 
+function hasVerifiedLynaMicronutrient(product: LynaProduct, id: MicronutrientId): boolean {
+  const nutrient = product.perServingMicronutrients[id];
+  return nutrient?.status === 'verified' &&
+    Number.isFinite(nutrient.amountPerServing) && nutrient.amountPerServing > 0;
+}
+
+export function getLynaMicronutrientLabelMatches(params: {
+  nutrientIds: MicronutrientId[];
+  profile: UserProfile;
+  preferences: UserFoodPreferences;
+}) {
+  const { nutrientIds, profile, preferences } = params;
+  return getVisibleLynaProducts(preferences).flatMap((product) => {
+    const suitability = evaluateLynaProductSuitability(product, profile, preferences);
+    if (
+      suitability.blockedByVerifiedAllergy ||
+      suitability.isExcluded ||
+      !getAgeBasedLynaDoseRule(product, profile.age).eligibleByAge
+    ) return [];
+
+    const matchedNutrientIds = nutrientIds.filter(
+      (id) => id !== 'sodium' && hasVerifiedLynaMicronutrient(product, id)
+    );
+    return matchedNutrientIds.length > 0 ? [{ product, matchedNutrientIds }] : [];
+  });
+}
+
 export function getLynaMicronutrientHighlights(
   product: LynaProduct,
   servings: number
@@ -1332,6 +1359,7 @@ export function generateLynaMicronutrientRecommendations(params: {
   profile: UserProfile;
   preferences: UserFoodPreferences;
   usedTodayByProductId: Partial<Record<LynaProductId, number>>;
+  usedInMealByProductId?: Partial<Record<LynaProductId, number>>;
 }): LynaMicronutrientRecommendation[] {
   const {
     selectedSelection,
@@ -1340,6 +1368,7 @@ export function generateLynaMicronutrientRecommendations(params: {
     profile,
     preferences,
     usedTodayByProductId,
+    usedInMealByProductId = {},
   } = params;
 
   if (!selectedSelection) return [];
@@ -1376,14 +1405,13 @@ export function generateLynaMicronutrientRecommendations(params: {
     if (suitability.blockedByVerifiedAllergy || suitability.isExcluded) continue;
 
     const usedToday = usedTodayByProductId[product.id] ?? 0;
-    const allowance = resolveDailyLynaAllowance(product, profile.age, usedToday);
-    if (allowance.isDailyMaxReached || allowance.remainingServings <= 0) continue;
+    const allowance = resolveDailyLynaAllowance(
+      product, profile.age, usedToday, usedInMealByProductId[product.id] ?? 0
+    );
+    if (allowance.isDailyMaxReached || allowance.isMealMaxReached) continue;
 
     // Collect genuinely deficient target nutrients that this product contains verified amounts of
-    const matchedIds = belowTargetIds.filter((nid) => {
-      const f = product.perServingMicronutrients[nid];
-      return Boolean(f && Number.isFinite(f.amountPerServing) && f.amountPerServing > 0);
-    });
+    const matchedIds = belowTargetIds.filter((id) => hasVerifiedLynaMicronutrient(product, id));
     if (matchedIds.length === 0) continue;
 
     // Pick primary nutrient to size the single-meal serving against
@@ -1407,7 +1435,7 @@ export function generateLynaMicronutrientRecommendations(params: {
 
     // Strict per-meal cap: NEVER exceed perDoseServings OR remainingServings in the day!
     const maxAllowedForSingleMeal = Math.min(
-      allowance.perDoseServings,
+      allowance.remainingInMealServings,
       allowance.remainingServings
     );
     const candidateSteps: number[] = [];

@@ -29,6 +29,7 @@ import {
   getAgeBasedLynaDoseRule,
   getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
+  getLynaMicronutrientLabelMatches,
   getVisibleLynaProducts,
   resolveDailyLynaAllowance,
   resolveLynaPowderGrams,
@@ -393,6 +394,49 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(s2Day1.isDailyMaxReached).toBe(false);
       const s2Day2 = resolveDailyLynaAllowance(s2, 30, 2);
       expect(s2Day2.isDailyMaxReached).toBe(true);
+    });
+
+    it('looks up verified Lyna label nutrients without using daily intake to infer a dose', () => {
+      const params = {
+        nutrientIds: ['calcium', 'vitamin_d', 'vitamin_c', 'zinc'] as const,
+        profile: TEST_PROFILE,
+        preferences: EMPTY_PREFS,
+      };
+      const findMatches = (preferences = params.preferences, profile = params.profile) =>
+        getLynaMicronutrientLabelMatches({
+          nutrientIds: [...params.nutrientIds], preferences, profile,
+        });
+
+      expect(findMatches()).toEqual([{
+        product: LYNA_PRODUCT_MAP['lyna-ultra-colostrum'],
+        matchedNutrientIds: ['calcium', 'vitamin_d'],
+      }]);
+      expect(findMatches({ ...EMPTY_PREFS, dietaryPreferences: ['dairy_free'] })).toEqual([]);
+      expect(findMatches({ ...EMPTY_PREFS, hiddenLynaProductIds: ['lyna-ultra-colostrum'] })).toEqual([]);
+      expect(findMatches(EMPTY_PREFS, { ...TEST_PROFILE, age: 2 })).toEqual([]);
+    });
+
+    it('caps a micronutrient recommendation at the remaining allowance in the selected meal', () => {
+      const params: Parameters<typeof generateLynaMicronutrientRecommendations>[0] = {
+        selectedSelection: 'calcium',
+        trackedNutrientIds: ['calcium'],
+        deficits: {
+          calcium: {
+            nutrientId: 'calcium', targetValue: 1000, totalKnown: 50, unit: 'mg',
+            coveredItemCount: 1, totalItemCount: 1, eligibleForReferences: true,
+          },
+        },
+        profile: TEST_PROFILE,
+        preferences: EMPTY_PREFS,
+        usedTodayByProductId: { 'lyna-ultra-colostrum': 1.5 },
+      };
+      expect(generateLynaMicronutrientRecommendations({
+        ...params, usedInMealByProductId: { 'lyna-ultra-colostrum': 1 },
+      })[0]?.suggestedServings).toBe(0.5);
+      expect(generateLynaMicronutrientRecommendations({
+        ...params, usedInMealByProductId: { 'lyna-ultra-colostrum': 1.5 },
+      })).toEqual([]);
+      expect(generateLynaMicronutrientRecommendations(params)[0]?.suggestedServings).toBe(1.5);
     });
 
     it('recommends matching Lyna product and exact scoop dose for verified below-target vitamin/mineral deficits', () => {
