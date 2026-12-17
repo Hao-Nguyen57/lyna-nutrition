@@ -6,10 +6,11 @@ import {
   MICRONUTRIENT_DEFINITIONS,
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../../data/micronutrientDefinitions';
-import { LynaProduct } from '../../types/lynaProduct';
+import { LynaProduct, LynaProductId } from '../../types/lynaProduct';
 import {
   countCombinedDailyLynaServings,
   createPlannedItemFromLynaProduct,
+  getAgeBasedLynaDoseRule,
   rescaleLynaPlannedItem,
   summarizeDailyFattyAcidsFromPlanDay,
   validateLynaServingLimit,
@@ -2600,6 +2601,8 @@ export function addLynaProductToPlannedMeal(params: {
     age: effectiveAge,
     requestedServings: servings,
     combinedUsedToday: combined.totalServings,
+    combinedUsedInMeal: combined.byMealType[mealType] ?? 0,
+    mealLabel: meal.label,
   });
   if (!limitCheck.ok) {
     return {
@@ -2685,6 +2688,7 @@ export function updateLynaProductServingsInMealPlan(params: {
       meal.status !== 'skipped' && !isLinkedInDiary
         ? item.lynaProductSnapshot.servings
         : 0;
+    const mealUsed = combined.byMealType[mealType] ?? 0;
     const limitCheck = validateLynaServingLimit({
       product,
       age: effectiveAge,
@@ -2693,6 +2697,11 @@ export function updateLynaProductServingsInMealPlan(params: {
       existingItemContributionInCombined: isLinkedInDiary
         ? item.lynaProductSnapshot.servings
         : existingContribution,
+      combinedUsedInMeal: isLinkedInDiary ? item.lynaProductSnapshot.servings : mealUsed,
+      existingItemContributionInMeal: isLinkedInDiary
+        ? item.lynaProductSnapshot.servings
+        : existingContribution,
+      mealLabel: meal.label,
     });
     if (!limitCheck.ok) {
       return {
@@ -2863,12 +2872,17 @@ export function restorePlannedMealWithFeedback(params: {
   allFoods?: Food[];
   customRecipes?: CustomRecipe[];
   preferences?: UserFoodPreferences;
+  profileAge?: number;
+  diaryForDate?: DailyDiary | null;
 }): {
+  ok: boolean;
+  error?: string;
+  blockedByLynaLimit?: boolean;
   mealPlan: MealPlan;
   removedItems: RemovedRestoredItemNotice[];
   restoredMeal: PlannedMeal | null;
 } {
-  const { mealPlan, date, mealType } = params;
+  const { mealPlan, date, mealType, profileAge, diaryForDate } = params;
   const now = new Date().toISOString();
   const prefs = params.preferences ?? {
     dietaryPreferences: mealPlan.preferencesSnapshot.dietaryPreferences,
@@ -2881,7 +2895,135 @@ export function restorePlannedMealWithFeedback(params: {
   const allFoodMap = new Map(allFoods.map((f) => [f.id, f]));
   const recipeById = new Map(customRecipes.map((r) => [r.id, r]));
 
+  const targetDay = mealPlan.days.find((d) => d.date === date);
+  const targetMeal = targetDay?.meals.find((m) => m.mealType === mealType);
+  if (!targetDay || !targetMeal) {
+    return {
+      ok: false,
+      error: 'Không tìm thấy bữa ăn cần khôi phục trong thực đơn.',
+      mealPlan,
+      removedItems: [],
+      restoredMeal: null,
+    };
+  }
+
+  // Step 1: Pre-compute filter-safe items for the meal to be restored (without mutating mealPlan yet)
+  const keptItems: PlannedMealItem[] = [];
   const removedItems: RemovedRestoredItemNotice[] = [];
+  for (const item of targetMeal.items) {
+    // Already logged into DailyDiary -> preserve record & historical link (never treat as a new unconfirmed item)
+    if (item.diaryEntryId) {
+      keptItems.push(item);
+      continue;
+    }
+    const check = evaluatePlannedItemFilterSafety({
+      item,
+      allFoods,
+      allFoodMap,
+      recipeById,
+      preferences: prefs,
+    });
+    if (check.safe) {
+      keptItems.push(item);
+    } else {
+      removedItems.push({
+        date,
+        mealType,
+        mealLabel: targetMeal.label,
+        foodId: item.foodId,
+        foodName: item.foodSnapshot.name,
+        wasLocked: item.locked,
+        reason: check.reason ?? 'không còn phù hợp bộ lọc hiện tại',
+      });
+    }
+  }
+
+  // Step 2: Validate combined Lyna daily & per-meal caps BEFORE restoring the skipped meal
+  // Linked items are already counted ONCE via actual Diary quantity, so only unlinked kept Lyna items add new servings.
+  if (targetMeal.status === 'skipped') {
+    const loggedEntryIds = new Set<string>();
+    const loggedPlannedItemIds = new Set<string>();
+    if (diaryForDate && diaryForDate.date === date) {
+      for (const dm of diaryForDate.meals) {
+        for (const di of dm.items) {
+          loggedEntryIds.add(di.id);
+          if (di.plannedItemId) loggedPlannedItemIds.add(di.plannedItemId);
+        }
+      }
+    }
+
+    const unlinkedRestoringByProduct = new Map<LynaProductId, number>();
+    for (const item of keptItems) {
+      if (!item.lynaProductSnapshot) continue;
+      const isLinkedToDiary =
+        (Boolean(item.diaryEntryId) && loggedEntryIds.has(item.diaryEntryId!)) ||
+        loggedPlannedItemIds.has(item.stableItemId);
+      if (isLinkedToDiary) continue;
+      const pid = item.lynaProductSnapshot.productId;
+      const cur = unlinkedRestoringByProduct.get(pid) ?? 0;
+      unlinkedRestoringByProduct.set(
+        pid,
+        Math.round((cur + item.lynaProductSnapshot.servings) * 100) / 100
+      );
+    }
+
+    const effectiveAge = profileAge ?? mealPlan.profileSnapshot.age;
+    const fmtQty = (n: number) =>
+      (Math.round(n * 100) / 100).toLocaleString('vi-VN', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      });
+
+    for (const [productId, restoringServings] of unlinkedRestoringByProduct.entries()) {
+      if (restoringServings <= 0) continue;
+      const prod = getLynaProductById(productId);
+      if (!prod) continue;
+      const rule = getAgeBasedLynaDoseRule(prod, effectiveAge);
+      const currentCombined = countCombinedDailyLynaServings({
+        date,
+        productId,
+        diary: diaryForDate,
+        mealPlanDay: targetDay,
+      });
+
+      const projectedDaily =
+        Math.round((currentCombined.totalServings + restoringServings) * 100) / 100;
+      if (!rule.eligibleByAge || projectedDaily > rule.maxDailyServings + 0.001) {
+        const excess = Math.max(
+          0,
+          Math.round((projectedDaily - rule.maxDailyServings) * 100) / 100
+        );
+        return {
+          ok: false,
+          blockedByLynaLimit: true,
+          error: !rule.eligibleByAge
+            ? `Không thể khôi phục ${targetMeal.label}: ${prod.shortName} chưa phù hợp với độ tuổi ${effectiveAge} tuổi (${rule.doseDescription}).`
+            : `Không thể khôi phục ${targetMeal.label}: tổng ${prod.shortName} ngày ${date} sẽ là ${fmtQty(projectedDaily)}/${fmtQty(rule.maxDailyServings)} ${prod.servingUnitShort} (vượt giới hạn tối đa ${fmtQty(rule.maxDailyServings)} ${prod.servingUnitShort}/ngày). Cần giảm ít nhất ${fmtQty(excess)} ${prod.servingUnitShort} trong kế hoạch trước khi thử lại.`,
+          mealPlan,
+          removedItems: [],
+          restoredMeal: null,
+        };
+      }
+
+      const currentInMeal = currentCombined.byMealType[mealType] ?? 0;
+      const projectedMeal = Math.round((currentInMeal + restoringServings) * 100) / 100;
+      if (projectedMeal > rule.perDoseServings + 0.001) {
+        const excessMeal = Math.max(
+          0,
+          Math.round((projectedMeal - rule.perDoseServings) * 100) / 100
+        );
+        return {
+          ok: false,
+          blockedByLynaLimit: true,
+          error: `Không thể khôi phục ${targetMeal.label}: tổng ${prod.shortName} trong ${targetMeal.label} sẽ là ${fmtQty(projectedMeal)}/${fmtQty(rule.perDoseServings)} ${prod.servingUnitShort}/bữa (vượt giới hạn mỗi lần cho độ tuổi ${effectiveAge} tuổi). Cần giảm ít nhất ${fmtQty(excessMeal)} ${prod.servingUnitShort} trước khi thử lại.`,
+          mealPlan,
+          removedItems: [],
+          restoredMeal: null,
+        };
+      }
+    }
+  }
+
   let restoredMeal: PlannedMeal | null = null;
 
   const nextDays = mealPlan.days.map((d) => {
@@ -2890,34 +3032,6 @@ export function restorePlannedMealWithFeedback(params: {
       ...d,
       meals: d.meals.map((m) => {
         if (m.mealType !== mealType) return m;
-        const keptItems: PlannedMealItem[] = [];
-        for (const item of m.items) {
-          // Already logged into DailyDiary -> preserve record & historical link (never treat as a new unconfirmed item)
-          if (item.diaryEntryId) {
-            keptItems.push(item);
-            continue;
-          }
-          const check = evaluatePlannedItemFilterSafety({
-            item,
-            allFoods,
-            allFoodMap,
-            recipeById,
-            preferences: prefs,
-          });
-          if (check.safe) {
-            keptItems.push(item);
-          } else {
-            removedItems.push({
-              date,
-              mealType,
-              mealLabel: m.label,
-              foodId: item.foodId,
-              foodName: item.foodSnapshot.name,
-              wasLocked: item.locked,
-              reason: check.reason ?? 'không còn phù hợp bộ lọc hiện tại',
-            });
-          }
-        }
         const noItemsLeft = keptItems.length === 0;
         const nextMeal: PlannedMeal = {
           ...m,
@@ -2940,6 +3054,7 @@ export function restorePlannedMealWithFeedback(params: {
   });
 
   return {
+    ok: true,
     mealPlan: {
       ...mealPlan,
       ...(params.preferences

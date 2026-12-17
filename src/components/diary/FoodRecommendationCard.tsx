@@ -16,7 +16,10 @@ import { Food } from '../../types/food';
 import { LynaProduct } from '../../types/lynaProduct';
 import { MealPlanDay } from '../../types/mealPlan';
 import { UserProfile } from '../../types/user';
-import { getCombinedUsedTodayByProductId } from '../../lib/lyna/lynaProductEngine';
+import {
+  getCombinedUsedInMealByProductId,
+  getCombinedUsedTodayByProductId,
+} from '../../lib/lyna/lynaProductEngine';
 import { LynaProductSuggestionSection } from '../lyna/LynaProductSuggestionSection';
 
 interface FoodRecommendationCardProps {
@@ -251,6 +254,16 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
             diary,
             mealPlanDay,
           })}
+          usedInMealByProductId={
+            activeMeal
+              ? getCombinedUsedInMealByProductId({
+                  date: diary?.date ?? '',
+                  mealType: activeMeal.mealType,
+                  diary,
+                  mealPlanDay,
+                })
+              : undefined
+          }
           disabled={isLocked || !activeMeal}
           disabledReason={
             !activeMeal

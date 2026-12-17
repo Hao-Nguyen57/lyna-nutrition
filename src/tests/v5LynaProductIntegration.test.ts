@@ -27,6 +27,7 @@ import {
   evaluateMicronutrientDeficitStatus,
   generateLynaMicronutrientRecommendations,
   getAgeBasedLynaDoseRule,
+  getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
   getVisibleLynaProducts,
   resolveDailyLynaAllowance,
@@ -42,6 +43,7 @@ import {
   generateSevenDayMealPlan,
   markPlannedItemLinkedToDiary,
   regenerateMealPlanDayWithFeedback,
+  removePlannedItemFromMealPlan,
   restorePlannedMealWithFeedback,
   skipPlannedMeal,
   summarizeMealPlanDay,
@@ -1340,6 +1342,311 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
           usedTodayByProductId: {},
         })
       ).toHaveLength(0);
+    });
+
+    it('Lỗi 2 (bổ sung): enforces cumulative per-meal cap across multiple adds in same meal (7yo 1 muỗng/bữa, 0.5+0.5 ok, 3rd 0.5 blocked, delta edit & linked dedup)', () => {
+      const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+      const date = '2026-12-16';
+      const childSummary = computeNutritionPlan(CHILD_7);
+
+      // 1) 7yo logs 1 muỗng in Bữa sáng -> Bữa sáng reaches per-meal max (1/1), Bữa trưa still allows 1 muỗng
+      let childDiary = createDailyDiary(date, CHILD_7, childSummary);
+      childDiary = addMealItemToDiary(
+        childDiary,
+        'breakfast',
+        createMealItemFromLynaProduct({ product: colostrum, servings: 1 }),
+        { allowRapidDuplicate: true }
+      );
+      const usageAfter1 = countCombinedDailyLynaServings({
+        date,
+        productId: colostrum.id,
+        diary: childDiary,
+      });
+      expect(usageAfter1.totalServings).toBe(1);
+      expect(usageAfter1.byMealType.breakfast).toBe(1);
+      expect(usageAfter1.byMealType.lunch ?? 0).toBe(0);
+
+      // Allowance for Bữa sáng -> isMealMaxReached = true, suggested = 0; Bữa trưa -> still suggests 1 muỗng
+      const breakfastAllowance = resolveDailyLynaAllowance(colostrum, 7, 1, 1);
+      expect(breakfastAllowance.isDailyMaxReached).toBe(false);
+      expect(breakfastAllowance.isMealMaxReached).toBe(true);
+      expect(breakfastAllowance.suggestedServingsForNextMeal).toBe(0);
+
+      const lunchAllowance = resolveDailyLynaAllowance(colostrum, 7, 1, 0);
+      expect(lunchAllowance.isDailyMaxReached).toBe(false);
+      expect(lunchAllowance.isMealMaxReached).toBe(false);
+      expect(lunchAllowance.suggestedServingsForNextMeal).toBe(1);
+
+      // Manual attempt to add 0.5 muỗng to Bữa sáng MUST be blocked!
+      const blockedSameMeal = validateLynaServingLimit({
+        product: colostrum,
+        age: 7,
+        requestedServings: 0.5,
+        combinedUsedToday: usageAfter1.totalServings,
+        combinedUsedInMeal: usageAfter1.byMealType.breakfast ?? 0,
+        mealLabel: 'Bữa sáng',
+      });
+      expect(blockedSameMeal.ok).toBe(false);
+      expect(blockedSameMeal.maxAllowedForThisAction).toBe(0);
+
+      // Adding 1 muỗng to Bữa trưa MUST pass!
+      const okOtherMeal = validateLynaServingLimit({
+        product: colostrum,
+        age: 7,
+        requestedServings: 1,
+        combinedUsedToday: usageAfter1.totalServings,
+        combinedUsedInMeal: usageAfter1.byMealType.lunch ?? 0,
+        mealLabel: 'Bữa trưa',
+      });
+      expect(okOtherMeal.ok).toBe(true);
+
+      // 2) Adding 0.5 + 0.5 muỗng in the SAME meal -> first two succeed (1.0/1), third 0.5 blocked!
+      let childPlan = generateSevenDayMealPlan({
+        profile: CHILD_7,
+        planSummary: childSummary,
+        startDate: date,
+        durationDays: 7,
+        allFoods: FOOD_DATABASE_V2,
+        customRecipes: [],
+        preferences: EMPTY_PREFS,
+        repetitionMode: 'variety',
+      }).mealPlan!;
+
+      const addFirstHalf = addLynaProductToPlannedMeal({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        product: colostrum,
+        servings: 0.5,
+        profileAge: 7,
+      });
+      expect(addFirstHalf.ok).toBe(true);
+      childPlan = addFirstHalf.mealPlan;
+
+      const addSecondHalf = addLynaProductToPlannedMeal({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        product: colostrum,
+        servings: 0.5,
+        profileAge: 7,
+      });
+      expect(addSecondHalf.ok).toBe(true);
+      childPlan = addSecondHalf.mealPlan;
+
+      const usedInBreakfast = getCombinedUsedInMealByProductId({
+        date,
+        mealType: 'breakfast',
+        mealPlanDay: childPlan.days[0],
+      });
+      expect(usedInBreakfast[colostrum.id]).toBe(1);
+
+      const addThirdHalf = addLynaProductToPlannedMeal({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        product: colostrum,
+        servings: 0.5,
+        profileAge: 7,
+      });
+      expect(addThirdHalf.ok).toBe(false);
+
+      // Delta edit check: editing one of the two 0.5 items to 1.0 (projected meal = 1.5 > 1.0) MUST fail
+      const editOverMeal = updateLynaProductServingsInMealPlan({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        stableItemId: addSecondHalf.addedItem!.stableItemId,
+        newServings: 1,
+        profileAge: 7,
+      });
+      expect(editOverMeal.ok).toBe(false);
+
+      // Remove second 0.5 item -> editing first 0.5 to 1.0 (delta +0.5, projected meal 1.0) MUST succeed!
+      childPlan = removePlannedItemFromMealPlan({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        stableItemId: addSecondHalf.addedItem!.stableItemId,
+      }).mealPlan;
+      const editDeltaOk = updateLynaProductServingsInMealPlan({
+        mealPlan: childPlan,
+        date,
+        mealType: 'breakfast',
+        stableItemId: addFirstHalf.addedItem!.stableItemId,
+        newServings: 1,
+        profileAge: 7,
+      });
+      expect(editDeltaOk.ok).toBe(true);
+
+      // 3) Linked item dedup in same meal: planned 1.0 linked to actual 0.5 in Diary -> counted ONCE as 0.5 in Bữa sáng!
+      let linkedDiary = createDailyDiary(date, CHILD_7, childSummary);
+      const actualHalf = createMealItemFromLynaProduct({
+        product: colostrum,
+        servings: 0.5,
+        entryMethod: 'planned_confirmed',
+        plannedItemId: addFirstHalf.addedItem!.stableItemId,
+        mealPlanId: editDeltaOk.mealPlan.id,
+      });
+      linkedDiary = addMealItemToDiary(linkedDiary, 'breakfast', actualHalf, {
+        allowRapidDuplicate: true,
+      });
+      const linkedPlan = markPlannedItemLinkedToDiary({
+        mealPlan: editDeltaOk.mealPlan,
+        date,
+        mealType: 'breakfast',
+        stableItemId: addFirstHalf.addedItem!.stableItemId,
+        diaryEntryId: actualHalf.id,
+      });
+      const linkedUsage = countCombinedDailyLynaServings({
+        date,
+        productId: colostrum.id,
+        diary: linkedDiary,
+        mealPlanDay: linkedPlan.days[0],
+      });
+      expect(linkedUsage.totalServings).toBe(0.5);
+      expect(linkedUsage.byMealType.breakfast).toBe(0.5);
+      // Can still add 0.5 more to Bữa sáng (total 1.0/1), but NOT 1.0 (would be 1.5/1)
+      expect(
+        validateLynaServingLimit({
+          product: colostrum,
+          age: 7,
+          requestedServings: 0.5,
+          combinedUsedToday: linkedUsage.totalServings,
+          combinedUsedInMeal: linkedUsage.byMealType.breakfast ?? 0,
+        }).ok
+      ).toBe(true);
+      expect(
+        validateLynaServingLimit({
+          product: colostrum,
+          age: 7,
+          requestedServings: 1,
+          combinedUsedToday: linkedUsage.totalServings,
+          combinedUsedInMeal: linkedUsage.byMealType.breakfast ?? 0,
+        }).ok
+      ).toBe(false);
+    });
+
+    it('Lỗi 4 (bổ sung): blocks restoring skipped meal if combined daily total would exceed cap (4.5/3), preserves skipped meal, and allows restore after reducing 1.5 muỗng', () => {
+      const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+      const date = '2026-12-16';
+      const planSummary = computeNutritionPlan(MALE_28);
+
+      let plan = generateSevenDayMealPlan({
+        profile: MALE_28,
+        planSummary,
+        startDate: date,
+        durationDays: 7,
+        allFoods: FOOD_DATABASE_V2,
+        customRecipes: [],
+        preferences: EMPTY_PREFS,
+        repetitionMode: 'variety',
+      }).mealPlan!;
+
+      // 1) Adult logs 1.5 muỗng in Diary (Bữa sáng) + plans 1.5 muỗng in Bữa trưa -> combined 3/3
+      let diary = createDailyDiary(date, MALE_28, planSummary);
+      diary = addMealItemToDiary(
+        diary,
+        'breakfast',
+        createMealItemFromLynaProduct({ product: colostrum, servings: 1.5 }),
+        { allowRapidDuplicate: true }
+      );
+      const addLunch = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date,
+        mealType: 'lunch',
+        product: colostrum,
+        servings: 1.5,
+        profileAge: 28,
+        diaryForDate: diary,
+      });
+      expect(addLunch.ok).toBe(true);
+      plan = addLunch.mealPlan;
+      const lunchItemCountBeforeSkip = plan.days[0].meals.find((m) => m.mealType === 'lunch')!.items.length;
+
+      // 2) Skip Bữa trưa -> remaining becomes 1.5/3
+      plan = skipPlannedMeal({ mealPlan: plan, date, mealType: 'lunch' });
+      const afterSkipUsage = countCombinedDailyLynaServings({
+        date,
+        productId: colostrum.id,
+        diary,
+        mealPlanDay: plan.days[0],
+      });
+      expect(afterSkipUsage.totalServings).toBe(1.5);
+
+      // 3) Add 1.5 muỗng to Bữa tối -> combined becomes 3/3
+      const addDinner = addLynaProductToPlannedMeal({
+        mealPlan: plan,
+        date,
+        mealType: 'dinner',
+        product: colostrum,
+        servings: 1.5,
+        profileAge: 28,
+        diaryForDate: diary,
+      });
+      expect(addDinner.ok).toBe(true);
+      plan = addDinner.mealPlan;
+      const dinnerLynaId = addDinner.addedItem!.stableItemId;
+
+      // 4) Attempt to restore Bữa trưa -> MUST be blocked (would be 4.5/3 -> excess 1.5 muỗng)!
+      const blockedRestore = restorePlannedMealWithFeedback({
+        mealPlan: plan,
+        date,
+        mealType: 'lunch',
+        allFoods: FOOD_DATABASE_V2,
+        preferences: EMPTY_PREFS,
+        profileAge: 28,
+        diaryForDate: diary,
+      });
+      expect(blockedRestore.ok).toBe(false);
+      expect(blockedRestore.blockedByLynaLimit).toBe(true);
+      expect(blockedRestore.error).toContain('4,5/3');
+      expect(blockedRestore.error).toContain('1,5');
+      // Bữa trưa MUST stay skipped with all saved items intact!
+      const lunchStillSkipped = blockedRestore.mealPlan.days[0].meals.find((m) => m.mealType === 'lunch')!;
+      expect(lunchStillSkipped.status).toBe('skipped');
+      expect(lunchStillSkipped.items).toHaveLength(lunchItemCountBeforeSkip);
+      expect(
+        countCombinedDailyLynaServings({
+          date,
+          productId: colostrum.id,
+          diary,
+          mealPlanDay: blockedRestore.mealPlan.days[0],
+        }).totalServings
+      ).toBe(3);
+
+      // 5) Remove 1.5 muỗng from Bữa tối -> retry restore Bữa trưa -> MUST succeed!
+      const removeDinnerRes = removePlannedItemFromMealPlan({
+        mealPlan: plan,
+        date,
+        mealType: 'dinner',
+        stableItemId: dinnerLynaId,
+      });
+      expect(removeDinnerRes.ok).toBe(true);
+      plan = removeDinnerRes.mealPlan;
+
+      const okRestore = restorePlannedMealWithFeedback({
+        mealPlan: plan,
+        date,
+        mealType: 'lunch',
+        allFoods: FOOD_DATABASE_V2,
+        preferences: EMPTY_PREFS,
+        profileAge: 28,
+        diaryForDate: diary,
+      });
+      expect(okRestore.ok).toBe(true);
+      const lunchRestored = okRestore.mealPlan.days[0].meals.find((m) => m.mealType === 'lunch')!;
+      expect(lunchRestored.status).toBe('active');
+      const finalUsage = countCombinedDailyLynaServings({
+        date,
+        productId: colostrum.id,
+        diary,
+        mealPlanDay: okRestore.mealPlan.days[0],
+      });
+      expect(finalUsage.diaryLoggedServings).toBe(1.5);
+      expect(finalUsage.unlinkedPlannedServings).toBe(1.5);
+      expect(finalUsage.totalServings).toBe(3);
+      expect(resolveDailyLynaAllowance(colostrum, 28, finalUsage.totalServings).isDailyMaxReached).toBe(true);
     });
   });
 });

@@ -18,6 +18,7 @@ import {
   createDailyDiary,
   createMealItemFromFood,
   duplicateMealItemInDiary,
+  MEAL_TYPE_LABELS,
   removeMealItemFromDiary,
   removePlannedItemFromMeal,
   replaceMealItemInDiary,
@@ -601,6 +602,8 @@ export function useFoodDiary(
         age: profile.age,
         requestedServings: params.servings,
         combinedUsedToday: combinedUsage.totalServings,
+        combinedUsedInMeal: combinedUsage.byMealType[params.mealType] ?? 0,
+        mealLabel: MEAL_TYPE_LABELS[params.mealType],
       });
       if (!limitCheck.ok) {
         return {
@@ -717,6 +720,9 @@ export function useFoodDiary(
           requestedServings: newServings,
           combinedUsedToday: combinedUsage.totalServings,
           existingItemContributionInCombined: targetItem.lynaProductSnapshot.servings,
+          combinedUsedInMeal: combinedUsage.byMealType[mealType] ?? 0,
+          existingItemContributionInMeal: targetItem.lynaProductSnapshot.servings,
+          mealLabel: MEAL_TYPE_LABELS[mealType],
         });
         if (!limitCheck.ok) {
           return {
@@ -1120,11 +1126,37 @@ export function useFoodDiary(
   const duplicateItem = useCallback(
     (mealType: MealTypeId, itemId: string) => {
       if (isFutureDateString(selectedDate, appSettings.timezone)) return;
+      const curDiary = diariesRef.current[selectedDate] ?? activeDiary;
+      const meal = curDiary.meals.find((m) => m.mealType === mealType);
+      const source = meal?.items.find((it) => it.id === itemId);
+      if (source?.lynaProductSnapshot) {
+        const prod = getLynaProductById(source.foodId);
+        if (prod) {
+          const mealPlanDay = mealPlanRef.current?.days.find((d) => d.date === selectedDate) ?? null;
+          const combinedUsage = countCombinedDailyLynaServings({
+            date: selectedDate,
+            productId: prod.id,
+            diary: curDiary,
+            mealPlanDay,
+          });
+          const limitCheck = validateLynaServingLimit({
+            product: prod,
+            age: profile.age,
+            requestedServings: source.lynaProductSnapshot.servings,
+            combinedUsedToday: combinedUsage.totalServings,
+            combinedUsedInMeal: combinedUsage.byMealType[mealType] ?? 0,
+            mealLabel: MEAL_TYPE_LABELS[mealType],
+          });
+          if (!limitCheck.ok) {
+            return;
+          }
+        }
+      }
       mutateSelectedDiary(selectedDate, (base) =>
         duplicateMealItemInDiary(base, mealType, itemId)
       );
     },
-    [selectedDate, appSettings.timezone, mutateSelectedDiary]
+    [selectedDate, appSettings.timezone, activeDiary, profile.age, mutateSelectedDiary]
   );
 
   const skipMeal = useCallback(
@@ -1761,30 +1793,47 @@ export function useFoodDiary(
     (
       date: string,
       mealType: MealTypeId
-    ): { removedItems: RemovedRestoredItemNotice[]; remainingCount: number } => {
+    ): {
+      ok: boolean;
+      error?: string;
+      removedItems: RemovedRestoredItemNotice[];
+      remainingCount: number;
+    } => {
       const prev = mealPlanRef.current;
-      if (!prev) return { removedItems: [], remainingCount: 0 };
-      const { mealPlan: next, removedItems, restoredMeal } =
-        restorePlannedMealWithFeedbackEngine({
-          mealPlan: prev,
-          date,
-          mealType,
-          allFoods,
-          customRecipes,
-          preferences,
-        });
-      const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
+      if (!prev) {
+        return { ok: false, error: 'Chưa có thực đơn.', removedItems: [], remainingCount: 0 };
+      }
+      const res = restorePlannedMealWithFeedbackEngine({
+        mealPlan: prev,
+        date,
+        mealType,
+        allFoods,
+        customRecipes,
+        preferences,
+        profileAge: profile.age,
+        diaryForDate: diariesRef.current[date] ?? null,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: res.error,
+          removedItems: [],
+          remainingCount: 0,
+        };
+      }
+      const reconciled = reconcileMealPlanWithDiaries(res.mealPlan, diariesRef.current);
       if (reconciled) {
         saveMealPlan(reconciled);
         mealPlanRef.current = reconciled;
         setMealPlan(reconciled);
       }
       return {
-        removedItems,
-        remainingCount: restoredMeal?.items.length ?? 0,
+        ok: true,
+        removedItems: res.removedItems,
+        remainingCount: res.restoredMeal?.items.length ?? 0,
       };
     },
-    [allFoods, customRecipes, preferences]
+    [allFoods, customRecipes, preferences, profile.age]
   );
 
   const changeMealPlanDayRedistribution = useCallback(
@@ -1941,6 +1990,9 @@ export function useFoodDiary(
           requestedServings: actualServings,
           combinedUsedToday: combinedUsage.totalServings,
           existingItemContributionInCombined: existingPlannedContribution,
+          combinedUsedInMeal: combinedUsage.byMealType[params.mealType] ?? 0,
+          existingItemContributionInMeal: existingPlannedContribution,
+          mealLabel: meal.label,
         });
         if (!limitCheck.ok) {
           return {

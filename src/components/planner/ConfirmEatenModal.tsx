@@ -128,6 +128,9 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
         requestedServings: actualServings,
         combinedUsedToday: Math.round((combined.totalServings + prevExtra) * 100) / 100,
         existingItemContributionInCombined: it.lynaProductSnapshot.servings ?? 0,
+        combinedUsedInMeal: Math.round(((combined.byMealType[mealType] ?? 0) + prevExtra) * 100) / 100,
+        existingItemContributionInMeal: it.lynaProductSnapshot.servings ?? 0,
+        mealLabel,
       });
       lynaValidationById[it.stableItemId] = check;
       const delta = actualServings - (it.lynaProductSnapshot.servings ?? 0);

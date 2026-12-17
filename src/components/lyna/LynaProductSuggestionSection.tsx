@@ -38,6 +38,8 @@ interface LynaProductSuggestionSectionProps {
   disabledReason?: string | null;
   /** Daily already-added servings per product ID (used to split doses & auto-hide once daily max is reached) */
   usedTodayByProductId?: Partial<Record<LynaProductId, number>>;
+  /** Already-added servings in THIS specific meal per product ID (enforces cumulative per-meal cap) */
+  usedInMealByProductId?: Partial<Record<LynaProductId, number>>;
   /** Optional deficit-based micronutrient recommendations (used on MicronutrientsPage) */
   micronutrientRecommendations?: LynaMicronutrientRecommendation[] | null;
   sectionTitle?: string;
@@ -57,6 +59,7 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
   disabled = false,
   disabledReason = null,
   usedTodayByProductId = {},
+  usedInMealByProductId = {},
   micronutrientRecommendations = null,
   sectionTitle = 'Gợi ý sản phẩm Lyna',
   sectionSubtitle,
@@ -85,17 +88,22 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
     : visibleCatalogProducts
         .map((product) => {
           const used = usedTodayByProductId[product.id] ?? 0;
-          const allowance = resolveDailyLynaAllowance(product, profile.age, used);
-          if (!allowance.eligibleByAge || allowance.isDailyMaxReached) {
+          const usedInMeal = usedInMealByProductId[product.id] ?? 0;
+          const allowance = resolveDailyLynaAllowance(product, profile.age, used, usedInMeal);
+          if (!allowance.eligibleByAge || allowance.isDailyMaxReached || allowance.isMealMaxReached) {
             return null;
           }
+          const mealRemPart =
+            usedInMeal > 0
+              ? ` · Còn ${allowance.remainingInMealServings.toLocaleString('vi-VN')}/${allowance.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort} cho ${mealLabel ?? 'bữa này'}`
+              : '';
           const subtitle =
             product.productRole === 'omega3_supplement'
               ? allowance.usedTodayServings === 0
                 ? `Mặc định 2 viên/lần theo nhãn (có thể tự chọn chia 1 viên/bữa × 2 bữa)`
                 : `Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} viên trong ngày (đã có ${allowance.usedTodayServings.toLocaleString('vi-VN')} viên ở bữa khác)`
               : mealLabel
-              ? `Bổ sung phù hợp cho ${mealLabel} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`
+              ? `Bổ sung phù hợp cho ${mealLabel}${mealRemPart} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`
               : `${allowance.doseDescription} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`;
           return {
             product,
@@ -109,12 +117,45 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
 
   const reachedMaxCount = !isMicroDeficitMode
     ? visibleCatalogProducts.filter((p) => {
-        const a = resolveDailyLynaAllowance(p, profile.age, usedTodayByProductId[p.id] ?? 0);
+        const a = resolveDailyLynaAllowance(
+          p,
+          profile.age,
+          usedTodayByProductId[p.id] ?? 0,
+          usedInMealByProductId[p.id] ?? 0
+        );
         return a.eligibleByAge && a.isDailyMaxReached;
       }).length
     : 0;
 
-  // If in meal planner compact mode and EVERY eligible product already reached daily max (and none hidden), hide cards cleanly!
+  const reachedMealOnlyMaxCount = !isMicroDeficitMode
+    ? visibleCatalogProducts.filter((p) => {
+        const a = resolveDailyLynaAllowance(
+          p,
+          profile.age,
+          usedTodayByProductId[p.id] ?? 0,
+          usedInMealByProductId[p.id] ?? 0
+        );
+        return a.eligibleByAge && !a.isDailyMaxReached && a.isMealMaxReached;
+      }).length
+    : 0;
+
+  // If EVERY eligible product already reached THIS meal's max (while some still have daily quota for other meals)
+  if (!isMicroDeficitMode && cards.length === 0 && reachedMealOnlyMaxCount > 0 && hiddenCount === 0) {
+    return (
+      <div
+        className="rounded-xl border border-[#176B57]/20 bg-[#F3F8F6] px-3 py-2 flex items-center gap-2 text-[11px] text-[#176B57]"
+        data-testid="lyna-suggestion-meal-max-reached"
+      >
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <span>
+          {mealLabel ?? 'Bữa này'} đã đạt mức tối đa mỗi bữa cho các sản phẩm Lyna phù hợp độ tuổi.
+          Bạn có thể chọn bữa khác nếu vẫn còn hạn mức trong ngày.
+        </span>
+      </div>
+    );
+  }
+
+  // If EVERY eligible product already reached daily max (and none hidden), hide cards cleanly!
   if (!isMicroDeficitMode && cards.length === 0 && reachedMaxCount > 0 && hiddenCount === 0) {
     return (
       <div

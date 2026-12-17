@@ -323,7 +323,13 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         diary: activeDiary,
         mealPlanDay: mealPlanDayForDate,
       })
-    : { totalServings: 0, diaryLoggedServings: 0, unlinkedPlannedServings: 0, mealLabels: [] };
+    : {
+        totalServings: 0,
+        diaryLoggedServings: 0,
+        unlinkedPlannedServings: 0,
+        mealLabels: [],
+        byMealType: {},
+      };
 
   const usedTodayByProductId = useMemo(
     () =>
@@ -2468,6 +2474,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
           currentDayFattyAcids={dailyFattyAcids}
           existingSameDayServings={lynaSameDayUsage.totalServings}
           existingSameDayMealLabels={lynaSameDayUsage.mealLabels}
+          existingUsedByMealType={lynaSameDayUsage.byMealType}
           profile={profile}
           preferences={preferences}
           isDateFuture={isSelectedDateFuture}

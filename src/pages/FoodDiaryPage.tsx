@@ -15,6 +15,7 @@ import { DailyDiarySummary, MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
 import {
   countCombinedDailyLynaServings,
+  getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
   resolveDailyLynaAllowance,
   summarizeDailyFattyAcidsFromDiary,
@@ -336,7 +337,26 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         diary: activeDiary,
         mealPlanDay: mealPlanDayForDate,
       })
-    : { totalServings: 0, diaryLoggedServings: 0, unlinkedPlannedServings: 0, mealLabels: [] };
+    : {
+        totalServings: 0,
+        diaryLoggedServings: 0,
+        unlinkedPlannedServings: 0,
+        mealLabels: [],
+        byMealType: {},
+      };
+
+  const combinedUsedInPickerMeal = useMemo(
+    () =>
+      lynaPickerMeal
+        ? getCombinedUsedInMealByProductId({
+            date: selectedDate,
+            mealType: lynaPickerMeal,
+            diary: activeDiary,
+            mealPlanDay: mealPlanDayForDate,
+          })
+        : null,
+    [lynaPickerMeal, selectedDate, activeDiary, mealPlanDayForDate]
+  );
 
   return (
     <div className="space-y-6 pb-14 lg:pb-0">
@@ -841,8 +861,17 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
             <div className="space-y-2">
               {LYNA_PRODUCTS.map((prod) => {
                 const usedToday = combinedUsedTodayByProductId[prod.id] ?? 0;
-                const allowance = resolveDailyLynaAllowance(prod, profile.age, usedToday);
-                const blockedByLimit = !allowance.eligibleByAge || allowance.isDailyMaxReached;
+                const usedInMeal = combinedUsedInPickerMeal?.[prod.id] ?? 0;
+                const allowance = resolveDailyLynaAllowance(
+                  prod,
+                  profile.age,
+                  usedToday,
+                  usedInMeal
+                );
+                const blockedByLimit =
+                  !allowance.eligibleByAge ||
+                  allowance.isDailyMaxReached ||
+                  allowance.isMealMaxReached;
                 return (
                   <div
                     key={prod.id}
@@ -865,7 +894,9 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                             ? allowance.doseDescription
                             : allowance.isDailyMaxReached
                             ? `Đã đủ ${allowance.usedTodayServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort}/ngày`
-                            : `Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} trong ngày · Mặc định ${allowance.suggestedServingsForNextMeal.toLocaleString('vi-VN')} ${prod.servingUnitShort}/lần`}
+                            : allowance.isMealMaxReached
+                            ? `Đã đủ ${allowance.usedInMealServings.toLocaleString('vi-VN')}/${allowance.perDoseServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} cho ${MEAL_TYPE_LABELS[lynaPickerMeal]} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} cho bữa khác`
+                            : `Còn ${allowance.remainingInMealServings.toLocaleString('vi-VN')}/${allowance.perDoseServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} cho bữa này · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort}/ngày`}
                         </p>
                       </div>
                     </div>
@@ -899,6 +930,8 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
                           ? 'Chưa phù hợp tuổi'
                           : allowance.isDailyMaxReached
                           ? 'Đã đủ ngày'
+                          : allowance.isMealMaxReached
+                          ? 'Đã đủ bữa này'
                           : 'Chọn'}
                       </button>
                     </div>
@@ -939,6 +972,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         currentDayFattyAcids={diaryFattyAcids}
         existingSameDayServings={lynaSameDayUsage.totalServings}
         existingSameDayMealLabels={lynaSameDayUsage.mealLabels}
+        existingUsedByMealType={lynaSameDayUsage.byMealType}
         profile={profile}
         preferences={preferences}
         isDateFuture={isSelectedDateFuture}

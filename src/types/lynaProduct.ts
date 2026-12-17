@@ -1,3 +1,4 @@
+import { MealTypeId } from './diary';
 import { MicronutrientId } from './micronutrients';
 
 export type LynaProductId =
@@ -223,8 +224,11 @@ export interface LynaDailyAllowance {
   maxDailyServings: number;
   usedTodayServings: number;
   remainingServings: number;
+  usedInMealServings: number;
+  remainingInMealServings: number;
   suggestedServingsForNextMeal: number;
   isDailyMaxReached: boolean;
+  isMealMaxReached: boolean;
   doseDescription: string;
 }
 
@@ -233,6 +237,8 @@ export interface CombinedDailyLynaUsage {
   diaryLoggedServings: number;
   unlinkedPlannedServings: number;
   mealLabels: string[];
+  /** Combined servings per mealType (Diary actuals + unlinked active MealPlan items; linked items counted ONCE) */
+  byMealType: Partial<Record<MealTypeId, number>>;
 }
 
 export interface LynaServingLimitValidation {
@@ -243,8 +249,11 @@ export interface LynaServingLimitValidation {
   maxDaily: number;
   otherItemsUsed: number;
   remainingForThisAction: number;
+  otherItemsUsedInMeal: number;
+  remainingInMealForThisAction: number;
   maxAllowedForThisAction: number;
   projectedDailyTotal: number;
+  projectedMealTotal: number;
 }
 
 export type MicronutrientDeficitStateId =

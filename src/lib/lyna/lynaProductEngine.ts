@@ -6,7 +6,7 @@ import {
   MICRONUTRIENT_DEFINITION_MAP,
   MICRONUTRIENT_DEFINITIONS,
 } from '../../data/micronutrientDefinitions';
-import { DailyDiary, EntryMethod, MealItem, UserFoodPreferences } from '../../types/diary';
+import { DailyDiary, EntryMethod, MealItem, MealTypeId, UserFoodPreferences } from '../../types/diary';
 import { NutrientValues } from '../../types/food';
 import {
   CombinedDailyLynaUsage,
@@ -111,9 +111,10 @@ export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): Lyna
 }
 
 /**
- * Validates a requested serving count against BOTH per-meal limit and daily maximum cap.
- * When editing an existing item, pass `existingItemContributionInCombined` so ONLY the delta
- * (`requestedServings - existingItemContributionInCombined`) is added to the daily total.
+ * Validates a requested serving count against BOTH cumulative per-meal limit and daily maximum cap.
+ * - Counts total servings of the product in the SAME meal (even across multiple confirmations).
+ * - When editing an existing item, pass `existingItemContributionInCombined` (and optionally
+ *   `existingItemContributionInMeal`) so ONLY the delta is added to meal and daily totals.
  */
 export function validateLynaServingLimit(params: {
   product: LynaProduct;
@@ -121,6 +122,9 @@ export function validateLynaServingLimit(params: {
   requestedServings: number;
   combinedUsedToday: number;
   existingItemContributionInCombined?: number;
+  combinedUsedInMeal?: number;
+  existingItemContributionInMeal?: number;
+  mealLabel?: string;
 }): LynaServingLimitValidation {
   const {
     product,
@@ -128,6 +132,9 @@ export function validateLynaServingLimit(params: {
     requestedServings,
     combinedUsedToday,
     existingItemContributionInCombined = 0,
+    combinedUsedInMeal = 0,
+    existingItemContributionInMeal,
+    mealLabel,
   } = params;
   const rule = getAgeBasedLynaDoseRule(product, age);
   const safeReq = Number.isFinite(requestedServings) ? r2(requestedServings) : 0;
@@ -135,10 +142,21 @@ export function validateLynaServingLimit(params: {
   const remainingForThisAction = rule.eligibleByAge
     ? Math.max(0, r2(rule.maxDailyServings - otherItemsUsed))
     : 0;
+  const mealExistingContrib =
+    existingItemContributionInMeal !== undefined
+      ? existingItemContributionInMeal
+      : combinedUsedInMeal > 0
+      ? Math.min(combinedUsedInMeal, existingItemContributionInCombined)
+      : 0;
+  const otherItemsUsedInMeal = Math.max(0, r2(combinedUsedInMeal - mealExistingContrib));
+  const remainingInMealForThisAction = rule.eligibleByAge
+    ? Math.max(0, r2(rule.perDoseServings - otherItemsUsedInMeal))
+    : 0;
   const maxAllowedForThisAction = rule.eligibleByAge
-    ? Math.max(0, r2(Math.min(rule.perDoseServings, remainingForThisAction)))
+    ? Math.max(0, r2(Math.min(remainingInMealForThisAction, remainingForThisAction)))
     : 0;
   const projectedDailyTotal = r2(otherItemsUsed + Math.max(0, safeReq));
+  const projectedMealTotal = r2(otherItemsUsedInMeal + Math.max(0, safeReq));
 
   if (!rule.eligibleByAge) {
     return {
@@ -149,8 +167,11 @@ export function validateLynaServingLimit(params: {
       maxDaily: 0,
       otherItemsUsed,
       remainingForThisAction: 0,
+      otherItemsUsedInMeal,
+      remainingInMealForThisAction: 0,
       maxAllowedForThisAction: 0,
       projectedDailyTotal,
+      projectedMealTotal,
     };
   }
 
@@ -163,22 +184,37 @@ export function validateLynaServingLimit(params: {
       maxDaily: rule.maxDailyServings,
       otherItemsUsed,
       remainingForThisAction,
+      otherItemsUsedInMeal,
+      remainingInMealForThisAction,
       maxAllowedForThisAction,
       projectedDailyTotal,
+      projectedMealTotal,
     };
   }
 
-  if (safeReq > rule.perDoseServings + 0.001) {
+  if (projectedMealTotal > rule.perDoseServings + 0.001) {
+    const mealName = mealLabel ?? 'Bữa này';
+    let mealErr: string;
+    if (otherItemsUsedInMeal > 0 && remainingInMealForThisAction < product.minServings - 0.001) {
+      mealErr = `${mealName} đã đủ giới hạn tối đa ${rule.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/bữa cho độ tuổi ${age} tuổi (hiện có ${otherItemsUsedInMeal.toLocaleString('vi-VN')}/${rule.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort}). Hãy chọn bữa khác nếu còn hạn mức ngày.`;
+    } else if (otherItemsUsedInMeal > 0) {
+      mealErr = `Vượt giới hạn tối đa ${rule.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/bữa cho độ tuổi ${age} tuổi (${mealName} đã có ${otherItemsUsedInMeal.toLocaleString('vi-VN')} ${product.servingUnitShort}, chỉ có thể thêm tối đa ${remainingInMealForThisAction.toLocaleString('vi-VN')} ${product.servingUnitShort}).`;
+    } else {
+      mealErr = `Vượt giới hạn mỗi lần cho độ tuổi ${age} tuổi (tối đa ${rule.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/lần).`;
+    }
     return {
       ok: false,
-      error: `Vượt giới hạn mỗi lần cho độ tuổi ${age} tuổi (tối đa ${rule.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/lần).`,
+      error: mealErr,
       eligibleByAge: true,
       maxPerMeal: rule.perDoseServings,
       maxDaily: rule.maxDailyServings,
       otherItemsUsed,
       remainingForThisAction,
+      otherItemsUsedInMeal,
+      remainingInMealForThisAction,
       maxAllowedForThisAction,
       projectedDailyTotal,
+      projectedMealTotal,
     };
   }
 
@@ -194,8 +230,11 @@ export function validateLynaServingLimit(params: {
       maxDaily: rule.maxDailyServings,
       otherItemsUsed,
       remainingForThisAction,
+      otherItemsUsedInMeal,
+      remainingInMealForThisAction,
       maxAllowedForThisAction,
       projectedDailyTotal,
+      projectedMealTotal,
     };
   }
 
@@ -207,44 +246,61 @@ export function validateLynaServingLimit(params: {
     maxDaily: rule.maxDailyServings,
     otherItemsUsed,
     remainingForThisAction,
+    otherItemsUsedInMeal,
+    remainingInMealForThisAction,
     maxAllowedForThisAction,
     projectedDailyTotal,
+    projectedMealTotal,
   };
 }
 
 /**
- * Computes remaining daily allowance and next-meal suggested dose for a product on a given day.
- * When `usedTodayServings >= maxDailyServings`, `isDailyMaxReached = true` so subsequent meals
- * in that day will NOT keep suggesting the product.
+ * Computes remaining daily & per-meal allowance and next-meal suggested dose for a product.
+ * - When `usedTodayServings >= maxDailyServings`, `isDailyMaxReached = true`.
+ * - When `usedInMealServings >= perDoseServings`, `isMealMaxReached = true` so this meal stops suggesting it
+ *   while other meals on the same day can still suggest within remaining daily cap.
  */
 export function resolveDailyLynaAllowance(
   product: LynaProduct,
   age: number,
-  usedTodayServings: number
+  usedTodayServings: number,
+  usedInMealServings = 0
 ): LynaDailyAllowance {
   const rule = getAgeBasedLynaDoseRule(product, age);
   const safeUsed = Number.isFinite(usedTodayServings) && usedTodayServings > 0 ? r2(usedTodayServings) : 0;
+  const safeUsedInMeal =
+    Number.isFinite(usedInMealServings) && usedInMealServings > 0 ? r2(usedInMealServings) : 0;
   if (!rule.eligibleByAge) {
     return {
       ...rule,
       usedTodayServings: safeUsed,
       remainingServings: 0,
+      usedInMealServings: safeUsedInMeal,
+      remainingInMealServings: 0,
       suggestedServingsForNextMeal: 0,
       isDailyMaxReached: true,
+      isMealMaxReached: true,
     };
   }
   const remaining = Math.max(0, r2(rule.maxDailyServings - safeUsed));
+  const remainingInMeal = Math.max(0, r2(rule.perDoseServings - safeUsedInMeal));
   const isDailyMaxReached = remaining < product.minServings - 0.001;
-  const suggested = isDailyMaxReached
-    ? 0
-    : r2(Math.min(rule.perDoseServings, remaining));
+  const isMealMaxReached = remainingInMeal < product.minServings - 0.001;
+  const effectiveRemaining = Math.min(remaining, remainingInMeal);
+  const suggested =
+    isDailyMaxReached || isMealMaxReached
+      ? 0
+      : r2(Math.min(rule.perDoseServings, effectiveRemaining));
 
   return {
     ...rule,
     usedTodayServings: safeUsed,
     remainingServings: remaining,
+    usedInMealServings: safeUsedInMeal,
+    remainingInMealServings: remainingInMeal,
     suggestedServingsForNextMeal: suggested,
     isDailyMaxReached,
+    isMealMaxReached,
   };
 }
 
@@ -828,6 +884,7 @@ export function countCombinedDailyLynaServings(params: {
   let diaryLoggedServings = 0;
   let unlinkedPlannedServings = 0;
   const mealLabels: string[] = [];
+  const byMealType: Partial<Record<MealTypeId, number>> = {};
   const loggedEntryIds = new Set<string>();
   const loggedPlannedItemIds = new Set<string>();
 
@@ -842,6 +899,7 @@ export function countCombinedDailyLynaServings(params: {
       }
       if (mealTotal > 0) {
         diaryLoggedServings += mealTotal;
+        byMealType[meal.mealType] = r2((byMealType[meal.mealType] ?? 0) + mealTotal);
         mealLabels.push(`Nhật ký · ${meal.label} (${r2(mealTotal)})`);
       }
     }
@@ -863,6 +921,7 @@ export function countCombinedDailyLynaServings(params: {
       }
       if (mealUnlinkedTotal > 0) {
         unlinkedPlannedServings += mealUnlinkedTotal;
+        byMealType[meal.mealType] = r2((byMealType[meal.mealType] ?? 0) + mealUnlinkedTotal);
         mealLabels.push(`Thực đơn · ${meal.label} (${r2(mealUnlinkedTotal)})`);
       }
     }
@@ -873,6 +932,7 @@ export function countCombinedDailyLynaServings(params: {
     diaryLoggedServings: r2(diaryLoggedServings),
     unlinkedPlannedServings: r2(unlinkedPlannedServings),
     mealLabels,
+    byMealType,
   };
 }
 
@@ -889,6 +949,25 @@ export function getCombinedUsedTodayByProductId(params: {
       diary: params.diary,
       mealPlanDay: params.mealPlanDay,
     }).totalServings;
+  }
+  return result;
+}
+
+export function getCombinedUsedInMealByProductId(params: {
+  date: string;
+  mealType: MealTypeId;
+  diary?: DailyDiary | null;
+  mealPlanDay?: MealPlanDay | null;
+}): Record<LynaProductId, number> {
+  const result = {} as Record<LynaProductId, number>;
+  for (const prod of LYNA_PRODUCTS) {
+    const usage = countCombinedDailyLynaServings({
+      date: params.date,
+      productId: prod.id,
+      diary: params.diary,
+      mealPlanDay: params.mealPlanDay,
+    });
+    result[prod.id] = usage.byMealType[params.mealType] ?? 0;
   }
   return result;
 }

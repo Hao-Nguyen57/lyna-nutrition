@@ -44,6 +44,8 @@ interface LynaProductPreviewModalProps {
   currentDayFattyAcids?: DailyFattyAcidsSummary | null;
   existingSameDayServings: number;
   existingSameDayMealLabels: string[];
+  /** Combined already-used servings per mealType on the same date (Diary actuals + unlinked active MealPlan) */
+  existingUsedByMealType?: Partial<Record<MealTypeId, number>>;
   /** When editing an existing item, pass its current contribution to combined daily total so only delta counts */
   existingItemContributionInCombined?: number;
   profile: UserProfile;
@@ -79,6 +81,7 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   currentDayFattyAcids,
   existingSameDayServings,
   existingSameDayMealLabels,
+  existingUsedByMealType,
   existingItemContributionInCombined = 0,
   profile,
   preferences,
@@ -96,15 +99,24 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   useEffect(() => {
     if (isOpen && product) {
       const rule = getAgeBasedLynaDoseRule(product, profile.age);
+      const editContrib = mode === 'planner_edit' ? existingItemContributionInCombined : 0;
       const otherUsed = Math.max(
         0,
-        Math.round((existingSameDayServings - existingItemContributionInCombined) * 100) / 100
+        Math.round((existingSameDayServings - editContrib) * 100) / 100
+      );
+      const usedInInitialMeal = existingUsedByMealType?.[initialMealType] ?? 0;
+      const otherUsedInMeal = Math.max(
+        0,
+        Math.round((usedInInitialMeal - editContrib) * 100) / 100
       );
       const remainingForAction = rule.eligibleByAge
         ? Math.max(0, Math.round((rule.maxDailyServings - otherUsed) * 100) / 100)
         : 0;
+      const remainingInMeal = rule.eligibleByAge
+        ? Math.max(0, Math.round((rule.perDoseServings - otherUsedInMeal) * 100) / 100)
+        : 0;
       const maxAllowedNow = rule.eligibleByAge
-        ? Math.max(0, Math.round(Math.min(rule.perDoseServings, remainingForAction) * 100) / 100)
+        ? Math.max(0, Math.round(Math.min(remainingInMeal, remainingForAction) * 100) / 100)
         : 0;
 
       const rawDefault =
@@ -134,10 +146,12 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
   }, [
     isOpen,
     product,
+    mode,
     initialMealType,
     initialServings,
     profile.age,
     existingSameDayServings,
+    existingUsedByMealType,
     existingItemContributionInCombined,
   ]);
 
@@ -225,13 +239,21 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
     deltaF !== null ? r1(Math.max(0, (currentDayTotals.fatG ?? 0) + deltaF)) : currentDayTotals.fatG;
 
   const ageDoseRule = getAgeBasedLynaDoseRule(product, profile.age);
+  const usedInSelectedMeal = existingUsedByMealType?.[selectedMealType] ?? 0;
+  const editContribDaily = mode === 'planner_edit' ? existingItemContributionInCombined : 0;
+  const editContribInMeal =
+    mode === 'planner_edit' && selectedMealType === initialMealType
+      ? existingItemContributionInCombined
+      : 0;
   const limitCheck = validateLynaServingLimit({
     product,
     age: profile.age,
     requestedServings: servings,
     combinedUsedToday: existingSameDayServings,
-    existingItemContributionInCombined:
-      mode === 'planner_edit' ? existingItemContributionInCombined : 0,
+    existingItemContributionInCombined: editContribDaily,
+    combinedUsedInMeal: usedInSelectedMeal,
+    existingItemContributionInMeal: editContribInMeal,
+    mealLabel: selectedMealObj?.label ?? MEAL_TYPE_LABELS[selectedMealType],
   });
   const effectiveMaxDaily = limitCheck.maxDaily;
   const maxAllowedForInput = Math.max(product.minServings, limitCheck.maxAllowedForThisAction);
@@ -392,8 +414,25 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                 id="lyna-preview-meal-select"
                 value={selectedMealType}
                 onChange={(e) => {
-                  setSelectedMealType(e.target.value as MealTypeId);
+                  const nextMeal = e.target.value as MealTypeId;
+                  setSelectedMealType(nextMeal);
                   setErrorMsg(null);
+                  const nextMealUsed = existingUsedByMealType?.[nextMeal] ?? 0;
+                  const nextCheck = validateLynaServingLimit({
+                    product,
+                    age: profile.age,
+                    requestedServings: servings,
+                    combinedUsedToday: existingSameDayServings,
+                    existingItemContributionInCombined: 0,
+                    combinedUsedInMeal: nextMealUsed,
+                    existingItemContributionInMeal: 0,
+                  });
+                  if (
+                    nextCheck.maxAllowedForThisAction >= product.minServings &&
+                    servings > nextCheck.maxAllowedForThisAction
+                  ) {
+                    setServings(nextCheck.maxAllowedForThisAction);
+                  }
                 }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800"
               >
