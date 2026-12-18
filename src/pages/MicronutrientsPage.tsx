@@ -45,7 +45,9 @@ import {
   countCombinedDailyLynaServings,
   evaluateMicronutrientDeficitStatus,
   generateLynaMicronutrientRecommendations,
+  getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
+  getLynaMicronutrientLabelMatches,
   MicronutrientDeficitInput,
   summarizeDailyFattyAcidsFromDiary,
 } from '../lib/lyna/lynaProductEngine';
@@ -209,7 +211,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   const [periodWindow, setPeriodWindow] = useState<7 | 30>(7);
   const [selectedDayDetail, setSelectedDayDetail] = useState<string | null>(null);
 
-  // Suggestions state ('ALL_TRACKED' = synthesize across the selected filter group, or a specific filtered nutrient)
+  // Suggestions are scoped to all tracked nutrients or a single selected nutrient.
   const [selectedSuggestionNutrient, setSelectedSuggestionNutrient] = useState<
     'ALL_TRACKED' | MicronutrientId
   >('ALL_TRACKED');
@@ -431,6 +433,15 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     () => activeMeals.find((m) => m.mealType === targetMealType) ?? null,
     [activeMeals, targetMealType]
   );
+  const usedInMealByProductId = useMemo(
+    () => targetMealType ? getCombinedUsedInMealByProductId({
+      date: selectedDate,
+      mealType: targetMealType,
+      diary: activeDiary,
+      mealPlanDay: mealPlanDayForDate,
+    }) : {},
+    [targetMealType, selectedDate, activeDiary, mealPlanDayForDate]
+  );
 
   const dailySodiumConsumed = useMemo(() => {
     const na = activeSummary.items.find((i) => i.nutrient.id === 'sodium');
@@ -480,97 +491,67 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
       .map((r) => r.nutrient.id);
   }, [periodReport.rows, activeSummary.eligibleForReferences, trackedSet]);
 
-  const activeSelectionStatus = useMemo(() => {
-    if (!effectiveSuggestionSelection) {
-      return {
-        state: 'insufficient_data' as const,
-        belowTargetIds: [] as MicronutrientId[],
-        metIds: [] as MicronutrientId[],
-        insufficientIds: [] as MicronutrientId[],
-        singleEval: null as MicronutrientDeficitEvaluation | null,
-      };
-    }
-    if (effectiveSuggestionSelection !== 'ALL_TRACKED') {
-      const ev = deficitEvaluations[effectiveSuggestionSelection] ?? null;
-      return {
-        state: ev?.state ?? ('insufficient_data' as const),
-        belowTargetIds:
-          ev?.state === 'below_target' ? [effectiveSuggestionSelection] : ([] as MicronutrientId[]),
-        metIds:
-          ev?.state === 'met_or_exceeded'
-            ? [effectiveSuggestionSelection]
-            : ([] as MicronutrientId[]),
-        insufficientIds:
-          ev?.state === 'insufficient_data'
-            ? [effectiveSuggestionSelection]
-            : ([] as MicronutrientId[]),
-        singleEval: ev,
-      };
-    }
-
-    const belowTargetIds: MicronutrientId[] = [];
-    const metIds: MicronutrientId[] = [];
-    const insufficientIds: MicronutrientId[] = [];
-    for (const d of selectableSuggestionNutrients) {
-      const ev = deficitEvaluations[d.id];
-      if (!ev || ev.state === 'insufficient_data') {
-        insufficientIds.push(d.id);
-      } else if (ev.state === 'met_or_exceeded') {
-        metIds.push(d.id);
-      } else if (ev.state === 'below_target') {
-        belowTargetIds.push(d.id);
-      }
-    }
-    const state = !activeReferenceEligible
-      ? ('reference_disabled' as const)
-      : belowTargetIds.length > 0
-      ? ('below_target' as const)
-      : metIds.length > 0 && insufficientIds.length === 0
-      ? ('met_or_exceeded' as const)
-      : ('insufficient_data' as const);
-
-    return {
-      state,
-      belowTargetIds,
-      metIds,
-      insufficientIds,
-      singleEval: null,
-    };
-  }, [
-    effectiveSuggestionSelection,
-    deficitEvaluations,
-    selectableSuggestionNutrients,
-    activeReferenceEligible,
-  ]);
+  const trackedSuggestionIds = useMemo(
+    () => selectableSuggestionNutrients.map(({ id }) => id),
+    [selectableSuggestionNutrients]
+  );
+  const selectedSuggestionIds = useMemo(() => {
+    if (effectiveSuggestionSelection === 'ALL_TRACKED') return trackedSuggestionIds;
+    return effectiveSuggestionSelection ? [effectiveSuggestionSelection] : [];
+  }, [effectiveSuggestionSelection, trackedSuggestionIds]);
+  const belowTargetIds = useMemo(
+    () => selectedSuggestionIds.filter((id) => deficitEvaluations[id]?.state === 'below_target'),
+    [selectedSuggestionIds, deficitEvaluations]
+  );
+  const foodReferenceOnly = belowTargetIds.length === 0;
+  const allSelectedMet = selectedSuggestionIds.length > 0 && selectedSuggestionIds.every(
+    (id) => deficitEvaluations[id]?.state === 'met_or_exceeded'
+  );
+  const singleSuggestionEvaluation = selectedSuggestionIds.length === 1
+    ? deficitEvaluations[selectedSuggestionIds[0]]
+    : null;
 
   const lynaMicronutrientRecs = useMemo(
     () =>
       generateLynaMicronutrientRecommendations({
         selectedSelection: effectiveSuggestionSelection,
-        trackedNutrientIds: selectableSuggestionNutrients.map((d) => d.id),
+        trackedNutrientIds: trackedSuggestionIds,
         deficits: dailyMicronutrientDeficits,
         profile,
         preferences,
         usedTodayByProductId,
+        usedInMealByProductId,
       }),
     [
       effectiveSuggestionSelection,
-      selectableSuggestionNutrients,
+      trackedSuggestionIds,
       dailyMicronutrientDeficits,
       profile,
       preferences,
       usedTodayByProductId,
+      usedInMealByProductId,
     ]
   );
+  const lynaLabelMatches = useMemo(() => {
+    if (!activeReferenceEligible || lynaMicronutrientRecs.length > 0) return [];
+    const unassessedIds = selectedSuggestionIds.filter((id) => {
+      const state = deficitEvaluations[id]?.state;
+      return state !== 'below_target' && state !== 'met_or_exceeded';
+    });
+    return getLynaMicronutrientLabelMatches({ nutrientIds: unassessedIds, profile, preferences });
+  }, [activeReferenceEligible, lynaMicronutrientRecs, selectedSuggestionIds, deficitEvaluations, profile, preferences]);
 
   const suggestions: Array<MicronutrientFoodSuggestion | MultiMicronutrientFoodSuggestion> =
     useMemo(() => {
       if (!activeReferenceEligible || !effectiveSuggestionSelection) return [];
-      if (activeSelectionStatus.belowTargetIds.length === 0) return [];
       if (effectiveSuggestionSelection === 'ALL_TRACKED') {
+        const nutrientIds = foodReferenceOnly ? selectedSuggestionIds : belowTargetIds;
         return generateMultiMicronutrientFoodSuggestions({
-          nutrientIds: activeSelectionStatus.belowTargetIds,
-          dailySummary: activeSummary,
+          nutrientIds,
+          referenceByNutrient: Object.fromEntries(nutrientIds.map((id) => [id, {
+            targetValue: deficitEvaluations[id]?.targetValue ?? null,
+            belowTarget: deficitEvaluations[id]?.state === 'below_target',
+          }])),
           allFoods,
           preferences,
           targetMeal,
@@ -589,13 +570,22 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     }, [
       activeReferenceEligible,
       effectiveSuggestionSelection,
-      activeSelectionStatus.belowTargetIds,
-      activeSummary,
+      belowTargetIds,
+      selectedSuggestionIds,
+      foodReferenceOnly,
+      deficitEvaluations,
       allFoods,
       preferences,
       targetMeal,
       dailySodiumConsumed,
     ]);
+
+  const openNutrientFoodSuggestions = (nutrientId: MicronutrientId) => {
+    setSelectedSuggestionNutrient(nutrientId);
+    setPreviewKey(null);
+    setReplaceItemId('');
+    setSubView('suggestions');
+  };
 
   const handleConfirmSuggestion = (
     s: MicronutrientFoodSuggestion,
@@ -1580,15 +1570,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                         </span>
 
                         <div className="flex items-center gap-2 no-print">
-                          {vddComparison.eligibleForReferences &&
-                            !isSodium &&
-                            deficitEvaluations[cmp.nutrientId]?.state === 'below_target' && (
+                          {vddComparison.eligibleForReferences && !isSodium && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setSelectedSuggestionNutrient(cmp.nutrientId);
-                                setSubView('suggestions');
-                              }}
+                              onClick={() => openNutrientFoodSuggestions(cmp.nutrientId)}
                               className="text-[11px] font-semibold text-[#176B57] hover:underline"
                             >
                               Gợi ý món
@@ -1788,15 +1773,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       </span>
 
                       <div className="flex items-center gap-2 no-print">
-                        {activeSummary.eligibleForReferences &&
-                          !isSodium &&
-                          deficitEvaluations[item.nutrient.id]?.state === 'below_target' && (
+                        {activeSummary.eligibleForReferences && !isSodium && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedSuggestionNutrient(item.nutrient.id);
-                              setSubView('suggestions');
-                            }}
+                            onClick={() => openNutrientFoodSuggestions(item.nutrient.id)}
                             className="text-[11px] font-semibold text-[#176B57] hover:underline"
                           >
                             Gợi ý món
@@ -2069,42 +2049,13 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
 
       {/* ===== SUBVIEW 3: SMART MICRONUTRIENT FOOD SUGGESTIONS ===== */}
       {subView === 'suggestions' && (
-        <div className="space-y-4">
-          {/* v0.5 Deficit-based Lyna Products Suggestion Group (exact dose matching remaining vitamin/mineral deficit) */}
-          {onAddLynaProduct && (
-            <LynaProductSuggestionSection
-              profile={profile}
-              preferences={preferences}
-              mealLabel={targetMeal?.label}
-              usedTodayByProductId={usedTodayByProductId}
-              micronutrientRecommendations={lynaMicronutrientRecs}
-              sectionTitle="Gợi ý sản phẩm Lyna theo vi chất còn thiếu"
-              sectionSubtitle="Đề xuất sản phẩm Lyna chứa đúng vitamin/khoáng chất còn thiếu với khẩu phần phù hợp theo độ tuổi và phần còn lại trong ngày."
-              disabled={isDayLocked || !targetMealType}
-              disabledReason={
-                !targetMealType
-                  ? 'Không còn bữa ăn nào đang mở trong ngày này.'
-                  : isDayLocked
-                  ? 'Ngày này đã khóa hoàn thành hoặc là ngày tương lai.'
-                  : null
-              }
-              onSelectAdd={(prod, suggestedServings) =>
-                setLynaPreviewState({ product: prod, initialServings: suggestedServings })
-              }
-              onSelectDetail={(prod) => setLynaDetailProduct(prod)}
-              onHideProduct={onHideLynaProduct}
-              onToggleCollapseGlobal={onToggleHideLynaSuggestions}
-              onResetHidden={onResetHiddenLynaProducts}
-            />
-          )}
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
             <div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                Gợi ý thực phẩm thông thường giàu vi chất
+                Gợi ý theo vitamin và khoáng chất
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Chỉ đề xuất thực phẩm thông thường đã lọc dị ứng/chế độ ăn và kiểm soát natri; không đề xuất thực phẩm bổ sung hay thay đổi phác đồ y tế.
+                Chọn vi chất và bữa ăn để xem thực phẩm phù hợp.
               </p>
             </div>
 
@@ -2144,7 +2095,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                         <button
                           key={nid}
                           type="button"
-                          onClick={() => setSelectedSuggestionNutrient(nid)}
+                          onClick={() => openNutrientFoodSuggestions(nid)}
                           className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
                             selectedSuggestionNutrient === nid
                               ? 'bg-[#176B57] text-white'
@@ -2185,10 +2136,9 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       <select
                         value={effectiveSuggestionSelection ?? ''}
                         onChange={(e) => {
-                          setSelectedSuggestionNutrient(
-                            e.target.value as 'ALL_TRACKED' | MicronutrientId
-                          );
+                          setSelectedSuggestionNutrient(e.target.value as 'ALL_TRACKED' | MicronutrientId);
                           setPreviewKey(null);
+                          setReplaceItemId('');
                         }}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                         aria-label="Chọn vi chất cần gợi ý thực phẩm"
@@ -2242,34 +2192,79 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   </div>
                 )}
 
-                {/* Suggestions Grid (Strict 3-state status: insufficient_data / met_or_exceeded / below_target) */}
-                {activeSelectionStatus.state === 'insufficient_data' ? (
-                  <div
-                    className="rounded-xl bg-[#F3F6F5] border border-slate-200 p-5 text-center space-y-1.5"
-                    data-testid="micronutrient-suggestion-insufficient"
+                {effectiveSuggestionSelection && foodReferenceOnly && (
+                  <p
+                    className="rounded-xl bg-[#F3F6F5] border border-slate-200 px-3 py-2 text-xs text-slate-700"
+                    data-testid={allSelectedMet ? 'micronutrient-suggestion-met' : 'micronutrient-suggestion-insufficient'}
                   >
-                    <Info className="w-5 h-5 text-[#176B57] mx-auto" />
-                    <p className="text-xs font-bold text-slate-800">Chưa đủ dữ liệu</p>
-                    <p className="text-[11px] text-slate-600 max-w-lg mx-auto leading-relaxed">
-                      {activeSelectionStatus.singleEval?.reason ??
-                        (activeSummary.totalFoodItems === 0
-                          ? `Ngày ${selectedDate} chưa có món ăn nào trong Nhật ký. Dữ liệu thiếu không được quy đổi thành 0 để suy ra lượng còn thiếu hay tự động gợi ý bổ sung.`
-                          : `Chưa đủ dữ liệu vi chất cho toàn bộ món ăn trong ngày ${selectedDate} (không quy đổi món thiếu dữ liệu thành 0 để suy ra thiếu hụt).`)}
-                    </p>
+                    {allSelectedMet
+                      ? 'Đã đạt mốc tham chiếu. Danh sách bên dưới dùng để tra cứu thành phần thực phẩm.'
+                      : singleSuggestionEvaluation?.state === 'reference_disabled'
+                      ? 'Chưa có mốc đối chiếu áp dụng cho vi chất này. Bạn vẫn có thể tra cứu thành phần thực phẩm.'
+                      : activeSummary.totalFoodItems === 0
+                      ? 'Nhật ký chưa có món ăn. Danh sách bên dưới dùng để tra cứu thành phần thực phẩm.'
+                      : 'Chưa đủ dữ liệu để xác định lượng vi chất còn thiếu. Bạn vẫn có thể tra cứu thành phần thực phẩm.'}
+                  </p>
+                )}
+
+                {onAddLynaProduct && (
+                  <LynaProductSuggestionSection
+                    profile={profile}
+                    preferences={preferences}
+                    mealLabel={targetMeal?.label}
+                    usedTodayByProductId={usedTodayByProductId}
+                    usedInMealByProductId={usedInMealByProductId}
+                    micronutrientRecommendations={lynaMicronutrientRecs}
+                    sectionTitle="Gợi ý sản phẩm Lyna theo vi chất còn thiếu"
+                    sectionSubtitle="Khẩu phần đề xuất dựa trên lượng còn thiếu và giới hạn theo độ tuổi, theo bữa và theo ngày."
+                    disabled={isDayLocked || !targetMealType}
+                    disabledReason={
+                      !targetMealType
+                        ? 'Không còn bữa ăn nào đang mở trong ngày này.'
+                        : isDayLocked
+                        ? 'Ngày này đã khóa hoàn thành hoặc là ngày tương lai.'
+                        : null
+                    }
+                    onSelectAdd={(product, initialServings) => setLynaPreviewState({ product, initialServings })}
+                    onSelectDetail={setLynaDetailProduct}
+                    onHideProduct={onHideLynaProduct}
+                    onToggleCollapseGlobal={onToggleHideLynaSuggestions}
+                    onResetHidden={onResetHiddenLynaProducts}
+                  />
+                )}
+
+                {lynaLabelMatches.length > 0 && (
+                  <div className="rounded-2xl border border-[#176B57]/25 bg-[#F3F8F6] p-4 space-y-2">
+                    <h4 className="text-sm font-bold text-[#176B57]">Sản phẩm Lyna có vi chất đang xem</h4>
+                    <p className="text-xs text-slate-600">Thành phần công bố trên nhãn, dùng để tham khảo.</p>
+                    {preferences.hideLynaSuggestions ? (
+                      onToggleHideLynaSuggestions && (
+                        <button type="button" onClick={onToggleHideLynaSuggestions} className="text-xs font-semibold text-[#176B57] hover:underline">
+                          Hiện sản phẩm Lyna
+                        </button>
+                      )
+                    ) : lynaLabelMatches.map(({ product, matchedNutrientIds }) => (
+                      <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2">
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-900">{product.name}</h5>
+                          <p className="text-xs text-slate-600">
+                            {matchedNutrientIds.map((id) => MICRONUTRIENT_DEFINITION_MAP[id].shortLabel).join(', ')}
+                          </p>
+                        </div>
+                        <button type="button" onClick={() => setLynaDetailProduct(product)} className="text-xs font-semibold text-[#176B57] hover:underline">
+                          Xem chi tiết
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ) : activeSelectionStatus.state === 'met_or_exceeded' ? (
-                  <div
-                    className="rounded-xl bg-[#54A987]/12 border border-[#54A987]/40 p-5 text-center space-y-1.5"
-                    data-testid="micronutrient-suggestion-met"
-                  >
-                    <Check className="w-5 h-5 text-[#176B57] mx-auto" />
-                    <p className="text-xs font-bold text-[#176B57]">Đã đạt mốc tham chiếu</p>
-                    <p className="text-[11px] text-slate-700 max-w-lg mx-auto leading-relaxed">
-                      {activeSelectionStatus.singleEval?.reason ??
-                        `Tất cả các vi chất đang theo dõi trong bộ lọc đều đã đạt hoặc vượt mốc tham chiếu ngày ${selectedDate} — không gợi ý bổ sung thêm.`}
-                    </p>
-                  </div>
-                ) : suggestions.length === 0 ? (
+                )}
+
+                {effectiveSuggestionSelection && (
+                  <h4 className="text-sm font-bold text-slate-900">
+                    {foodReferenceOnly ? 'Thực phẩm tham khảo theo vi chất' : 'Gợi ý món ăn giàu vi chất'}
+                  </h4>
+                )}
+                {effectiveSuggestionSelection && suggestions.length === 0 && (
                   <div className="rounded-xl bg-[#F3F6F5] p-5 text-center space-y-1">
                     <AlertCircle className="w-5 h-5 text-slate-400 mx-auto" />
                     <p className="text-xs font-semibold text-slate-700">
@@ -2279,7 +2274,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       Có thể vi chất này chưa có dữ liệu trong cơ sở dữ liệu offline (ví dụ Biotin, Iốt) hoặc các món phù hợp đã bị loại bởi bộ lọc dị ứng/natri.
                     </p>
                   </div>
-                ) : (
+                )}
+                {suggestions.length > 0 && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     {suggestions.map((s) => {
                       const isPreview = previewKey === s.foodId;
@@ -2451,7 +2447,6 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                 )}
               </>
             )}
-          </div>
         </div>
       )}
 
@@ -2460,7 +2455,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         product={lynaDetailProduct}
         profile={profile}
         preferences={preferences}
-        canAddToMeal={Boolean(onAddLynaProduct && !isDayLocked && targetMealType)}
+        canAddToMeal={Boolean(
+          onAddLynaProduct && !isDayLocked && targetMealType &&
+          lynaMicronutrientRecs.some(({ product }) => product.id === lynaDetailProduct?.id)
+        )}
         onClose={() => setLynaDetailProduct(null)}
         onRequestAdd={(prod) => setLynaPreviewState({ product: prod })}
       />

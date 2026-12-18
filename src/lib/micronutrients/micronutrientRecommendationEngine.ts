@@ -227,6 +227,7 @@ export interface MultiMicronutrientFoodSuggestion extends MicronutrientFoodSugge
 export function generateMultiMicronutrientFoodSuggestions(params: {
   nutrientIds: MicronutrientId[];
   dailySummary?: DailyMicronutrientSummary;
+  referenceByNutrient?: Partial<Record<MicronutrientId, { targetValue: number | null; belowTarget: boolean }>>;
   allFoods: Food[];
   preferences: UserFoodPreferences;
   targetMeal: Meal | null;
@@ -236,6 +237,7 @@ export function generateMultiMicronutrientFoodSuggestions(params: {
   const {
     nutrientIds,
     dailySummary,
+    referenceByNutrient,
     allFoods,
     preferences,
     targetMeal,
@@ -257,12 +259,13 @@ export function generateMultiMicronutrientFoodSuggestions(params: {
   const refMap = new Map<MicronutrientId, { refValue: number; gapMultiplier: number }>();
   for (const id of activeIds) {
     const summaryItem = dailySummary?.items.find((x) => x.nutrient.id === id);
-    const refVal = summaryItem?.targetRef?.value ?? null;
+    const reference = referenceByNutrient?.[id];
+    const refVal = reference ? reference.targetValue : summaryItem?.targetRef?.value;
     // Give slightly higher weight to tracked nutrients that are still below 100% of reference
-    const pct = summaryItem?.percentOfRef ?? null;
-    const gapMultiplier = pct !== null && pct < 100 ? 1.35 : 1.0;
+    const pct = summaryItem?.percentOfRef;
+    const belowTarget = reference ? reference.belowTarget : pct != null && pct < 100;
     if (refVal && refVal > 0) {
-      refMap.set(id, { refValue: refVal, gapMultiplier });
+      refMap.set(id, { refValue: refVal, gapMultiplier: belowTarget ? 1.35 : 1 });
     }
   }
 
