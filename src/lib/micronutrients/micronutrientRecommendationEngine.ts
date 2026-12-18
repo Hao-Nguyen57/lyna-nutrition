@@ -77,6 +77,15 @@ function passesStrictAllergyCheck(food: Food, preferences: UserFoodPreferences):
   return true;
 }
 
+function formatMicroVerificationReason(sourceId: string, status: string): string {
+  if (status !== 'verified') return 'ước tính từ thực phẩm tương đương';
+  if (sourceId === 'vdd_online_2026') return 'dữ liệu VDD (2026) trực tiếp';
+  if (sourceId === 'usda_sr_legacy_2018') return 'dữ liệu USDA (2018) trực tiếp';
+  if (sourceId === 'vdd_2007') return 'dữ liệu VDD (2007) trực tiếp';
+  if (sourceId === 'fao_infoods_2017') return 'dữ liệu FAO/INFOODS (2017) trực tiếp';
+  return 'dữ liệu xác minh trực tiếp';
+}
+
 export interface MicronutrientSuggestionParams {
   nutrientId: MicronutrientId;
   allFoods: Food[];
@@ -174,7 +183,7 @@ export function generateMicronutrientFoodSuggestions(
     }
 
     const reasonParts: string[] = [
-      `Giàu ${def.shortLabel} (${profile.status === 'verified' ? 'dữ liệu USDA trực tiếp' : 'ước tính từ thực phẩm tương đương'})`,
+      `Giàu ${def.shortLabel} (${formatMicroVerificationReason(profile.sourceId, profile.status)})`,
     ];
     if (sodiumMg !== null && sodiumMg <= 80) {
       reasonParts.push('ít natri');
@@ -363,7 +372,7 @@ export function generateMultiMicronutrientFoodSuggestions(params: {
 
     const reasonParts: string[] = [
       `Hỗ trợ ${matched.length}/${activeIds.length} vi chất đang lọc: ${topNames}`,
-      profile.status === 'verified' ? 'dữ liệu USDA trực tiếp' : 'ước tính từ thực phẩm tương đương',
+      formatMicroVerificationReason(profile.sourceId, profile.status),
     ];
     if (sodiumMg !== null && sodiumMg <= 80) {
       reasonParts.push('ít natri');

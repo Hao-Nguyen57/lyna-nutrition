@@ -30,6 +30,7 @@ import {
 } from '../../types/diary';
 import { Food, NutrientValues } from '../../types/food';
 import {
+  IncompleteMacroFields,
   MealPlan,
   MealPlanDay,
   MealPlanDaySummary,
@@ -210,10 +211,20 @@ export function createPlannedItemFromFood(params: {
 export function sumPlannedMealNutrients(items: PlannedMealItem[]): {
   totals: NutrientValues;
   hasIncompleteMacros: boolean;
+  incompleteMacroFields: IncompleteMacroFields;
 } {
   const agg = sumNutrients(items.map((it) => it.nutritionSnapshot));
-  const hasIncompleteMacros = items.some((it) => Boolean(it.incompleteMacros));
-  return { totals: agg.totals, hasIncompleteMacros };
+  const incompleteMacroFields: IncompleteMacroFields = {
+    protein: items.some((it) => it.nutritionSnapshot.proteinG === null),
+    carbohydrate: items.some((it) => it.nutritionSnapshot.carbohydrateG === null),
+    fat: items.some((it) => it.nutritionSnapshot.fatG === null),
+  };
+  const hasIncompleteMacros =
+    incompleteMacroFields.protein ||
+    incompleteMacroFields.carbohydrate ||
+    incompleteMacroFields.fat ||
+    items.some((it) => Boolean(it.incompleteMacros));
+  return { totals: agg.totals, hasIncompleteMacros, incompleteMacroFields };
 }
 
 /**
@@ -3323,7 +3334,8 @@ export function summarizeMealPlanDay(
   const skippedMeals = day.meals.filter((m) => m.status === 'skipped');
   const activeItems = activeMeals.flatMap((m) => m.items);
 
-  const { totals, hasIncompleteMacros } = sumPlannedMealNutrients(activeItems);
+  const { totals, hasIncompleteMacros, incompleteMacroFields } =
+    sumPlannedMealNutrients(activeItems);
   const t = day.targetSnapshot;
 
   const variance = {
@@ -3435,6 +3447,7 @@ export function summarizeMealPlanDay(
       .filter((it) => Boolean(it.diaryEntryId)).length,
     plannedTotals: totals,
     hasIncompleteMacros,
+    incompleteMacroFields,
     hasIncompleteEnergy: activeItems.some((it) => Boolean(it.incompleteEnergy)),
     fattyAcids: summarizeDailyFattyAcidsFromPlanDay(day),
     variance,

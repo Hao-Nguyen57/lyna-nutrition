@@ -38,6 +38,8 @@ import {
   formatMicronutrientAmount,
 } from '../lib/micronutrients/micronutrientEngine';
 import {
+  formatFoodSourceCitation,
+  formatMicronutrientSourceLabel,
   formatShortSourceCitation,
   stripCitationLocatorsFromNote,
 } from '../utils/sourceCitation';
@@ -48,8 +50,8 @@ import {
   generateLynaMicronutrientRecommendations,
   getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
+  getEligibleLynaProductsForRecommendation,
   getLynaMicronutrientLabelMatches,
-  getVisibleLynaProducts,
   MicronutrientDeficitInput,
   resolveDailyLynaAllowance,
   summarizeDailyFattyAcidsFromDiary,
@@ -494,18 +496,28 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     [selectedEfaId, essentialFattyAcids]
   );
 
-  const visibleOmegaLynaProducts = useMemo(
+  const omegaLynaEligibility = useMemo(
     () =>
-      getVisibleLynaProducts(preferences).filter(
-        (p) => p.productRole === 'omega3_supplement'
-      ),
-    [preferences]
+      getEligibleLynaProductsForRecommendation({
+        profile,
+        preferences,
+        productRole: 'omega3_supplement',
+      }),
+    [profile, preferences]
   );
+  const visibleOmegaLynaProducts = omegaLynaEligibility.eligible;
 
   const resolveLinkedEfaFood = (linkedFoodId?: string): Food | null => {
     if (!linkedFoodId) return null;
     const found = allFoods.find((f) => f.id === linkedFoodId);
     if (!found) return null;
+    // Never suggest raw meat/fish/eggs for direct meal logging
+    if (
+      found.preparationState === 'raw' &&
+      ['meat_poultry', 'fish_seafood', 'eggs'].includes(found.category)
+    ) {
+      return null;
+    }
     return matchesDietaryAndAllergyConstraints(found, preferences) ? found : null;
   };
 
@@ -722,7 +734,11 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         {preferences.hideLynaSuggestions ? null : visibleOmegaLynaProducts.length === 0 ? (
           <div className="rounded-xl bg-white border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
             <span>
-              Nordic Seal Omega-3 S2 &amp; S3 hiện đang được ẩn do chứa dầu cá/hải cẩu (theo bộ lọc dị ứng/chế độ ăn) hoặc đã bị bạn ẩn thủ công.
+              {omegaLynaEligibility.blockedByAllergy.length > 0
+                ? 'Nordic Seal Omega-3 S2 & S3 chứa dầu cá/hải cẩu nên đã bị loại khỏi danh sách đề xuất theo bộ lọc dị ứng/chế độ ăn trong Hồ sơ.'
+                : omegaLynaEligibility.blockedByAge.length > 0
+                ? `Nordic Seal Omega-3 S2 & S3 khuyến nghị cho người từ 18 tuổi trở lên — hồ sơ hiện ${profile.age} tuổi nên không đề xuất.`
+                : 'Nordic Seal Omega-3 S2 & S3 hiện đã được bạn ẩn thủ công khỏi danh sách đề xuất.'}
             </span>
             {anyOmegaHiddenByUser && onResetHiddenLynaProducts && (
               <button
@@ -2430,7 +2446,9 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                         </optgroup>
                         <optgroup label="Axit béo thiết yếu">
                           <option value="efa:dha_epa">Axit béo DHA + EPA (mg)</option>
-                          <option value="efa:omega_3">Omega-3 (g)</option>
+                          <option value="efa:omega_3">
+                            {referenceStandard === 'nasem_v3' ? 'Omega-3 (ALA) (g)' : 'Omega-3 tổng (g)'}
+                          </option>
                           <option value="efa:omega_6">Omega-6 (g)</option>
                         </optgroup>
                       </select>
@@ -2486,11 +2504,22 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       </p>
                     </div>
 
-                    {selectedEfaTarget.id !== 'omega_6' ? (
+                    {selectedEfaTarget.id === 'omega_3' && referenceStandard === 'nasem_v3' ? (
+                      <div
+                        data-testid="efa-nasem-ala-lyna-notice"
+                        className="rounded-xl border border-[#176B57]/25 bg-[#F3F8F6] px-3.5 py-2.5 text-[11px] text-slate-700"
+                      >
+                        <strong>Chuẩn NASEM đối chiếu riêng Axit alpha-linolenic (ALA):</strong>{' '}
+                        Nordic Seal Omega-3 S2 &amp; S3 chưa công bố hàm lượng ALA (chỉ công bố DHA,
+                        EPA và Tổng Omega-3), nên không đề xuất S2/S3 và không cộng vào mốc ALA.
+                        Hãy ưu tiên thực phẩm giàu ALA (hạt óc chó, hạt chia, dầu đậu nành, đậu phụ)
+                        bên dưới hoặc chuyển mục <strong>Axit béo DHA + EPA</strong> để chọn S2/S3.
+                      </div>
+                    ) : selectedEfaTarget.id !== 'omega_6' ? (
                       renderOmegaLynaPanel()
                     ) : (
                       <div className="rounded-xl border border-slate-200 bg-[#F3F6F5] px-3.5 py-2 text-[11px] text-slate-600">
-                        Sản phẩm Lyna (Ultra Colostrum, Nordic Seal Omega-3 S2 &amp; S3) không công bố hàm lượng Omega-6 trên nhãn nên không gợi ý cho chỉ tiêu này.
+                        Sản phẩm Lyna (Ultra Colostrum, Nordic Seal Omega-3 S2 &amp; S3) không công bố hàm lượng Omega-6 trên nhãn nên giữ Chưa có dữ liệu và không gợi ý cho chỉ tiêu này.
                       </div>
                     )}
 
@@ -2555,7 +2584,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                     </div>
                                     <div className="flex items-center justify-between gap-2 pt-1">
                                       <span className="text-[10px] text-slate-500 truncate">
-                                        {formatShortSourceCitation(food.source)}
+                                        {formatFoodSourceCitation(food)}
                                       </span>
                                       <button
                                         type="button"
@@ -2767,7 +2796,9 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
 
                           <p className="text-[11px] text-slate-600 bg-[#F3F6F5] rounded-lg px-2.5 py-1.5">
                             <strong>Lý do:</strong> {s.reason}.{' '}
-                            <span className="text-slate-500">Nguồn: {s.recordId}</span>
+                            <span className="text-slate-500">
+                              Nguồn: {formatMicronutrientSourceLabel(s.sourceId)} · {s.recordId}
+                            </span>
                           </p>
 
                           {isPreview && (

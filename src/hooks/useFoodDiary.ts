@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FOOD_DATABASE_V2 } from '../data/foodsV2';
+import { FOOD_DATABASE_V2, resolveCanonicalFoodId } from '../data/foodsV2';
 import {
   getTodayDateString,
   isFutureDateString,
@@ -558,13 +558,18 @@ export function useFoodDiary(
         })
       );
 
-      setPreferences((prev) => ({
-        ...prev,
-        recentFoodIds: [
-          params.food.id,
-          ...prev.recentFoodIds.filter((id) => id !== params.food.id),
-        ].slice(0, 15),
-      }));
+      setPreferences((prev) => {
+        const canonicalId = resolveCanonicalFoodId(params.food.id);
+        return {
+          ...prev,
+          recentFoodIds: [
+            canonicalId,
+            ...prev.recentFoodIds
+              .map((id) => resolveCanonicalFoodId(id))
+              .filter((id) => id !== canonicalId),
+          ].slice(0, 15),
+        };
+      });
 
       return { ok: true };
     },
@@ -1394,13 +1399,15 @@ export function useFoodDiary(
   }, []);
 
   const toggleFavoriteFood = useCallback((foodId: string) => {
+    const canonicalId = resolveCanonicalFoodId(foodId);
     setPreferences((prev) => {
-      const exists = prev.favoriteFoodIds.includes(foodId);
+      const normalized = prev.favoriteFoodIds.map((id) => resolveCanonicalFoodId(id));
+      const exists = normalized.includes(canonicalId);
       return {
         ...prev,
         favoriteFoodIds: exists
-          ? prev.favoriteFoodIds.filter((id) => id !== foodId)
-          : [foodId, ...prev.favoriteFoodIds],
+          ? normalized.filter((id) => id !== canonicalId)
+          : [canonicalId, ...normalized],
       };
     });
   }, []);
@@ -1418,13 +1425,15 @@ export function useFoodDiary(
   }, []);
 
   const toggleExcludedFood = useCallback((foodId: string) => {
+    const canonicalId = resolveCanonicalFoodId(foodId);
     setPreferences((prev) => {
-      const exists = prev.excludedFoodIds.includes(foodId);
+      const normalized = prev.excludedFoodIds.map((id) => resolveCanonicalFoodId(id));
+      const exists = normalized.includes(canonicalId);
       return {
         ...prev,
         excludedFoodIds: exists
-          ? prev.excludedFoodIds.filter((id) => id !== foodId)
-          : [foodId, ...prev.excludedFoodIds],
+          ? normalized.filter((id) => id !== canonicalId)
+          : [canonicalId, ...normalized],
       };
     });
   }, []);

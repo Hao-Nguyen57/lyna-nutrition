@@ -187,6 +187,12 @@ export interface SwapCandidatePreview {
   score: number;
 }
 
+export interface IncompleteMacroFields {
+  protein: boolean;
+  carbohydrate: boolean;
+  fat: boolean;
+}
+
 export interface MealPlanDaySummary {
   date: string;
   activeMealCount: number;
@@ -196,6 +202,7 @@ export interface MealPlanDaySummary {
   loggedItemsCount: number;
   plannedTotals: NutrientValues;
   hasIncompleteMacros: boolean;
+  incompleteMacroFields?: IncompleteMacroFields;
   hasIncompleteEnergy?: boolean;
   fattyAcids?: DailyFattyAcidsSummary;
   variance: {

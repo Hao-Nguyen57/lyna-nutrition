@@ -73,6 +73,7 @@ export type MealPdfCellState =
         weightG: number;
         servingText?: string;
         isLynaProduct?: boolean;
+        hasIncompleteMacros?: boolean;
       }>;
     };
 
@@ -98,6 +99,11 @@ export function resolveMealPdfCell(meal: PlannedMeal | undefined): MealPdfCellSt
           it.lynaProductSnapshot?.servingDisplayLabel ??
           (isServingOnly ? `${servingQty} suất (VDD)` : undefined),
         isLynaProduct: Boolean(it.lynaProductSnapshot),
+        hasIncompleteMacros:
+          Boolean(it.incompleteMacros) ||
+          it.nutritionSnapshot.proteinG === null ||
+          it.nutritionSnapshot.carbohydrateG === null ||
+          it.nutritionSnapshot.fatG === null,
       };
     }),
   };
@@ -166,6 +172,18 @@ export function buildMealPlanPrintHtml(
           ? `${ownerPart}Tuần ${week.weekNumber} (${escapeHtml(weekStartFmt)} – ${escapeHtml(weekEndFmt)}) · Toàn lộ trình: ${escapeHtml(startFmt)} – ${escapeHtml(endFmt)} · LYNA NUTRITION`
           : `${ownerPart}Thời gian áp dụng: ${escapeHtml(startFmt)} – ${escapeHtml(endFmt)} · LYNA NUTRITION`;
 
+      const weekMissingMacros = new Set<'Protein' | 'Carbohydrate' | 'Lipid'>();
+      for (const day of week.days) {
+        for (const meal of day.meals) {
+          if (meal.status === 'skipped') continue;
+          for (const it of meal.items) {
+            if (it.nutritionSnapshot.proteinG === null) weekMissingMacros.add('Protein');
+            if (it.nutritionSnapshot.carbohydrateG === null) weekMissingMacros.add('Carbohydrate');
+            if (it.nutritionSnapshot.fatG === null) weekMissingMacros.add('Lipid');
+          }
+        }
+      }
+
       const bodyRows = week.days
         .map((day: MealPlanDay) => {
           const { weekday, dateFormatted } = formatVietnameseDayLabel(day.date);
@@ -181,13 +199,14 @@ export function buildMealPlanPrintHtml(
                 return `<td style="background:${bg};color:#64748b;font-style:italic;">${cell.label}</td>`;
               }
               const itemsHtml = cell.items
-                .map((it) =>
-                  it.servingText
+                .map((it) => {
+                  const mark = it.hasIncompleteMacros ? '<sup>*</sup>' : '';
+                  return it.servingText
                     ? `<div class="dish-line">${escapeHtml(it.name)} <strong>${escapeHtml(it.servingText)}</strong>${
                         it.isLynaProduct ? ' <em>[SP Lyna]</em>' : ''
-                      }</div>`
-                    : `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong></div>`
-                )
+                      }${mark}</div>`
+                    : `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong>${mark}</div>`;
+                })
                 .join('');
               return `<td style="background:${bg};">${itemsHtml}</td>`;
             })
@@ -204,6 +223,13 @@ export function buildMealPlanPrintHtml(
           `;
         })
         .join('');
+
+      const missingMacroFooterNote =
+        weekMissingMacros.size > 0
+          ? `<p class="sheet-footer" style="color:#8c5d12;margin-top:3px;"><strong>* Lưu ý dữ liệu chưa đầy đủ:</strong> Món đánh dấu * chưa công bố đủ ${escapeHtml(
+              Array.from(weekMissingMacros).join(', ')
+            )} (giá trị thiếu giữ nguyên Chưa có dữ liệu, không quy đổi thành 0); tổng và chênh lệch chỉ tính trên phần dữ liệu đã biết.</p>`
+          : '';
 
       return `
         <section class="week-page${isLastWeek ? ' last-page' : ''}">
@@ -222,6 +248,7 @@ export function buildMealPlanPrintHtml(
               ${bodyRows}
             </tbody>
           </table>
+          ${missingMacroFooterNote}
           <p class="sheet-footer">
             Khẩu phần tính theo gram thực phẩm theo trạng thái hiển thị trong thực đơn · Xuất từ LYNA NUTRITION (Lyna Pharmtech).
           </p>

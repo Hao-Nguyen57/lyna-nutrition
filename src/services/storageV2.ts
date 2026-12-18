@@ -5,6 +5,10 @@ import { MealPlan } from '../types/mealPlan';
 import { MicronutrientId } from '../types/micronutrients';
 import { UserProfile } from '../types/user';
 import {
+  normalizeFoodIdList,
+  resolveCanonicalFoodId,
+} from '../data/foodAliases';
+import {
   MICRONUTRIENT_DEFINITION_MAP,
   PRIMARY_MICRONUTRIENT_IDS,
 } from '../data/micronutrientDefinitions';
@@ -98,9 +102,9 @@ export function normalizeFoodPreferences(
   raw?: Partial<UserFoodPreferences> | null
 ): UserFoodPreferences {
   return {
-    favoriteFoodIds: Array.isArray(raw?.favoriteFoodIds) ? raw.favoriteFoodIds : [],
-    recentFoodIds: Array.isArray(raw?.recentFoodIds) ? raw.recentFoodIds : [],
-    excludedFoodIds: Array.isArray(raw?.excludedFoodIds) ? raw.excludedFoodIds : [],
+    favoriteFoodIds: normalizeFoodIdList(raw?.favoriteFoodIds),
+    recentFoodIds: normalizeFoodIdList(raw?.recentFoodIds),
+    excludedFoodIds: normalizeFoodIdList(raw?.excludedFoodIds),
     dietaryPreferences: Array.isArray(raw?.dietaryPreferences) ? raw.dietaryPreferences : [],
     hiddenLynaProductIds: Array.isArray(raw?.hiddenLynaProductIds)
       ? raw.hiddenLynaProductIds.filter((id): id is string => typeof id === 'string')
@@ -406,8 +410,25 @@ export function saveCustomFoods(foods: Food[]) {
   return safeSetJson(STORAGE_KEYS_V2.CUSTOM_FOODS, foods);
 }
 
+function normalizeCustomRecipesList(recipes: unknown): CustomRecipe[] {
+  if (!Array.isArray(recipes)) return [];
+  return recipes.map((r) => {
+    if (!r || typeof r !== 'object') return r as CustomRecipe;
+    const recipe = r as CustomRecipe;
+    return {
+      ...recipe,
+      ingredients: Array.isArray(recipe.ingredients)
+        ? recipe.ingredients.map((ing) => ({
+            ...ing,
+            foodId: resolveCanonicalFoodId(ing.foodId),
+          }))
+        : [],
+    };
+  });
+}
+
 export function loadCustomRecipes(): CustomRecipe[] {
-  return safeGetJson<CustomRecipe[]>(STORAGE_KEYS_V2.CUSTOM_RECIPES, []);
+  return normalizeCustomRecipesList(safeGetJson<CustomRecipe[]>(STORAGE_KEYS_V2.CUSTOM_RECIPES, []));
 }
 
 export function saveCustomRecipes(recipes: CustomRecipe[]) {
@@ -649,7 +670,7 @@ export function validateAndImportDataJson(rawJson: string): {
       profile: parsed.profile,
       diaries: sanitized.diaries,
       customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
-      customRecipes: Array.isArray(parsed.customRecipes) ? parsed.customRecipes : [],
+      customRecipes: normalizeCustomRecipesList(parsed.customRecipes),
       preferences: normalizeFoodPreferences(parsed.preferences),
       appSettings: {
         timezone: parsed.appSettings?.timezone ?? DEFAULT_APP_SETTINGS_V2.timezone,

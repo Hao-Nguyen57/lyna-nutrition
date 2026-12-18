@@ -16,6 +16,7 @@ import { LYNA_PRODUCTS } from '../../data/lynaProducts';
 import {
   calculateLynaProductForServings,
   evaluateLynaProductSuitability,
+  getEligibleLynaProductsForRecommendation,
   getLynaMicronutrientHighlights,
   getVisibleLynaProducts,
   resolveDailyLynaAllowance,
@@ -75,8 +76,10 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
   const isMicroDeficitMode = micronutrientRecommendations !== null;
   const visibleCatalogProducts = getVisibleLynaProducts(preferences);
   const hiddenCount = LYNA_PRODUCTS.length - visibleCatalogProducts.length;
+  const { eligible: eligibleCatalogProducts, blockedByAllergy } =
+    getEligibleLynaProductsForRecommendation({ profile, preferences });
 
-  // Build normalized card entries respecting age-based serving & daily max cap
+  // Build normalized card entries respecting allergy, age-based serving & daily max cap
   const cards = isMicroDeficitMode
     ? micronutrientRecommendations.map((rec) => ({
         product: rec.product,
@@ -85,7 +88,7 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
         subtitle: rec.reason,
         priorityMicroList: rec.matchedNutrients,
       }))
-    : visibleCatalogProducts
+    : eligibleCatalogProducts
         .map((product) => {
           const used = usedTodayByProductId[product.id] ?? 0;
           const usedInMeal = usedInMealByProductId[product.id] ?? 0;
@@ -116,7 +119,7 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
         .filter((x): x is NonNullable<typeof x> => x !== null);
 
   const reachedMaxCount = !isMicroDeficitMode
-    ? visibleCatalogProducts.filter((p) => {
+    ? eligibleCatalogProducts.filter((p) => {
         const a = resolveDailyLynaAllowance(
           p,
           profile.age,
@@ -128,7 +131,7 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
     : 0;
 
   const reachedMealOnlyMaxCount = !isMicroDeficitMode
-    ? visibleCatalogProducts.filter((p) => {
+    ? eligibleCatalogProducts.filter((p) => {
         const a = resolveDailyLynaAllowance(
           p,
           profile.age,
@@ -258,7 +261,11 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
 
           {cards.length === 0 ? (
             <div className="rounded-xl bg-white border border-slate-200/80 p-3 text-center text-xs text-slate-500 space-y-1.5">
-              <p>Hiện không có sản phẩm Lyna nào cần đề xuất thêm cho độ tuổi / ngày này.</p>
+              <p>
+                {blockedByAllergy.length > 0
+                  ? `Các sản phẩm Lyna không được đề xuất do xung đột bộ lọc dị ứng/chế độ ăn trong Hồ sơ (${blockedByAllergy.map((b) => b.product.shortName).join(', ')}).`
+                  : 'Hiện không có sản phẩm Lyna nào cần đề xuất thêm cho độ tuổi / ngày này.'}
+              </p>
               {hiddenCount > 0 && onResetHidden && (
                 <button
                   type="button"
@@ -425,6 +432,11 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
                 );
               })}
             </div>
+          )}
+          {!isMicroDeficitMode && blockedByAllergy.length > 0 && cards.length > 0 && (
+            <p className="text-[11px] text-slate-500">
+              Đã loại {blockedByAllergy.map((b) => b.product.shortName).join(', ')} khỏi gợi ý ưu tiên theo bộ lọc dị ứng/chế độ ăn trong Hồ sơ.
+            </p>
           )}
         </>
       )}

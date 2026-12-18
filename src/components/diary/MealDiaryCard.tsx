@@ -266,6 +266,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.proteinTargetG}g
               {hasAdjustedTarget ? ` (gốc ${originalTarget.proteinTargetG}g)` : ''}
+              {mealHasMissingP ? ' · DL chưa đủ' : ''}
             </span>
           )}
         </div>
@@ -280,6 +281,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.carbohydrateTargetG}g
               {hasAdjustedTarget ? ` (gốc ${originalTarget.carbohydrateTargetG}g)` : ''}
+              {mealHasMissingC ? ' · DL chưa đủ' : ''}
             </span>
           )}
         </div>
@@ -294,6 +296,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
             <span className="text-[10px] text-slate-500 block">
               MT: {activeTarget.fatTargetG}g
               {hasAdjustedTarget ? ` (gốc ${originalTarget.fatTargetG}g)` : ''}
+              {mealHasMissingF ? ' · DL chưa đủ' : ''}
             </span>
           )}
         </div>

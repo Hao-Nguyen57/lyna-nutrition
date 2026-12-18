@@ -39,7 +39,7 @@ import { MealPlanPdfPreviewModal } from '../components/planner/MealPlanPdfPrevie
 import { MealPlannerSetupCard } from '../components/planner/MealPlannerSetupCard';
 import { SkipPlannedMealModal } from '../components/planner/SkipPlannedMealModal';
 import { SwapPlannedItemModal } from '../components/planner/SwapPlannedItemModal';
-import { getLynaProductById, LYNA_PRODUCTS } from '../data/lynaProducts';
+import { getLynaProductById } from '../data/lynaProducts';
 import { isFutureDateString } from '../lib/diary/dateUtils';
 import { MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
 import {
@@ -47,6 +47,7 @@ import {
   getAgeBasedLynaDoseRule,
   getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
+  getEligibleLynaProductsForRecommendation,
   resolveDailyLynaAllowance,
 } from '../lib/lyna/lynaProductEngine';
 import {
@@ -565,8 +566,11 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
     mealPlanDay: selectedDay,
   });
 
-  const remainingSuggestableLynaProducts = LYNA_PRODUCTS.filter((p) => {
-    if ((preferences.hiddenLynaProductIds ?? []).includes(p.id)) return false;
+  const { eligible: eligibleLynaForProfile } = getEligibleLynaProductsForRecommendation({
+    profile,
+    preferences,
+  });
+  const remainingSuggestableLynaProducts = eligibleLynaForProfile.filter((p) => {
     const allowance = resolveDailyLynaAllowance(p, profile.age, usedTodayByProductId[p.id] ?? 0);
     return allowance.eligibleByAge && !allowance.isDailyMaxReached;
   });
@@ -1009,50 +1013,96 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             </span>
           </div>
           <div className="rounded-xl bg-[#4D86C5]/10 p-3">
-            <span className="text-slate-600 block">Protein dự kiến</span>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-600">Protein dự kiến</span>
+              {daySummary.incompleteMacroFields?.protein && (
+                <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] text-[10px] font-semibold">
+                  Chưa đủ DL
+                </span>
+              )}
+            </div>
             <strong className="text-base text-[#376ba6] block mt-0.5">
               {daySummary.plannedTotals.proteinG !== null
-                ? `${daySummary.plannedTotals.proteinG} g`
+                ? `${daySummary.incompleteMacroFields?.protein ? '~' : ''}${daySummary.plannedTotals.proteinG} g`
                 : 'Chưa có DL'}
             </strong>
             <span className="text-[11px] text-slate-600">
               Mục tiêu: {selectedDay.targetSnapshot.proteinTarget} g
               {daySummary.variance.proteinG !== null
-                ? ` (${fmtDiff(daySummary.variance.proteinG, 'g')})`
+                ? ` (${fmtDiff(daySummary.variance.proteinG, 'g')}${daySummary.incompleteMacroFields?.protein ? ' · trên DL đã biết' : ''})`
                 : ''}
             </span>
           </div>
           <div className="rounded-xl bg-[#54A987]/10 p-3">
-            <span className="text-slate-600 block">Carbohydrate dự kiến</span>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-600">Carbohydrate dự kiến</span>
+              {daySummary.incompleteMacroFields?.carbohydrate && (
+                <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] text-[10px] font-semibold">
+                  Chưa đủ DL
+                </span>
+              )}
+            </div>
             <strong className="text-base text-[#176B57] block mt-0.5">
               {daySummary.plannedTotals.carbohydrateG !== null
-                ? `${daySummary.plannedTotals.carbohydrateG} g`
+                ? `${daySummary.incompleteMacroFields?.carbohydrate ? '~' : ''}${daySummary.plannedTotals.carbohydrateG} g`
                 : 'Chưa có DL'}
             </strong>
             <span className="text-[11px] text-slate-600">
               Mục tiêu: {selectedDay.targetSnapshot.carbohydrateTarget} g
               {daySummary.variance.carbohydrateG !== null
-                ? ` (${fmtDiff(daySummary.variance.carbohydrateG, 'g')})`
+                ? ` (${fmtDiff(daySummary.variance.carbohydrateG, 'g')}${daySummary.incompleteMacroFields?.carbohydrate ? ' · trên DL đã biết' : ''})`
                 : ''}
             </span>
           </div>
           <div className="rounded-xl bg-[#DDA649]/15 p-3">
-            <span className="text-slate-600 block">Lipid dự kiến</span>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-600">Lipid dự kiến</span>
+              {daySummary.incompleteMacroFields?.fat && (
+                <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/25 text-[#8c5d12] text-[10px] font-semibold">
+                  Chưa đủ DL
+                </span>
+              )}
+            </div>
             <strong className="text-base text-[#9c6d1b] block mt-0.5">
               {daySummary.plannedTotals.fatG !== null
-                ? `${daySummary.plannedTotals.fatG} g`
+                ? `${daySummary.incompleteMacroFields?.fat ? '~' : ''}${daySummary.plannedTotals.fatG} g`
                 : 'Chưa có DL'}
             </strong>
             <span className="text-[11px] text-slate-600">
               Mục tiêu: {selectedDay.targetSnapshot.fatTarget} g
               {daySummary.variance.fatG !== null
-                ? ` (${fmtDiff(daySummary.variance.fatG, 'g')})`
+                ? ` (${fmtDiff(daySummary.variance.fatG, 'g')}${daySummary.incompleteMacroFields?.fat ? ' · trên DL đã biết' : ''})`
                 : ''}
             </span>
           </div>
         </div>
 
         {/* Incomplete/Missing Foods or Macro Notices */}
+        {daySummary.hasIncompleteMacros && (
+          <div
+            data-testid="planner-incomplete-macros-warning"
+            className="rounded-xl bg-[#E5AD52]/12 border border-[#E5AD52]/50 px-3.5 py-2 text-[11px] text-[#8c5d12] flex items-start gap-2"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>
+              {(() => {
+                const missingNames = [
+                  daySummary.incompleteMacroFields?.protein ? 'Protein' : null,
+                  daySummary.incompleteMacroFields?.carbohydrate ? 'Carbohydrate' : null,
+                  daySummary.incompleteMacroFields?.fat ? 'Lipid' : null,
+                ].filter(Boolean);
+                const label = missingNames.length > 0 ? missingNames.join(', ') : 'Macro';
+                return (
+                  <>
+                    <strong>Dữ liệu {label} chưa đầy đủ:</strong> Một số món/sản phẩm trong thực đơn
+                    chưa công bố đủ {label} (giữ nguyên Chưa có dữ liệu, không quy đổi thành 0). Tổng{' '}
+                    {label} dự kiến và chênh lệch so với mục tiêu chỉ tính trên phần dữ liệu đã biết.
+                  </>
+                );
+              })()}
+            </span>
+          </div>
+        )}
         {daySummary.hasIncompleteEnergy && (
           <div className="rounded-xl bg-[#F3F6F5] border border-slate-200 px-3.5 py-2 text-[11px] text-slate-600 flex items-start gap-2">
             <Info className="w-3.5 h-3.5 text-[#176B57] shrink-0 mt-0.5" />
@@ -1370,8 +1420,25 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                           <span className={Math.abs(kcalDiff) > 80 ? 'text-[#8c5d12] font-semibold' : ''}>
                             {fmtDiff(kcalDiff, 'kcal')}
                           </span>
-                          ) · P {mealSum.totals.proteinG ?? '—'}g / C{' '}
-                          {mealSum.totals.carbohydrateG ?? '—'}g / L {mealSum.totals.fatG ?? '—'}g
+                          ) · P {mealSum.incompleteMacroFields.protein && mealSum.totals.proteinG !== null ? '~' : ''}
+                          {mealSum.totals.proteinG ?? '—'}g / C{' '}
+                          {mealSum.incompleteMacroFields.carbohydrate && mealSum.totals.carbohydrateG !== null ? '~' : ''}
+                          {mealSum.totals.carbohydrateG ?? '—'}g / L{' '}
+                          {mealSum.incompleteMacroFields.fat && mealSum.totals.fatG !== null ? '~' : ''}
+                          {mealSum.totals.fatG ?? '—'}g
+                          {mealSum.hasIncompleteMacros && (
+                            <span className="inline-flex items-center gap-1 ml-1.5 px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] text-[10px] font-semibold">
+                              Chưa đủ DL{' '}
+                              {[
+                                mealSum.incompleteMacroFields.protein ? 'Protein' : null,
+                                mealSum.incompleteMacroFields.carbohydrate ? 'Carb' : null,
+                                mealSum.incompleteMacroFields.fat ? 'Lipid' : null,
+                              ]
+                                .filter(Boolean)
+                                .join(', ') || 'Macro'}{' '}
+                              (trên DL đã biết)
+                            </span>
+                          )}
                           {meal.adjustedTarget && (
                             <span className="block text-[11px] text-[#376ba6] mt-0.5">
                               Mục tiêu sau phân bổ: <strong>{activeTarget.targetEnergyKcal} kcal</strong> · P{' '}

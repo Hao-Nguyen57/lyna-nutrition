@@ -921,6 +921,11 @@ export interface DailyDiarySummary {
   skippedMealsCount: number;
   completedMealsCount: number;
   hasIncompleteMacros: boolean;
+  incompleteMacroFields: {
+    protein: boolean;
+    carbohydrate: boolean;
+    fat: boolean;
+  };
   incompleteMacroKcal: number;
   status: NutritionStatusId;
   statusLabel: string;
@@ -956,6 +961,11 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
   const skippedMealsCount = activeScheduleMeals.filter((m) => m.status === 'SKIPPED').length;
   const completedMealsCount = activeScheduleMeals.filter((m) => m.status === 'COMPLETED').length;
 
+  const incompleteMacroFields = {
+    protein: allItems.some((it) => it.nutrientsSnapshot.proteinG === null),
+    carbohydrate: allItems.some((it) => it.nutrientsSnapshot.carbohydrateG === null),
+    fat: allItems.some((it) => it.nutrientsSnapshot.fatG === null),
+  };
   const incompleteMacroItems = allItems.filter(
     (it) =>
       it.incompleteMacros ||
@@ -1015,6 +1025,7 @@ export function summarizeDailyDiary(diary: DailyDiary): DailyDiarySummary {
     skippedMealsCount,
     completedMealsCount,
     hasIncompleteMacros,
+    incompleteMacroFields,
     incompleteMacroKcal,
     status,
     statusLabel,

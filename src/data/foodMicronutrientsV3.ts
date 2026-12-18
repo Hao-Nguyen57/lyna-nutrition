@@ -13,11 +13,12 @@ import {
   MicronutrientId,
 } from '../types/micronutrients';
 import { MICRONUTRIENT_DEFINITION_MAP } from './micronutrientDefinitions';
+import { MERGED_VDD_MICRO_TO_CORE, resolveCanonicalFoodId } from './foodAliases';
 import vddMicronutrientsRaw from './vddMicronutrients.json';
 
 export const MICRONUTRIENT_DATASET_VERSION = '2026.12-v0.3-usda-sr-legacy-2018-04';
 
-export const FOOD_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientProfile> = {
+const BASE_CORE_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientProfile> = {
   "gao-te-song": {
     "foodId": "gao-te-song",
     "status": "verified",
@@ -3514,22 +3515,58 @@ export const FOOD_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientPro
       "manganese": 0.019
     }
   },
-  ...(vddMicronutrientsRaw as Record<string, FoodMicronutrientProfile>),
+};
+
+const vddMicroProfiles = vddMicronutrientsRaw as Record<string, FoodMicronutrientProfile>;
+const mergedVddCoreProfiles: Record<string, FoodMicronutrientProfile> = {};
+for (const [vddId, coreId] of MERGED_VDD_MICRO_TO_CORE) {
+  const vddProf = vddMicroProfiles[vddId];
+  const coreProf = BASE_CORE_MICRONUTRIENT_PROFILES_V3[coreId];
+  if (!vddProf) continue;
+  const fallbackKeys = coreProf
+    ? Object.keys(coreProf.nutrients).filter(
+        (k) => vddProf.nutrients[k as MicronutrientId] === undefined
+      )
+    : [];
+  const fallbackSourceName =
+    coreProf?.sourceId === 'usda_sr_legacy_2018'
+      ? 'USDA SR Legacy (2018)'
+      : coreProf?.sourceId ?? 'nguồn tham khảo trước';
+  mergedVddCoreProfiles[coreId] = {
+    ...vddProf,
+    foodId: coreId,
+    waterG: vddProf.waterG ?? coreProf?.waterG ?? null,
+    nutrients: {
+      ...(coreProf?.nutrients ?? {}),
+      ...vddProf.nutrients,
+    },
+    note:
+      fallbackKeys.length > 0 && coreProf
+        ? `Ưu tiên dữ liệu VDD (2026); chỉ tiêu VDD chưa công bố (${fallbackKeys.join(', ')}) được bổ sung từ ${fallbackSourceName}.`
+        : vddProf.note,
+  };
+}
+
+export const FOOD_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientProfile> = {
+  ...BASE_CORE_MICRONUTRIENT_PROFILES_V3,
+  ...vddMicroProfiles,
+  ...mergedVddCoreProfiles,
 };
 
 export function getFoodMicronutrientProfile(foodId: string): FoodMicronutrientProfile | null {
-  return FOOD_MICRONUTRIENT_PROFILES_V3[foodId] ?? null;
+  return FOOD_MICRONUTRIENT_PROFILES_V3[resolveCanonicalFoodId(foodId)] ?? null;
 }
 
 export function getFoodNutrientValueRecord(
   foodId: string,
   nutrientId: MicronutrientId
 ): FoodNutrientValue {
-  const profile = FOOD_MICRONUTRIENT_PROFILES_V3[foodId];
+  const canonicalId = resolveCanonicalFoodId(foodId);
+  const profile = FOOD_MICRONUTRIENT_PROFILES_V3[canonicalId];
   const def = MICRONUTRIENT_DEFINITION_MAP[nutrientId];
   if (!profile || profile.nutrients[nutrientId] === undefined) {
     return {
-      foodId,
+      foodId: canonicalId,
       nutrientId,
       amount: null,
       unit: def.unit,

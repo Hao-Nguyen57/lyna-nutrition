@@ -1,3 +1,4 @@
+import { resolveCanonicalFoodId } from '../../data/foodAliases';
 import { UserFoodPreferences } from '../../types/diary';
 import { Food } from '../../types/food';
 
@@ -159,7 +160,8 @@ export function matchesDietaryAndAllergyConstraints(
 ): boolean {
   if (!preferences) return true;
 
-  if (preferences.excludedFoodIds?.includes(food.id)) {
+  const canonicalFoodId = resolveCanonicalFoodId(food.id);
+  if (preferences.excludedFoodIds?.some((id) => resolveCanonicalFoodId(id) === canonicalFoodId)) {
     return false;
   }
 
@@ -224,7 +226,8 @@ export function getConflictingDietaryLabels(
 ): string[] {
   if (!preferences) return [];
   const conflicts: string[] = [];
-  if (preferences.excludedFoodIds?.includes(food.id)) {
+  const canonicalFoodId = resolveCanonicalFoodId(food.id);
+  if (preferences.excludedFoodIds?.some((id) => resolveCanonicalFoodId(id) === canonicalFoodId)) {
     conflicts.push('Thực phẩm đã loại trừ');
   }
   const activePrefs = (preferences.dietaryPreferences ?? []).map((p) => p.toLowerCase().trim());
@@ -277,7 +280,12 @@ export function matchesEssentialFattyAcidFoodSource(
 ): boolean {
   if (!preferences) return true;
 
-  if (source.linkedFoodId && preferences.excludedFoodIds?.includes(source.linkedFoodId)) {
+  if (
+    source.linkedFoodId &&
+    preferences.excludedFoodIds?.some(
+      (id) => resolveCanonicalFoodId(id) === resolveCanonicalFoodId(source.linkedFoodId!)
+    )
+  ) {
     return false;
   }
 

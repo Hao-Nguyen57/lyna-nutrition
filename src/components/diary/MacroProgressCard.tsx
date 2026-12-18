@@ -41,9 +41,14 @@ export const MacroProgressCard: React.FC<MacroProgressCardProps> = ({
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col justify-between">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: color }} />
-          <h4 className="text-sm font-semibold text-slate-900">{title}</h4>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
+          <h4 className="text-sm font-semibold text-slate-900 truncate">{title}</h4>
+          {isApproximate && (
+            <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] text-[10px] font-semibold shrink-0">
+              Chưa đủ DL
+            </span>
+          )}
         </div>
         <span className="text-xs font-bold text-slate-700">{pctOfTarget}%</span>
       </div>
@@ -68,7 +73,7 @@ export const MacroProgressCard: React.FC<MacroProgressCardProps> = ({
         <span className="whitespace-nowrap">
           {remainingG >= 0
             ? `${isApproximate ? 'Còn lại (DL đã biết): ~' : 'Còn lại: '}${formatVal(remainingG)}`
-            : `Vượt: ${formatVal(Math.abs(remainingG))}`}
+            : `${isApproximate ? 'Vượt (DL đã biết): ' : 'Vượt: '}${formatVal(Math.abs(remainingG))}`}
         </span>
         <span className="whitespace-nowrap">
           {consumedG !== null ? `${Math.round(actualG * kcalPerGram)} kcal` : 'Thiếu Macro'}
