@@ -214,6 +214,11 @@ const VDD_BREAKFAST_DISH_PATTERN =
 const VDD_MAIN_DISH_PATTERN =
   /(phở|bún|miến|mỳ|mì|cơm rang|gà tần|thịt xiên nướng|nem rán|nem lụi|cháo|bánh cuốn|nộm)/i;
 
+// Foods approved for daily meal plans despite partial lipid disclosure (e.g. Lyna-reviewed boiled water spinach)
+const MENU_APPROVED_PARTIAL_MACRO_IDS = new Set([
+  'vdd-4083002-rau-muong-luoc',
+]);
+
 export function hasCompleteMacroData(food: Food): boolean {
   const n = food.nutrientsPer100g;
   return (
@@ -231,7 +236,8 @@ export function hasCompleteMacroData(food: Food): boolean {
 export function isFoodEligibleForAutoMenu(food: Food): boolean {
   if (food.servingOnly) return false;
   if (food.verificationStatus === 'needs_confirmation') return false;
-  if (!hasCompleteMacroData(food)) return false;
+  const approvedPartial = MENU_APPROVED_PARTIAL_MACRO_IDS.has(food.id);
+  if (!hasCompleteMacroData(food) && !approvedPartial) return false;
   if (food.category === 'seasonings') return false;
 
   if (food.id.startsWith('vdd-')) {
@@ -242,7 +248,7 @@ export function isFoodEligibleForAutoMenu(food: Food): boolean {
     ) {
       return false;
     }
-    if (NON_MENU_VDD_PATTERN.test(food.name)) return false;
+    if (!approvedPartial && NON_MENU_VDD_PATTERN.test(food.name)) return false;
     if (
       food.category === 'packaged_foods' &&
       !/(cá ngừ hộp|cá trích hộp|cá nục hộp)/i.test(food.name)

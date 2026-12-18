@@ -39,7 +39,7 @@
   },
   {
     "id": "vdd-dish-vpf-000496-nuoc-mam",
-    "name": "Nước mắm",
+    "name": "Nước mắm (1 suất)",
     "englishName": "Fish sauce",
     "aliases": [
       "nuoc mam",
@@ -569,7 +569,7 @@
   },
   {
     "id": "vdd-dish-vpf-000478-nuoc-cam",
-    "name": "Nước cam",
+    "name": "Nước cam (1 suất)",
     "englishName": "Orange drink",
     "aliases": [
       "nuoc cam",
@@ -1139,7 +1139,7 @@
   },
   {
     "id": "vdd-dish-vpf-000458-hat-dieu",
-    "name": "Hạt điều",
+    "name": "Hạt điều rang (1 suất)",
     "englishName": "Cashew nuts",
     "aliases": [
       "hat dieu",
@@ -1708,7 +1708,7 @@
   },
   {
     "id": "vdd-dish-vpf-000433-pate-gan",
-    "name": "Pate gan",
+    "name": "Patê gan (1 suất)",
     "englishName": "Liver pate",
     "aliases": [
       "liver pate",
@@ -1935,7 +1935,7 @@
   },
   {
     "id": "vdd-dish-vpf-000424-thanh-long",
-    "name": "Thanh long",
+    "name": "Thanh long (1 suất)",
     "englishName": "Dragon fruit",
     "aliases": [
       "dragon fruit",
@@ -1953,44 +1953,6 @@
       "fiberG": 1.4,
       "totalSugarG": null,
       "sodiumMg": null
-    },
-    "portions": [
-      {
-        "id": "vdd-serving-1",
-        "label": "1 suất (VDD – không quy đổi gam)",
-        "quantity": 1,
-        "weightG": 100,
-        "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-        "isEstimated": true
-      }
-    ],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd-vpf-serving",
-    "verificationStatus": "estimated",
-    "limitNote": "Số liệu theo 1 suất chuẩn của Viện Dinh dưỡng (không quy đổi gam).",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-dish-vpf-000423-tao-tay",
-    "name": "Táo tây",
-    "englishName": "Apple",
-    "aliases": [
-      "tao tay",
-      "apple",
-      "vpf-000423"
-    ],
-    "category": "fruits",
-    "preparationState": "raw",
-    "servingOnly": true,
-    "servingUnitLabel": "1 suất (VDD)",
-    "nutrientsPer100g": {
-      "energyKcal": 38,
-      "proteinG": 0.4,
-      "carbohydrateG": 9,
-      "fatG": null,
-      "fiberG": 0.5,
-      "totalSugarG": null,
-      "sodiumMg": 12
     },
     "portions": [
       {
@@ -2731,7 +2693,7 @@
   },
   {
     "id": "vdd-dish-vpf-000402-dua-hau",
-    "name": "Dưa hấu",
+    "name": "Dưa hấu (1 suất)",
     "englishName": "Watermelon",
     "aliases": [
       "dua hau",
@@ -2769,7 +2731,7 @@
   },
   {
     "id": "vdd-dish-vpf-000401-chuoi-tieu",
-    "name": "Chuối tiêu",
+    "name": "Chuối tiêu (1 suất)",
     "englishName": "Lady finger banana",
     "aliases": [
       "chuoi tieu",
@@ -2919,44 +2881,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-dish-vpf-000397-buoi",
-    "name": "Bưởi",
-    "englishName": "Pomelo",
-    "aliases": [
-      "buoi",
-      "pomelo",
-      "vpf-000397"
-    ],
-    "category": "fruits",
-    "preparationState": "raw",
-    "servingOnly": true,
-    "servingUnitLabel": "1 suất (VDD)",
-    "nutrientsPer100g": {
-      "energyKcal": 24,
-      "proteinG": 0.2,
-      "carbohydrateG": 5.8,
-      "fatG": null,
-      "fiberG": 0.6,
-      "totalSugarG": null,
-      "sodiumMg": 2.4
-    },
-    "portions": [
-      {
-        "id": "vdd-serving-1",
-        "label": "1 suất (VDD – không quy đổi gam)",
-        "quantity": 1,
-        "weightG": 100,
-        "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-        "isEstimated": true
-      }
-    ],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd-vpf-serving",
-    "verificationStatus": "estimated",
-    "limitNote": "Số liệu theo 1 suất chuẩn của Viện Dinh dưỡng (không quy đổi gam).",
-    "isCustom": false
-  },
-  {
     "id": "vdd-dish-vpf-000396-pho-mai-tam-giac",
     "name": "Phô mai tam giác",
     "englishName": "Triangle cheese",
@@ -3034,7 +2958,7 @@
   },
   {
     "id": "vdd-dish-vpf-000394-sua-tuoi-tiet-trung-khong-duong-th-true-milk",
-    "name": "Sữa tươi tiệt trùng không đường TH True Milk",
+    "name": "Sữa tươi tiệt trùng không đường TH True Milk (1 hộp/suất)",
     "englishName": "TH True Milk UHT fresh milk (unsweetened)",
     "aliases": [
       "sua tuoi tiet trung khong duong th true milk",
@@ -3186,7 +3110,7 @@
   },
   {
     "id": "vdd-dish-vpf-000390-sua-dau-nanh",
-    "name": "Sữa đậu nành",
+    "name": "Sữa đậu nành (có đường, 1 suất)",
     "englishName": "Soy milk",
     "aliases": [
       "sua dau nanh",
@@ -3490,7 +3414,7 @@
   },
   {
     "id": "vdd-dish-vpf-000380-trung-vit-luoc",
-    "name": "Trứng vịt luộc",
+    "name": "Trứng vịt luộc (1 quả/suất)",
     "englishName": "Trứng vịt luộc",
     "aliases": [
       "trung vit luoc",
@@ -3528,7 +3452,7 @@
   },
   {
     "id": "vdd-dish-vpf-000378-trung-ga-ta-ran",
-    "name": "Trứng gà ta rán",
+    "name": "Trứng gà ta rán (1 suất)",
     "englishName": "Fried free-range chicken eggs",
     "aliases": [
       "trung ga ta ran",
@@ -3566,7 +3490,7 @@
   },
   {
     "id": "vdd-dish-vpf-000377-trung-ga-ta-luoc",
-    "name": "Trứng gà ta luộc",
+    "name": "Trứng gà ta luộc (1 quả/suất)",
     "englishName": "Boiled free-range chicken eggs",
     "aliases": [
       "trung ga ta luoc",
@@ -4212,7 +4136,7 @@
   },
   {
     "id": "vdd-dish-vpf-000353-xoi-ga",
-    "name": "Xôi gà",
+    "name": "Xôi gà (1 suất lớn)",
     "englishName": "Sticky rice with chicken",
     "aliases": [
       "xoi ga",
@@ -4704,7 +4628,7 @@
   },
   {
     "id": "vdd-dish-vpf-000327-banh-quy",
-    "name": "Bánh quy",
+    "name": "Bánh quy (1 suất)",
     "englishName": "Biscuits",
     "aliases": [
       "banh quy",
@@ -8009,7 +7933,7 @@
   },
   {
     "id": "vdd-dish-vpf-000202-dua-chuot",
-    "name": "Dưa chuột",
+    "name": "Dưa chuột (1 suất)",
     "englishName": "Cucumber",
     "aliases": [
       "dua chuot",
@@ -8161,7 +8085,7 @@
   },
   {
     "id": "vdd-dish-vpf-000198-ca-chua",
-    "name": "Cà chua",
+    "name": "Cà chua (1 suất)",
     "englishName": "Tomato",
     "aliases": [
       "ca chua",
@@ -8883,7 +8807,7 @@
   },
   {
     "id": "vdd-dish-vpf-000179-rau-muong-xao",
-    "name": "Rau muống xào",
+    "name": "Rau muống xào (1 suất)",
     "englishName": "Stir-fried water spinach",
     "aliases": [
       "rau muong xao",
@@ -12474,82 +12398,6 @@
       "fiberG": null,
       "totalSugarG": null,
       "sodiumMg": 2.8
-    },
-    "portions": [
-      {
-        "id": "vdd-serving-1",
-        "label": "1 suất (VDD – không quy đổi gam)",
-        "quantity": 1,
-        "weightG": 100,
-        "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-        "isEstimated": true
-      }
-    ],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd-vpf-serving",
-    "verificationStatus": "estimated",
-    "limitNote": "Số liệu theo 1 suất chuẩn của Viện Dinh dưỡng (không quy đổi gam).",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-dish-vpf-000064-bi-xanh-luoc",
-    "name": "Bí xanh luộc",
-    "englishName": "Boiled winter melon",
-    "aliases": [
-      "bi xanh luoc",
-      "boiled winter melon",
-      "vpf-000064"
-    ],
-    "category": "vietnamese_dishes",
-    "preparationState": "cooked",
-    "servingOnly": true,
-    "servingUnitLabel": "1 suất (VDD)",
-    "nutrientsPer100g": {
-      "energyKcal": 10,
-      "proteinG": 0.5,
-      "carbohydrateG": 1.9,
-      "fatG": null,
-      "fiberG": 0.8,
-      "totalSugarG": null,
-      "sodiumMg": 10.4
-    },
-    "portions": [
-      {
-        "id": "vdd-serving-1",
-        "label": "1 suất (VDD – không quy đổi gam)",
-        "quantity": 1,
-        "weightG": 100,
-        "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-        "isEstimated": true
-      }
-    ],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam – Món ăn theo suất (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd-vpf-serving",
-    "verificationStatus": "estimated",
-    "limitNote": "Số liệu theo 1 suất chuẩn của Viện Dinh dưỡng (không quy đổi gam).",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-dish-vpf-000063-bi-do-luoc",
-    "name": "Bí đỏ luộc",
-    "englishName": "Boiled pumpkin",
-    "aliases": [
-      "bi do luoc",
-      "boiled pumpkin",
-      "vpf-000063"
-    ],
-    "category": "vietnamese_dishes",
-    "preparationState": "cooked",
-    "servingOnly": true,
-    "servingUnitLabel": "1 suất (VDD)",
-    "nutrientsPer100g": {
-      "energyKcal": 19,
-      "proteinG": 0.2,
-      "carbohydrateG": 4.5,
-      "fatG": null,
-      "fiberG": 0.6,
-      "totalSugarG": null,
-      "sodiumMg": 6.4
     },
     "portions": [
       {

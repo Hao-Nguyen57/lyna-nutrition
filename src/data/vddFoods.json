@@ -78,32 +78,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-10004-sua-chua",
-    "name": "Sữa chua",
-    "englishName": "Yogurt",
-    "aliases": [
-      "sua chua",
-      "yogurt",
-      "vdd 10004"
-    ],
-    "category": "dairy",
-    "preparationState": "ready",
-    "nutrientsPer100g": {
-      "energyKcal": 61,
-      "proteinG": 3.3,
-      "carbohydrateG": 3.6,
-      "fatG": 3.7,
-      "fiberG": null,
-      "totalSugarG": 4.66,
-      "sodiumMg": 46
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
     "id": "vdd-10005-sua-chua-vot-beo",
     "name": "Sữa chua vớt béo",
     "englishName": "Yogurt (Skimmed milk)",
@@ -731,7 +705,7 @@
   },
   {
     "id": "vdd-1013-banh-pho",
-    "name": "Bánh phở",
+    "name": "Bánh phở (nguyên liệu, sống)",
     "englishName": "Rice noodles, raw",
     "aliases": [
       "banh pho",
@@ -904,32 +878,6 @@
       "fiberG": 1.5,
       "totalSugarG": null,
       "sodiumMg": 5
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-1020-bun-tuoi",
-    "name": "Bún, tươi",
-    "englishName": "Rice vermicelli, soft noodles, fresh",
-    "aliases": [
-      "bun, tuoi",
-      "rice vermicelli, soft noodles, fresh",
-      "vdd 1020"
-    ],
-    "category": "grains_starch",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 116,
-      "proteinG": 1.7,
-      "carbohydrateG": 25.3,
-      "fatG": 0.9,
-      "fiberG": 0.5,
-      "totalSugarG": null,
-      "sodiumMg": null
     },
     "portions": [],
     "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
@@ -2198,33 +2146,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-12013-duong-cat",
-    "name": "Đường cát",
-    "englishName": "Sugar crude, brown",
-    "aliases": [
-      "duong cat",
-      "sugar crude, brown",
-      "vdd 12013"
-    ],
-    "category": "packaged_foods",
-    "preparationState": "ready",
-    "nutrientsPer100g": {
-      "energyKcal": 383,
-      "proteinG": 1.1,
-      "carbohydrateG": 94.6,
-      "fatG": null,
-      "fiberG": null,
-      "totalSugarG": 96.21,
-      "sodiumMg": 39
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "limitNote": "Thiếu dữ liệu Lipid trên bảng gốc VDD — giữ nguyên trạng thái chưa có dữ liệu (không tính thành 0).",
-    "isCustom": false
-  },
-  {
     "id": "vdd-12014-duong-kinh",
     "name": "Đường kính",
     "englishName": "Granulated sugar",
@@ -2533,33 +2454,6 @@
       "fiberG": null,
       "totalSugarG": null,
       "sodiumMg": null
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "limitNote": "Thiếu dữ liệu Lipid trên bảng gốc VDD — giữ nguyên trạng thái chưa có dữ liệu (không tính thành 0).",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-12026-mat-ong",
-    "name": "Mật ong",
-    "englishName": "Honey",
-    "aliases": [
-      "mat ong",
-      "honey",
-      "vdd 12026"
-    ],
-    "category": "packaged_foods",
-    "preparationState": "ready",
-    "nutrientsPer100g": {
-      "energyKcal": 327,
-      "proteinG": 0.4,
-      "carbohydrateG": 81.3,
-      "fatG": null,
-      "fiberG": null,
-      "totalSugarG": 82.12,
-      "sodiumMg": 4
     },
     "portions": [],
     "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
@@ -7337,33 +7231,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-2014002-khoai-tay-luoc",
-    "name": "Khoai tây, luộc",
-    "englishName": "Potato (white), boiled",
-    "aliases": [
-      "khoai tay, luoc",
-      "potato (white), boiled",
-      "vdd 2014002"
-    ],
-    "category": "grains_starch",
-    "preparationState": "cooked",
-    "nutrientsPer100g": {
-      "energyKcal": 104,
-      "proteinG": 2.17,
-      "carbohydrateG": 23.91,
-      "fatG": null,
-      "fiberG": 1.09,
-      "totalSugarG": null,
-      "sodiumMg": 7.61
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "limitNote": "Thiếu dữ liệu Lipid trên bảng gốc VDD — giữ nguyên trạng thái chưa có dữ liệu (không tính thành 0).",
-    "isCustom": false
-  },
-  {
     "id": "vdd-2016-bot-dong-loc",
     "name": "Bột dong lọc",
     "englishName": "Arrow root flour",
@@ -7890,9 +7757,9 @@
   },
   {
     "id": "vdd-3009-dau-trung-cuoc-hat-kho",
-    "name": "Đậu trứng cuốc, hạt, khô",
+    "name": "Đậu hạt đốm, hạt, khô",
     "aliases": [
-      "dau trung cuoc, hat, kho",
+      "dau hat dom, hat, kho",
       "vdd 3009"
     ],
     "category": "legumes_nuts",
@@ -8561,15 +8428,16 @@
   },
   {
     "id": "vdd-3032-sua-dau-nanh-100g-dau-lit",
-    "name": "Sữa đậu nành (100g đậu/lít)",
+    "name": "Sữa đậu nành",
     "englishName": "Soymilk (100 g soybean/L)",
     "aliases": [
       "sua dau nanh (100g dau/lit)",
       "soymilk (100 g soybean/l)",
-      "vdd 3032"
+      "vdd 3032",
+      "sua dau nanh"
     ],
     "category": "legumes_nuts",
-    "preparationState": "raw",
+    "preparationState": "ready",
     "nutrientsPer100g": {
       "energyKcal": 29,
       "proteinG": 3.1,
@@ -9109,32 +8977,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-4007002-ca-rot-cu-do-vang-luoc",
-    "name": "Cà rốt (củ đỏ, vàng), luộc",
-    "englishName": "Carrots, boiled",
-    "aliases": [
-      "ca rot (cu do, vang), luoc",
-      "carrots, boiled",
-      "vdd 4007002"
-    ],
-    "category": "vegetables",
-    "preparationState": "cooked",
-    "nutrientsPer100g": {
-      "energyKcal": 47,
-      "proteinG": 1.6,
-      "carbohydrateG": 9.79,
-      "fatG": 0.21,
-      "fiberG": 1.28,
-      "totalSugarG": 4.83,
-      "sodiumMg": 55.32
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
     "id": "vdd-4008-cu-ca-rot-kho",
     "name": "Củ cà rốt, khô",
     "englishName": "Carrot, dried",
@@ -9415,32 +9257,6 @@
       "fiberG": 1.8,
       "totalSugarG": 1.18,
       "sodiumMg": 25
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-4015002-cai-thia-cai-trang-luoc",
-    "name": "Cải thìa (cải trắng), luộc",
-    "englishName": "Brassica, Bok choy (pak choi), boiled",
-    "aliases": [
-      "cai thia (cai trang), luoc",
-      "brassica, bok choy (pak choi), boiled",
-      "vdd 4015002"
-    ],
-    "category": "vegetables",
-    "preparationState": "cooked",
-    "nutrientsPer100g": {
-      "energyKcal": 28,
-      "proteinG": 1.57,
-      "carbohydrateG": 4.94,
-      "fatG": 0.22,
-      "fiberG": 2.02,
-      "totalSugarG": 1.33,
-      "sodiumMg": 28.09
     },
     "portions": [],
     "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
@@ -11610,39 +11426,14 @@
     "isCustom": false
   },
   {
-    "id": "vdd-4083-rau-muong-tuoi",
-    "name": "Rau muống, tươi",
-    "englishName": "Water spinach, raw",
-    "aliases": [
-      "rau muong, tuoi",
-      "water spinach, raw",
-      "vdd 4083"
-    ],
-    "category": "vegetables",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 28,
-      "proteinG": 3.2,
-      "carbohydrateG": 3.26,
-      "fatG": 0.24,
-      "fiberG": 1,
-      "totalSugarG": null,
-      "sodiumMg": 37.4
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
     "id": "vdd-4083002-rau-muong-luoc",
-    "name": "Rau muống, luộc",
+    "name": "Rau muống luộc",
     "englishName": "Water spinach, boiled",
     "aliases": [
       "rau muong, luoc",
       "water spinach, boiled",
-      "vdd 4083002"
+      "vdd 4083002",
+      "rau muong luoc"
     ],
     "category": "vegetables",
     "preparationState": "cooked",
@@ -12419,32 +12210,6 @@
       "proteinG": 1.4,
       "carbohydrateG": 2.62,
       "fatG": 0.1,
-      "fiberG": null,
-      "totalSugarG": null,
-      "sodiumMg": null
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-4108002-cai-ngot-luoc",
-    "name": "Cải ngọt, luộc",
-    "englishName": "Brassica, Elongated mustard, boiled",
-    "aliases": [
-      "cai ngot, luoc",
-      "brassica, elongated mustard, boiled",
-      "vdd 4108002"
-    ],
-    "category": "vegetables",
-    "preparationState": "cooked",
-    "nutrientsPer100g": {
-      "energyKcal": 19,
-      "proteinG": 1.57,
-      "carbohydrateG": 2.94,
-      "fatG": 0.11,
       "fiberG": null,
       "totalSugarG": null,
       "sodiumMg": null
@@ -13269,33 +13034,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-5001-buoi-tuoi",
-    "name": "Bưởi, tươi",
-    "englishName": "Pomelo, Pummelo; Shaddock, raw",
-    "aliases": [
-      "buoi, tuoi",
-      "pomelo, pummelo; shaddock, raw",
-      "vdd 5001"
-    ],
-    "category": "fruits",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 33,
-      "proteinG": 0.2,
-      "carbohydrateG": 8,
-      "fatG": null,
-      "fiberG": 0.7,
-      "totalSugarG": null,
-      "sodiumMg": 2.6
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "limitNote": "Thiếu dữ liệu Lipid trên bảng gốc VDD — giữ nguyên trạng thái chưa có dữ liệu (không tính thành 0).",
-    "isCustom": false
-  },
-  {
     "id": "vdd-5002-cam-tuoi",
     "name": "Cam, tươi",
     "englishName": "Orange, raw",
@@ -13533,32 +13271,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-5011-dua-hau-tuoi",
-    "name": "Dưa hấu, tươi",
-    "englishName": "Watermelon, raw",
-    "aliases": [
-      "dua hau, tuoi",
-      "watermelon, raw",
-      "vdd 5011"
-    ],
-    "category": "fruits",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 18,
-      "proteinG": 1.2,
-      "carbohydrateG": 2.8,
-      "fatG": 0.2,
-      "fiberG": 0.5,
-      "totalSugarG": 6.2,
-      "sodiumMg": 4.5
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
     "id": "vdd-5012-dua-hong-tuoi",
     "name": "Dưa hồng, tươi",
     "aliases": [
@@ -13681,32 +13393,6 @@
       "fiberG": 1.5,
       "totalSugarG": 8.39,
       "sodiumMg": null
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-5017-du-du-chin-tuoi",
-    "name": "Đu đủ chín, tươi",
-    "englishName": "Papaya ripe, raw",
-    "aliases": [
-      "du du chin, tuoi",
-      "papaya ripe, raw",
-      "vdd 5017"
-    ],
-    "category": "fruits",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 38,
-      "proteinG": 1,
-      "carbohydrateG": 8.19,
-      "fatG": 0.11,
-      "fiberG": 0.6,
-      "totalSugarG": 5.9,
-      "sodiumMg": 4.3
     },
     "portions": [],
     "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
@@ -14430,10 +14116,12 @@
   },
   {
     "id": "vdd-5045-qua-trung-ga-tuoi",
-    "name": "Quả trứng gà, tươi",
+    "name": "Quả lêkima (Lúcuma), tươi",
     "englishName": "Lúcuma, raw",
     "aliases": [
-      "qua trung ga, tuoi",
+      "qua lekima",
+      "lekima",
+      "lucuma",
       "lúcuma, raw",
       "vdd 5045"
     ],
@@ -14589,32 +14277,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-5051-tao-tay-tuoi",
-    "name": "Táo tây, tươi",
-    "englishName": "Apple, common, raw",
-    "aliases": [
-      "tao tay, tuoi",
-      "apple, common, raw",
-      "vdd 5051"
-    ],
-    "category": "fruits",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 50,
-      "proteinG": 0.5,
-      "carbohydrateG": 11.71,
-      "fatG": 0.09,
-      "fiberG": 0.6,
-      "totalSugarG": 10.39,
-      "sodiumMg": 15.2
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
     "id": "vdd-5052-vai-tuoi",
     "name": "Vải, tươi",
     "englishName": "Litchi; lychee, raw",
@@ -14691,32 +14353,6 @@
     "dataVersion": "2026.12-vdd",
     "verificationStatus": "official",
     "limitNote": "Thiếu dữ liệu Lipid trên bảng gốc VDD — giữ nguyên trạng thái chưa có dữ liệu (không tính thành 0).",
-    "isCustom": false
-  },
-  {
-    "id": "vdd-5055-xoai-chin-tuoi",
-    "name": "Xoài chín, tươi",
-    "englishName": "Mango, common, ripe, raw",
-    "aliases": [
-      "xoai chin, tuoi",
-      "mango, common, ripe, raw",
-      "vdd 5055"
-    ],
-    "category": "fruits",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 69,
-      "proteinG": 0.6,
-      "carbohydrateG": 15.9,
-      "fatG": 0.3,
-      "fiberG": null,
-      "totalSugarG": 14.8,
-      "sodiumMg": 2.1
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
     "isCustom": false
   },
   {
@@ -21773,32 +21409,6 @@
     "isCustom": false
   },
   {
-    "id": "vdd-9001-trung-ga-ta",
-    "name": "Trứng gà ta",
-    "englishName": "Hen egg (Raw, whole)",
-    "aliases": [
-      "trung ga ta",
-      "hen egg (raw, whole)",
-      "vdd 9001"
-    ],
-    "category": "eggs",
-    "preparationState": "raw",
-    "nutrientsPer100g": {
-      "energyKcal": 150,
-      "proteinG": 12.96,
-      "carbohydrateG": 1.25,
-      "fatG": 10.33,
-      "fiberG": null,
-      "totalSugarG": 0.77,
-      "sodiumMg": 158
-    },
-    "portions": [],
-    "source": "Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn)",
-    "dataVersion": "2026.12-vdd",
-    "verificationStatus": "official",
-    "isCustom": false
-  },
-  {
     "id": "vdd-9002-long-do-trung-ga",
     "name": "Lòng đỏ trứng gà",
     "englishName": "Hen egg, yolk",
@@ -21826,7 +21436,7 @@
   },
   {
     "id": "vdd-9003-long-trang-trung-ga",
-    "name": "Lòng trắng trứng gà",
+    "name": "Lòng trắng trứng gà (sống)",
     "englishName": "Hen egg, white",
     "aliases": [
       "long trang trung ga",
@@ -21852,7 +21462,7 @@
   },
   {
     "id": "vdd-9004-trung-vit",
-    "name": "Trứng vịt",
+    "name": "Trứng vịt (sống)",
     "englishName": "Duck egg",
     "aliases": [
       "trung vit",

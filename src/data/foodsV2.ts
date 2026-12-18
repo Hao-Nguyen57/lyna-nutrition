@@ -112,12 +112,11 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'bun-tuoi',
-    name: 'Bún tươi (chín)',
+    name: 'Bún tươi',
     englishName: 'Fresh rice vermicelli',
     aliases: ['bun', 'bun tuoi'],
     category: 'grains_starch',
-    state: 'cooked',
-    cookingMethod: 'Luộc/ép chín',
+    state: 'raw',
     kcal: 110, p: 1.7, c: 25.7, f: 0.0, fiber: null,
     portions: [
       { id: 'chen-bun', label: '1 chén bún (140g)', weightG: 140, isEstimated: true },
@@ -165,7 +164,7 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'khoai-tay-luoc',
-    name: 'Khoai tây luộc bỏ vỏ',
+    name: 'Khoai tây luộc',
     englishName: 'Boiled potato',
     aliases: ['khoai tay'],
     category: 'grains_starch',
@@ -538,7 +537,7 @@ const SEEDS: FoodSeed[] = [
   // 4. Trứng (5)
   {
     id: 'trung-ga-song',
-    name: 'Trứng gà ta (sống, bỏ vỏ)',
+    name: 'Trứng gà ta',
     englishName: 'Chicken egg, raw',
     aliases: ['trung ga song'],
     category: 'eggs',
@@ -637,7 +636,7 @@ const SEEDS: FoodSeed[] = [
     id: 'sua-chua-khong-duong',
     name: 'Sữa chua ăn không đường',
     englishName: 'Plain yogurt, unsweetened',
-    aliases: ['sua chua', 'yaourt khong duong'],
+    aliases: ['sua chua', 'sữa chua', 'yaourt khong duong'],
     category: 'dairy',
     state: 'ready',
     kcal: 61, p: 3.5, c: 4.7, f: 3.3, sugar: 4.7, sodium: 46,
@@ -716,7 +715,7 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'cai-thia-luoc',
-    name: 'Cải thìa (cải chíp) luộc',
+    name: 'Cải thìa luộc',
     englishName: 'Boiled bok choy',
     aliases: ['cai thia', 'cai chip'],
     category: 'vegetables',
@@ -912,7 +911,7 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'buoi-ngot',
-    name: 'Bưởi (múi tươi)',
+    name: 'Bưởi tươi',
     englishName: 'Pomelo / Grapefruit',
     aliases: ['buoi', 'buoi da xanh', 'buoi dien'],
     category: 'fruits',
@@ -923,7 +922,7 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'xoai-chin',
-    name: 'Xoài chín (bỏ vỏ, hạt)',
+    name: 'Xoài chín tươi',
     englishName: 'Mango, raw',
     aliases: ['xoai', 'xoai cat'],
     category: 'fruits',
@@ -1104,7 +1103,7 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'duong-cat-trang',
-    name: 'Đường cát trắng',
+    name: 'Đường cát',
     englishName: 'Granulated white sugar',
     aliases: ['duong trang', 'duong cat'],
     category: 'seasonings',
@@ -1437,6 +1436,28 @@ const SEEDS: FoodSeed[] = [
   },
 ];
 
+export const FOOD_ID_ALIASES: Record<string, string> = {
+  'vdd-10004-sua-chua': 'sua-chua-khong-duong',
+  'vdd-1020-bun-tuoi': 'bun-tuoi',
+  'vdd-12013-duong-cat': 'duong-cat-trang',
+  'vdd-12026-mat-ong': 'mat-ong',
+  'vdd-2014002-khoai-tay-luoc': 'khoai-tay-luoc',
+  'vdd-4007002-ca-rot-cu-do-vang-luoc': 'ca-rot-luoc',
+  'vdd-4015002-cai-thia-cai-trang-luoc': 'cai-thia-luoc',
+  'vdd-4083-rau-muong-tuoi': 'rau-muong-song',
+  'vdd-4108002-cai-ngot-luoc': 'cai-ngot-luoc',
+  'vdd-5001-buoi-tuoi': 'buoi-ngot',
+  'vdd-5011-dua-hau-tuoi': 'dua-hau',
+  'vdd-5017-du-du-chin-tuoi': 'du-du-chin',
+  'vdd-5051-tao-tay-tuoi': 'tao-tay',
+  'vdd-5055-xoai-chin-tuoi': 'xoai-chin',
+  'vdd-9001-trung-ga-ta': 'trung-ga-song',
+  'vdd-dish-vpf-000423-tao-tay': 'tao-tay',
+  'vdd-dish-vpf-000397-buoi': 'buoi-ngot',
+  'vdd-dish-vpf-000064-bi-xanh-luoc': 'bi-xanh-luoc',
+  'vdd-dish-vpf-000063-bi-do-luoc': 'bi-do-luoc',
+};
+
 export const FOOD_DATABASE_V2: Food[] = [
   ...SEEDS.map(toFood),
   ...(vddFoodsRaw as Food[]),
@@ -1444,8 +1465,9 @@ export const FOOD_DATABASE_V2: Food[] = [
 ];
 
 export function getFoodV2ById(id: string, customFoods: Food[] = []): Food | undefined {
+  const resolvedId = FOOD_ID_ALIASES[id] ?? id;
   return (
-    customFoods.find((f) => f.id === id) ??
-    FOOD_DATABASE_V2.find((f) => f.id === id)
+    customFoods.find((f) => f.id === id || f.id === resolvedId) ??
+    FOOD_DATABASE_V2.find((f) => f.id === resolvedId)
   );
 }

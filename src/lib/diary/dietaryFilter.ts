@@ -132,11 +132,7 @@ export function inferFoodAllergenTags(
     tags.add('seafood');
   }
 
-  // Fruits ("Quả trứng gà") and legumes ("Đậu trứng cuốc") are botanically named, not animal eggs
-  const isPlantEggFalsePositive =
-    (food.category === 'fruits' && textLower.includes('quả trứng gà')) ||
-    (food.category === 'legumes_nuts' && textLower.includes('đậu trứng cuốc'));
-  if (food.category === 'eggs' || (!isPlantEggFalsePositive && hasAccentedTerm(textLower, EGG_TERMS))) {
+  if (food.category === 'eggs' || hasAccentedTerm(textLower, EGG_TERMS)) {
     tags.add('egg');
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getFoodMicronutrientProfile } from '../data/foodMicronutrientsV3';
-import { FOOD_DATABASE_V2, getFoodV2ById } from '../data/foodsV2';
+import { FOOD_DATABASE_V2, FOOD_ID_ALIASES, getFoodV2ById } from '../data/foodsV2';
 import { isLynaProductId, LYNA_PRODUCT_MAP, LYNA_PRODUCTS } from '../data/lynaProducts';
 import { DATA_SOURCE_MAP_V3 } from '../data/sourcesV3';
 import {
@@ -24,6 +24,7 @@ import {
 } from '../lib/lyna/lynaProductEngine';
 import { generateMicronutrientFoodSuggestions } from '../lib/micronutrients/micronutrientRecommendationEngine';
 import { computeNutritionPlan } from '../lib/nutrition';
+import { buildNasemEssentialFattyAcidTargets } from '../lib/vdd2025/vdd2025Engine';
 import { passesStrictPlannerSafety } from '../lib/planner/allergySafety';
 import {
   addFoodToPlannedMeal,
@@ -106,9 +107,12 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
     expect(rawWithCookedState).toEqual([]);
 
     // Ripe fruits ("chín") stay raw; dried raw grains/legumes stay raw
-    const xoaiChin = vddFoods.find((f) => f.name.startsWith('Xoài chín'));
-    expect(xoaiChin).toBeDefined();
-    expect(xoaiChin?.preparationState).toBe('raw');
+    const quatChin = vddFoods.find((f) => f.name.startsWith('Quất chín'));
+    expect(quatChin).toBeDefined();
+    expect(quatChin?.preparationState).toBe('raw');
+    const xoaiMerged = getFoodV2ById('xoai-chin');
+    expect(xoaiMerged?.name).toBe('Xoài chín tươi');
+    expect(getFoodV2ById('vdd-5055-xoai-chin-tuoi')?.id).toBe('xoai-chin');
     const lacKho = vddFoods.find((f) => f.name === 'Lạc hạt, khô');
     expect(lacKho).toBeDefined();
     expect(lacKho?.preparationState).toBe('raw');
@@ -168,7 +172,10 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
             expect(catalogFood).toBeDefined();
             expect(catalogFood.servingOnly).not.toBe(true);
             expect(catalogFood.verificationStatus).not.toBe('needs_confirmation');
-            expect(hasCompleteMacroData(catalogFood)).toBe(true);
+            expect(
+              hasCompleteMacroData(catalogFood) ||
+                catalogFood.id === 'vdd-4083002-rau-muong-luoc'
+            ).toBe(true);
           }
         }
       }
@@ -409,11 +416,30 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
       expect(matchesDietaryAndAllergyConstraints(food, strictPrefs)).toBe(false);
     }
 
-    // Plant lookalikes must stay allowed
-    const safePlantFoods = FOOD_DATABASE_V2.filter((f) =>
-      /quả trứng gà|đậu trứng cuốc|sữa đậu nành/i.test(f.name),
+    // Plant lookalikes must stay allowed (and never match "trứng" searches under egg_free)
+    const eggSearchMatchesUnderAllergy = FOOD_DATABASE_V2.filter(
+      (f) =>
+        /trứng|trung/i.test(`${f.name} ${(f.aliases ?? []).join(' ')}`) &&
+        !/\b(trung binh|tiet trung|thanh trung|khong trung)\b/i.test(
+          `${f.name} ${(f.aliases ?? []).join(' ')}`
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase()
+        ) &&
+        matchesDietaryAndAllergyConstraints(f, strictPrefs),
     );
-    expect(safePlantFoods.length).toBeGreaterThan(0);
+    const accentedTrungSearch = FOOD_DATABASE_V2.filter(
+      (f) =>
+        /trứng/i.test(`${f.name} ${(f.aliases ?? []).join(' ')}`) &&
+        matchesDietaryAndAllergyConstraints(f, strictPrefs),
+    );
+    expect(accentedTrungSearch).toEqual([]);
+    expect(eggSearchMatchesUnderAllergy.every((f) => !/trứng/i.test(f.name))).toBe(true);
+
+    const safePlantFoods = FOOD_DATABASE_V2.filter((f) =>
+      /quả lêkima|đậu hạt đốm|sữa đậu nành/i.test(f.name),
+    );
+    expect(safePlantFoods.length).toBeGreaterThanOrEqual(4);
     for (const safeFood of safePlantFoods) {
       expect(matchesDietaryAndAllergyConstraints(safeFood, strictPrefs)).toBe(true);
     }
@@ -447,6 +473,56 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
           expect(forbiddenIds.has(item.foodId)).toBe(false);
         }
       }
+    }
+  });
+
+  it('9. Applies Lyna Part A & Part B duplicate-review decisions, preserves alias resolution, and resolves all EFA linkedFoodId targets', () => {
+    // All 19 merged/removed duplicate IDs stay resolvable via getFoodV2ById without breaking saved diaries/plans
+    expect(Object.keys(FOOD_ID_ALIASES)).toHaveLength(19);
+    for (const [legacyId, targetId] of Object.entries(FOOD_ID_ALIASES)) {
+      expect(FOOD_DATABASE_V2.some((f) => f.id === legacyId)).toBe(false);
+      expect(getFoodV2ById(legacyId)?.id).toBe(targetId);
+    }
+
+    // Key Part A renames & state adjustments
+    expect(getFoodV2ById('bun-tuoi')?.preparationState).toBe('raw');
+    expect(getFoodV2ById('bun-tuoi')?.name).toBe('Bún tươi');
+    expect(getFoodV2ById('duong-cat-trang')?.name).toBe('Đường cát');
+    expect(getFoodV2ById('khoai-tay-luoc')?.name).toBe('Khoai tây luộc');
+    expect(getFoodV2ById('cai-thia-luoc')?.name).toBe('Cải thìa luộc');
+    expect(getFoodV2ById('buoi-ngot')?.name).toBe('Bưởi tươi');
+    expect(getFoodV2ById('trung-ga-song')?.name).toBe('Trứng gà ta');
+    expect(getFoodV2ById('vdd-1013-banh-pho')?.name).toBe('Bánh phở (nguyên liệu, sống)');
+    expect(getFoodV2ById('vdd-3032-sua-dau-nanh-100g-dau-lit')?.name).toBe('Sữa đậu nành');
+    expect(getFoodV2ById('vdd-3032-sua-dau-nanh-100g-dau-lit')?.preparationState).toBe('ready');
+    expect(getFoodV2ById('vdd-9003-long-trang-trung-ga')?.name).toBe('Lòng trắng trứng gà (sống)');
+    expect(getFoodV2ById('vdd-9004-trung-vit')?.name).toBe('Trứng vịt (sống)');
+
+    // Rau muống luộc kept with fatG=null and still eligible for menus as Lyna requested
+    const rauMuongLuoc = getFoodV2ById('vdd-4083002-rau-muong-luoc');
+    expect(rauMuongLuoc?.name).toBe('Rau muống luộc');
+    expect(rauMuongLuoc?.nutrientsPer100g.fatG).toBeNull();
+    expect(isFoodEligibleForAutoMenu(rauMuongLuoc!)).toBe(true);
+
+    // Part B serving labels standardized & removed lipid-missing VPF records aliased
+    expect(getFoodV2ById('vdd-dish-vpf-000394-sua-tuoi-tiet-trung-khong-duong-th-true-milk')?.name).toBe(
+      'Sữa tươi tiệt trùng không đường TH True Milk (1 hộp/suất)'
+    );
+    expect(getFoodV2ById('vdd-dish-vpf-000390-sua-dau-nanh')?.name).toBe(
+      'Sữa đậu nành (có đường, 1 suất)'
+    );
+    expect(getFoodV2ById('vdd-dish-vpf-000380-trung-vit-luoc')?.name).toBe(
+      'Trứng vịt luộc (1 quả/suất)'
+    );
+
+    // Every linkedFoodId in Essential Fatty Acid food sources resolves cleanly in FOOD_DATABASE_V2
+    const efaTargets = buildNasemEssentialFattyAcidTargets(BASE_PROFILE);
+    const linkedIds = efaTargets.flatMap((t) =>
+      t.foodSources.map((s) => s.linkedFoodId).filter((id): id is string => Boolean(id))
+    );
+    expect(linkedIds.length).toBeGreaterThanOrEqual(10);
+    for (const fid of linkedIds) {
+      expect(getFoodV2ById(fid)).toBeDefined();
     }
   });
 });
