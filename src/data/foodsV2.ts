@@ -1,4 +1,6 @@
 import { Food, FoodCategoryV2, FoodPortion, FoodState, VerificationStatus } from '../types/food';
+import vddFoodsRaw from './vddFoods.json';
+import vddDishesRaw from './vddDishes.json';
 
 const SRC_VDD = 'Bảng thành phần thực phẩm Việt Nam (VDD, 2007)';
 const SRC_USDA = 'USDA FoodData Central (FDC)';
@@ -1435,7 +1437,11 @@ const SEEDS: FoodSeed[] = [
   },
 ];
 
-export const FOOD_DATABASE_V2: Food[] = SEEDS.map(toFood);
+export const FOOD_DATABASE_V2: Food[] = [
+  ...SEEDS.map(toFood),
+  ...(vddFoodsRaw as Food[]),
+  ...(vddDishesRaw as Food[]),
+];
 
 export function getFoodV2ById(id: string, customFoods: Food[] = []): Food | undefined {
   return (

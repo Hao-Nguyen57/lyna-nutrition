@@ -357,6 +357,11 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
           {meal.items.map((item) => {
             const isEditing = editingItemId === item.id;
             const isLynaItem = Boolean(item.lynaProductSnapshot);
+            const isServingOnlyItem =
+              !isLynaItem &&
+              (item.portionId === 'vdd-serving-1' ||
+                Boolean(item.portionLabelSnapshot?.includes('suất (VDD')));
+            const servingQtyDisplay = Math.round((item.weightG / 100) * 10) / 10;
             const lynaProd = isLynaItem ? getLynaProductById(item.foodId) : null;
             return (
               <div
@@ -399,6 +404,8 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {item.lynaProductSnapshot
                       ? item.lynaProductSnapshot.servingDisplayLabel
+                      : isServingOnlyItem
+                      ? `${servingQtyDisplay} suất (VDD)`
                       : `${item.weightG} g`}{' '}
                     ·{' '}
                     <strong className="text-slate-700">
@@ -436,14 +443,16 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                       <>
                         <input
                           type="number"
-                          min={isLynaItem ? lynaProd?.minServings ?? 0.5 : 1}
-                          step={isLynaItem ? lynaProd?.servingStep ?? 0.5 : 1}
+                          min={isLynaItem ? lynaProd?.minServings ?? 0.5 : isServingOnlyItem ? 0.5 : 1}
+                          step={isLynaItem ? lynaProd?.servingStep ?? 0.5 : isServingOnlyItem ? 0.5 : 1}
                           value={editWeight}
                           onChange={(e) => setEditWeight(Number(e.target.value))}
                           className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs"
                           aria-label={
                             isLynaItem
                               ? `Số ${lynaProd?.servingUnitShort ?? 'khẩu phần'} mới`
+                              : isServingOnlyItem
+                              ? 'Số suất mới'
                               : 'Khối lượng mới (g)'
                           }
                         />
@@ -457,6 +466,13 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                                   setEditError(res.error ?? 'Vượt giới hạn khẩu phần sản phẩm Lyna.');
                                   return;
                                 }
+                              } else if (isServingOnlyItem) {
+                                onUpdateWeight(
+                                  meal.mealType,
+                                  item.id,
+                                  Math.round(editWeight * 100),
+                                  item.foodId
+                                );
                               } else {
                                 onUpdateWeight(meal.mealType, item.id, editWeight, item.foodId);
                               }
@@ -480,6 +496,8 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                               setEditWeight(
                                 isLynaItem
                                   ? item.lynaProductSnapshot?.servings ?? 1
+                                  : isServingOnlyItem
+                                  ? servingQtyDisplay
                                   : item.weightG
                               );
                             }}

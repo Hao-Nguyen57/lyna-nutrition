@@ -13,6 +13,7 @@ import {
   MicronutrientId,
 } from '../types/micronutrients';
 import { MICRONUTRIENT_DEFINITION_MAP } from './micronutrientDefinitions';
+import vddMicronutrientsRaw from './vddMicronutrients.json';
 
 export const MICRONUTRIENT_DATASET_VERSION = '2026.12-v0.3-usda-sr-legacy-2018-04';
 
@@ -3512,7 +3513,8 @@ export const FOOD_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientPro
       "copper": 50,
       "manganese": 0.019
     }
-  }
+  },
+  ...(vddMicronutrientsRaw as Record<string, FoodMicronutrientProfile>),
 };
 
 export function getFoodMicronutrientProfile(foodId: string): FoodMicronutrientProfile | null {

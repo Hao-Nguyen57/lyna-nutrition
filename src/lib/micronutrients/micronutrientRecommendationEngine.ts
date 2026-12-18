@@ -118,6 +118,7 @@ export function generateMicronutrientFoodSuggestions(
   const candidates: MicronutrientFoodSuggestion[] = [];
 
   for (const food of allFoods) {
+    if (food.servingOnly) continue;
     // Only everyday foods — exclude raw meats/grains/seasonings/supplements (whey powder)
     if (food.preparationState === 'raw' && food.category !== 'vegetables' && food.category !== 'fruits') {
       continue;
@@ -273,6 +274,7 @@ export function generateMultiMicronutrientFoodSuggestions(params: {
   const candidates: MultiMicronutrientFoodSuggestion[] = [];
 
   for (const food of allFoods) {
+    if (food.servingOnly) continue;
     if (food.preparationState === 'raw' && food.category !== 'vegetables' && food.category !== 'fruits') {
       continue;
     }

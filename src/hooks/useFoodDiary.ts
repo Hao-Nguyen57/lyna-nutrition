@@ -2109,15 +2109,18 @@ export function useFoodDiary(
             incompleteMacros: plannedItem.incompleteMacros,
           });
 
+        const isServingOnly = plannedItem.portion.portionId === 'vdd-serving-1';
+        const servingQty = Math.max(0.5, Math.round((params.actualWeightG / 100) * 10) / 10);
         newMealItem = createMealItemFromFood({
           food: foodForLog,
           weightG: params.actualWeightG,
-          quantity: params.actualWeightG,
-          portionId: null,
-          portionLabel:
-            Math.abs(params.actualWeightG - plannedItem.portion.weightG) < 0.5
-              ? plannedItem.portion.portionLabel ?? undefined
-              : `${Math.round(params.actualWeightG * 10) / 10} g`,
+          quantity: isServingOnly ? servingQty : params.actualWeightG,
+          portionId: isServingOnly ? 'vdd-serving-1' : null,
+          portionLabel: isServingOnly
+            ? `${servingQty} suất (VDD)`
+            : Math.abs(params.actualWeightG - plannedItem.portion.weightG) < 0.5
+            ? plannedItem.portion.portionLabel ?? undefined
+            : `${Math.round(params.actualWeightG * 10) / 10} g`,
           entryMethod: 'planned_confirmed',
           plannedItemId: plannedItem.stableItemId,
           mealPlanId: curPlan.id,

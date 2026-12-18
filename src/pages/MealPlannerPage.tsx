@@ -1683,6 +1683,8 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                                 <strong>
                                   {item.lynaProductSnapshot
                                     ? item.lynaProductSnapshot.servingDisplayLabel
+                                    : item.portion.portionId === 'vdd-serving-1'
+                                    ? `${Math.round((item.portion.weightG / 100) * 10) / 10} suất (VDD)`
                                     : `${item.portion.weightG} g`}
                                 </strong>{' '}
                                 ·{' '}
@@ -1738,6 +1740,8 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                                   <strong>
                                     {linkedDiaryItem.lynaProductSnapshot
                                       ? linkedDiaryItem.lynaProductSnapshot.servingDisplayLabel
+                                      : linkedDiaryItem.portionId === 'vdd-serving-1'
+                                      ? `${Math.round((linkedDiaryItem.weightG / 100) * 10) / 10} suất (VDD)`
                                       : `${linkedDiaryItem.weightG} g`}
                                   </strong>{' '}
                                   (
@@ -1921,7 +1925,11 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           });
           if (res.ok) {
             setSwapTarget(null);
-            showToastMsg('ok', `Đã đổi sang ${cand.foodName} (${cand.suggestedPortion.weightG} g).`);
+            const qtyText =
+              cand.suggestedPortion.portionId === 'vdd-serving-1'
+                ? `${Math.round((cand.suggestedPortion.weightG / 100) * 10) / 10} suất (VDD)`
+                : `${cand.suggestedPortion.weightG} g`;
+            showToastMsg('ok', `Đã đổi sang ${cand.foodName} (${qtyText}).`);
           } else if (res.error) {
             showToastMsg('err', res.error);
           }
@@ -2072,7 +2080,10 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
               portionLabel,
             });
             if (res.ok) {
-              showToastMsg('ok', `Đã thêm ${food.name} (${weightG} g) vào kế hoạch ${MEAL_TYPE_LABELS[mealType]}.`);
+              const displayQty = food.servingOnly
+                ? `${Math.round((weightG / 100) * 10) / 10} suất (VDD)`
+                : `${weightG} g`;
+              showToastMsg('ok', `Đã thêm ${food.name} (${displayQty}) vào kế hoạch ${MEAL_TYPE_LABELS[mealType]}.`);
               setAddFoodMealType(null);
             } else if (res.error) {
               showToastMsg('err', res.error);

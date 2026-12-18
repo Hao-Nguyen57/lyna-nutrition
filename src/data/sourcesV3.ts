@@ -141,6 +141,20 @@ export const DATA_SOURCES_V3: DataSourceRecord[] = [
     conditions: 'Các món không tìm được bản ghi cùng trạng thái chế biến phù hợp được giữ trống minh bạch.',
     usageStatus: 'active_primary',
   },
+  {
+    id: 'vdd_online_2026',
+    category: 'food_composition',
+    title: 'Viện Dinh dưỡng Quốc gia Việt Nam – Công cụ Giá trị dinh dưỡng thực phẩm & món ăn',
+    organization: 'Viện Dinh dưỡng Quốc gia – Bộ Y tế Việt Nam (viendinhduong.vn)',
+    version: '2026.12-vdd',
+    publishedYear: '2026',
+    accessedDate: '2026-12-18',
+    url: 'https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham',
+    locator: 'Dữ liệu bảng thành phần thực phẩm & món ăn theo suất (VPF) trên cổng thông tin Viện Dinh dưỡng',
+    scope: 'Mở rộng thư viện thực phẩm Việt Nam (vddFoods) và các món ăn theo suất chuẩn VPF (vddDishes) kèm hồ sơ vi chất quy đổi trên 100 g phần ăn được.',
+    conditions: 'Giữ nguyên giá trị khuyết (null) không gán thành 0; các món VPF theo suất chuẩn không quy đổi gam và không tự đưa vào thuật toán tính thực đơn gram.',
+    usageStatus: 'active_primary',
+  },
 ];
 
 export const DATA_SOURCE_MAP_V3: Record<string, DataSourceRecord> = Object.fromEntries(

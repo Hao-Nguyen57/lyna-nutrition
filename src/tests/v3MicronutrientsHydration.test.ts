@@ -510,7 +510,7 @@ describe('v0.3 [5]: Micronutrient food suggestions, allergy filtering, skipped m
       expect(s.foodId).not.toContain('sua-tuoi');
       expect(s.foodId).not.toContain('sua-chua');
       expect(s.foodId).not.toContain('pho-mai');
-      expect(s.recordId).toMatch(/^FDC:/);
+      expect(s.recordId).toMatch(/^(FDC|VDD):/);
       expect(s.foodId).not.toBe('whey-protein-powder'); // Never suggest supplements!
     }
 

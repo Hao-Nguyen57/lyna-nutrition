@@ -87,13 +87,19 @@ export function resolveMealPdfCell(meal: PlannedMeal | undefined): MealPdfCellSt
   if (meal.items.length === 0) return { kind: 'empty', label: 'Chưa có món' };
   return {
     kind: 'items',
-    items: meal.items.map((it) => ({
-      id: it.stableItemId,
-      name: it.foodSnapshot.name,
-      weightG: it.portion.weightG,
-      servingText: it.lynaProductSnapshot?.servingDisplayLabel,
-      isLynaProduct: Boolean(it.lynaProductSnapshot),
-    })),
+    items: meal.items.map((it) => {
+      const isServingOnly = !it.lynaProductSnapshot && it.portion.portionId === 'vdd-serving-1';
+      const servingQty = Math.round((it.portion.weightG / 100) * 10) / 10;
+      return {
+        id: it.stableItemId,
+        name: it.foodSnapshot.name,
+        weightG: it.portion.weightG,
+        servingText:
+          it.lynaProductSnapshot?.servingDisplayLabel ??
+          (isServingOnly ? `${servingQty} suất (VDD)` : undefined),
+        isLynaProduct: Boolean(it.lynaProductSnapshot),
+      };
+    }),
   };
 }
 
@@ -101,9 +107,7 @@ export function formatMealCellLines(meal: PlannedMeal | undefined): string[] {
   const cell = resolveMealPdfCell(meal);
   if (cell.kind === 'skipped' || cell.kind === 'empty') return [cell.label];
   return cell.items.map((it) =>
-    it.isLynaProduct && it.servingText
-      ? `${it.name} (${it.servingText})`
-      : `${it.name} ${it.weightG}g`
+    it.servingText ? `${it.name} (${it.servingText})` : `${it.name} ${it.weightG}g`
   );
 }
 
@@ -178,8 +182,10 @@ export function buildMealPlanPrintHtml(
               }
               const itemsHtml = cell.items
                 .map((it) =>
-                  it.isLynaProduct && it.servingText
-                    ? `<div class="dish-line">${escapeHtml(it.name)} <strong>${escapeHtml(it.servingText)}</strong> <em>[SP Lyna]</em></div>`
+                  it.servingText
+                    ? `<div class="dish-line">${escapeHtml(it.name)} <strong>${escapeHtml(it.servingText)}</strong>${
+                        it.isLynaProduct ? ' <em>[SP Lyna]</em>' : ''
+                      }</div>`
                     : `<div class="dish-line">${escapeHtml(it.name)} <strong>${it.weightG}g</strong></div>`
                 )
                 .join('');

@@ -31,7 +31,8 @@ export type VerificationStatus =
   | 'official'
   | 'recipe_calculated'
   | 'estimated'
-  | 'user_custom';
+  | 'user_custom'
+  | 'needs_confirmation';
 
 export interface NutrientValues {
   energyKcal: number;
@@ -73,6 +74,10 @@ export interface Food {
   customMicronutrientsPer100g?: Partial<Record<MicronutrientId, number | null>>;
   /** Optional moisture (g/100g) for custom foods/recipes (v0.3) */
   customWaterGPer100g?: number | null;
+  /** True for dishes reported per serving without gram weight (e.g. VDD VPF dishes) */
+  servingOnly?: boolean;
+  /** Display unit label when servingOnly is true (e.g. '1 suất (VDD)') */
+  servingUnitLabel?: string;
 }
 
 // v0.1 compatibility interface (preserved for Portion Calculator & v0.1 tests)

@@ -124,7 +124,10 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   const recipeSearchResults = useMemo(
     () =>
       recipeSearch.trim()
-        ? searchFoods(allFoods, { query: recipeSearch }).slice(0, 8)
+        ? searchFoods(
+            allFoods.filter((f) => !f.servingOnly),
+            { query: recipeSearch }
+          ).slice(0, 8)
         : [],
     [allFoods, recipeSearch]
   );
@@ -393,7 +396,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
               Thêm món vào {MEAL_TYPE_LABELS[targetMealType]}
             </h3>
             <p className="text-xs text-slate-500">
-              Tìm từ thư viện 100+ món Việt, tự nhập món ngoài hoặc tạo công thức
+              Tìm từ thư viện 1.300+ thực phẩm &amp; món Việt, tự nhập món ngoài hoặc tạo công thức
             </p>
           </div>
           <button
@@ -538,6 +541,8 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                           ? 'Tính từ công thức'
                           : selectedFood.verificationStatus === 'user_custom'
                           ? 'Người dùng tự nhập'
+                          : selectedFood.verificationStatus === 'needs_confirmation'
+                          ? 'Cần xác nhận'
                           : 'Ước tính tham khảo'}
                       </span>
                       <h4 className="text-sm font-bold text-slate-900">{selectedFood.name}</h4>
@@ -554,12 +559,12 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        Số lượng
+                        {selectedFood.servingOnly ? 'Số suất' : 'Số lượng'}
                       </label>
                       <input
                         type="number"
-                        step="0.1"
-                        min={0.1}
+                        step={selectedFood.servingOnly ? '0.5' : '0.1'}
+                        min={selectedFood.servingOnly ? 0.5 : 0.1}
                         value={quantity || ''}
                         onChange={(e) => setQuantity(Number(e.target.value))}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
@@ -581,9 +586,9 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                         }}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                       >
-                        <option value="g">Gram (g)</option>
-                        <option value="kg">Kilogram (kg)</option>
-                        {selectedFood.densityGPerMl && (
+                        {!selectedFood.servingOnly && <option value="g">Gram (g)</option>}
+                        {!selectedFood.servingOnly && <option value="kg">Kilogram (kg)</option>}
+                        {!selectedFood.servingOnly && selectedFood.densityGPerMl && (
                           <option value="ml">Mililit (ml)</option>
                         )}
                         {selectedFood.portions.map((pt) => (
@@ -595,6 +600,30 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                     </div>
                   </div>
 
+                  {selectedFood.servingOnly && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {[0.5, 1, 1.5, 2].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setQuantity(preset)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${
+                              quantity === preset
+                                ? 'bg-[#176B57] text-white border-[#176B57]'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            {preset} suất
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-[#8c5d12] bg-[#E5AD52]/15 border border-[#E5AD52]/40 rounded-lg px-2.5 py-1.5">
+                        Ước lượng theo 1 suất chuẩn của Viện Dinh dưỡng (không quy đổi gam).
+                      </p>
+                    </div>
+                  )}
+
                   {resolvedWeight && !resolvedWeight.valid && (
                     <p className="text-xs text-[#C76C58]">{resolvedWeight.error}</p>
                   )}
@@ -602,8 +631,14 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                   {liveNutrients && resolvedWeight?.valid && (
                     <div className="rounded-xl bg-white p-3 grid grid-cols-5 gap-2 text-center text-xs border border-slate-200/80">
                       <div>
-                        <span className="text-[10px] text-slate-400 block">Khối lượng</span>
-                        <strong className="text-slate-800">{resolvedWeight.weightG} g</strong>
+                        <span className="text-[10px] text-slate-400 block">
+                          {selectedFood.servingOnly ? 'Khẩu phần' : 'Khối lượng'}
+                        </span>
+                        <strong className="text-slate-800">
+                          {selectedFood.servingOnly
+                            ? `${quantity} suất`
+                            : `${resolvedWeight.weightG} g`}
+                        </strong>
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block">Năng lượng</span>
@@ -682,6 +717,11 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                                   ? 'Chín'
                                   : 'Ăn liền'}
                               </span>
+                              {food.servingOnly && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] font-medium">
+                                  Theo 1 suất
+                                </span>
+                              )}
                               {food.isCustom && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
                                   Tự nhập
@@ -689,7 +729,8 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                               )}
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                              100g: <strong>{food.nutrientsPer100g.energyKcal} kcal</strong> · P{' '}
+                              {food.servingOnly ? '1 suất' : '100g'}:{' '}
+                              <strong>{food.nutrientsPer100g.energyKcal} kcal</strong> · P{' '}
                               {food.nutrientsPer100g.proteinG ?? '—'}g / C{' '}
                               {food.nutrientsPer100g.carbohydrateG ?? '—'}g / L{' '}
                               {food.nutrientsPer100g.fatG ?? '—'}g

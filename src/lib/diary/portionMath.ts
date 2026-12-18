@@ -111,6 +111,14 @@ export function resolveWeightGramsFromUnit(
     return { valid: false, weightG: 0, error: 'Khối lượng / số lượng phải lớn hơn 0.' };
   }
 
+  if (food.servingOnly && (unitMode === 'g' || unitMode === 'kg' || unitMode === 'ml')) {
+    return {
+      valid: false,
+      weightG: 0,
+      error: 'Món này tính theo suất chuẩn VDD, không quy đổi theo gram.',
+    };
+  }
+
   if (unitMode === 'g') {
     return { valid: true, weightG: Math.round(safeQty * 10) / 10 };
   }
