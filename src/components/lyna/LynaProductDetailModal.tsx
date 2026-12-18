@@ -476,16 +476,6 @@ export const LynaProductDetailModal: React.FC<LynaProductDetailModalProps> = ({
                 <li key={i}>{src}</li>
               ))}
             </ul>
-            {product.pendingConfirmations.length > 0 && (
-              <div className="pt-1.5 border-t border-slate-200/70">
-                <strong className="text-[#8c5d12] block">Mục cần Lyna xác nhận thêm:</strong>
-                <ul className="list-disc pl-5 space-y-0.5 text-[#8c5d12]">
-                  {product.pendingConfirmations.map((p, i) => (
-                    <li key={i}>{p}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
         </div>
 

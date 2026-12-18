@@ -1034,6 +1034,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         customRecipes={customRecipes}
         favoriteFoodIds={preferences.favoriteFoodIds}
         recentFoodIds={preferences.recentFoodIds}
+        preferences={preferences}
         onClose={() => setDialogOpen(false)}
         onToggleFavorite={onToggleFavorite}
         onAddFood={onAddFood}

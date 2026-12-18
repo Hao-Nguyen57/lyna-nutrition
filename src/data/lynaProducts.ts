@@ -95,6 +95,22 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
         status: 'verified',
         labelRawValue: '39 mg / 16 g',
       },
+      vitamin_a: {
+        amountPerServing: 416,
+        amountPer100g: 2600,
+        unit: 'µg RAE',
+        status: 'verified',
+        labelRawValue: '416 µg RE / 16 g',
+        note: 'Quy đổi phù hợp đơn vị hiển thị (µg RAE): 416 µg RE / 16 g (1 µg RE = 1 µg RAE từ nguồn bổ sung).',
+      },
+      vitamin_c: {
+        amountPerServing: 53,
+        amountPer100g: 331,
+        unit: 'mg',
+        status: 'verified',
+        labelRawValue: '53 mg / 16 g',
+        note: 'Xác nhận hàm lượng theo nhãn dinh dưỡng: 53 mg / 16 g (331 mg / 100 g).',
+      },
       vitamin_d: {
         amountPerServing: 5.9,
         amountPer100g: 37,
@@ -157,6 +173,14 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
         status: 'verified',
         labelRawValue: '53 µg / 16 g',
       },
+      vitamin_b9: {
+        amountPerServing: 299.2,
+        amountPer100g: 1870,
+        unit: 'µg DFE',
+        status: 'verified',
+        labelRawValue: '176 µg Folic Acid / 16 g',
+        note: 'Quy đổi chuẩn DFE (1 µg Axit folic = 1,7 µg DFE): 176 µg / 16 g ≈ 299,2 µg DFE / 16 g.',
+      },
       vitamin_b12: {
         amountPerServing: 1.8,
         amountPer100g: 11,
@@ -165,30 +189,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
         labelRawValue: '1.8 µg / 16 g',
       },
     },
-    unconfirmedNutrients: [
-      {
-        label: 'Vitamin C',
-        labelValue: '53 mg / 16 g (331 mg / 100 g) — Nhãn tiếng Anh',
-        documentValue: '53 µg / 16 g (331 µg / 100 g) — Tài liệu DOCX tiếng Việt',
-        status: 'needs_confirmation',
-        reason:
-          'Có sai khác đơn vị 1.000 lần (mg vs µg) giữa nhãn gốc tiếng Anh và tài liệu DOCX tiếng Việt. Hệ thống tạm chưa cộng vào tổng ngày cho tới khi Lyna xác nhận.',
-      },
-      {
-        label: 'Vitamin A',
-        labelValue: '416 µg RE / 16 g (2.600 µg RE / 100 g)',
-        status: 'needs_confirmation',
-        reason:
-          'Nhãn công bố theo µg RE trong khi hệ thống theo dõi theo µg RAE; cần Lyna xác nhận tỷ lệ retinol/beta-caroten trước khi cộng trực tiếp vào tổng RAE.',
-      },
-      {
-        label: 'Axit folic (Vitamin B9)',
-        labelValue: '176 µg Folic Acid / 16 g (1.100 µg / 100 g)',
-        status: 'needs_confirmation',
-        reason:
-          'Nhãn công bố dạng Folic Acid (µg), hệ thống theo dõi theo µg DFE (1 µg axit folic ≈ 1,7 µg DFE); tạm giữ tách biệt chờ xác nhận quy đổi.',
-      },
-    ],
+    unconfirmedNutrients: [],
     perServingFattyAcids: {
       dhaMg: null,
       epaMg: null,
@@ -286,14 +287,10 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     ],
     updatedAt: LYNA_PRODUCTS_UPDATED_AT,
     dataVersion: LYNA_PRODUCTS_DATA_VERSION,
-    verificationStatus: 'needs_confirmation',
+    verificationStatus: 'verified',
     verificationSummary:
-      'Đã xác minh đa lượng, 13 vi chất & thành phần sữa non từ nhãn gốc; còn 1 số mục cần Lyna xác nhận (đơn vị Vitamin C mg vs µg, quy đổi gram/muỗng, dạng Vitamin A & Axit folic, ảnh bao bì chính thức).',
-    pendingConfirmations: [
-      'Xác nhận đơn vị Vitamin C: nhãn tiếng Anh ghi 53 mg/16 g (331 mg/100 g), còn DOCX tiếng Việt ghi 53 µg/16 g (331 µg/100 g).',
-      'Xác nhận dạng Vitamin A (µg RE → µg RAE) và quy đổi Axit folic (µg → µg DFE).',
-      'Bổ sung danh sách thành phần + cảnh báo dị nguyên chéo đầy đủ từ bao bì gốc.',
-    ],
+      'Đã xác minh đa lượng, 16 vi chất (gồm Vitamin C 53 mg, Vitamin A 416 µg RE, Axit folic 176 µg / 16 g) và thành phần sữa non từ nhãn gốc & Lyna xác nhận.',
+    pendingConfirmations: [],
     hydrationSpec: {
       isPowderMixDrink: true,
       waterTemperatureWarning:
@@ -444,11 +441,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     verificationStatus: 'verified',
     verificationSummary:
       'Đã xác minh khớp giữa nhãn gốc tiếng Anh và DOCX cho hàm lượng dầu cá/hải cầu, Tổng Omega-3, DHA, EPA, liều 2 viên/ngày và dị nguyên cá. Năng lượng/Macro không công bố trên nhãn (hiển thị Chưa có dữ liệu).',
-    pendingConfirmations: [
-      'Xác nhận mức năng lượng (kcal) & tổng lipid (g) mỗi viên nếu Lyna muốn công bố bổ sung (hiện nhãn không ghi nên giữ Chưa có dữ liệu).',
-      'Xác nhận câu cảnh báo "tăng canxi huyết, tăng canxi niệu, tiền sử sỏi thận" trong DOCX tiếng Việt (không xuất hiện trên nhãn tiếng Anh).',
-      'Xác nhận quy cách đóng gói (số viên/hộp) và tuyên bố vết dị nguyên chéo nếu có.',
-    ],
+    pendingConfirmations: [],
   },
 
   {
@@ -566,11 +559,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     verificationStatus: 'verified',
     verificationSummary:
       'Đã xác minh khớp giữa nhãn gốc tiếng Anh và DOCX cho hàm lượng dầu cá/hải cầu, Tổng Omega-3, DHA, EPA, liều 2 viên/ngày và dị nguyên cá. Năng lượng/Macro không công bố trên nhãn (hiển thị Chưa có dữ liệu).',
-    pendingConfirmations: [
-      'Xác nhận mức năng lượng (kcal) & tổng lipid (g) mỗi viên nếu Lyna muốn công bố bổ sung (hiện nhãn không ghi nên giữ Chưa có dữ liệu).',
-      'Xác nhận câu cảnh báo "tăng canxi huyết, tăng canxi niệu, tiền sử sỏi thận" trong DOCX tiếng Việt (không xuất hiện trên nhãn tiếng Anh).',
-      'Xác nhận thời điểm uống tối ưu (trong/sau bữa ăn) và quy cách đóng gói (số viên/hộp).',
-    ],
+    pendingConfirmations: [],
   },
 ];
 

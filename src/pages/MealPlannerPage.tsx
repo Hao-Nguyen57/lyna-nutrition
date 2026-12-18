@@ -2069,6 +2069,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
           customRecipes={customRecipes}
           favoriteFoodIds={preferences.favoriteFoodIds}
           recentFoodIds={preferences.recentFoodIds}
+          preferences={preferences}
           onClose={() => setAddFoodMealType(null)}
           onToggleFavorite={onToggleFavorite}
           onAddFood={({ mealType, food, weightG, portionLabel }) => {

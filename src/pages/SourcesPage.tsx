@@ -116,16 +116,6 @@ export const SourcesPage: React.FC = () => {
                   ))}
                 </ul>
               </div>
-              {p.pendingConfirmations.length > 0 && (
-                <div className="rounded-lg bg-[#E5AD52]/10 border border-[#E5AD52]/40 p-2 text-[11px] text-[#8c5d12] space-y-0.5">
-                  <strong className="block">Mục cần Lyna xác nhận thêm:</strong>
-                  <ul className="list-disc pl-4 space-y-0.5">
-                    {p.pendingConfirmations.map((c, i) => (
-                      <li key={i}>{c}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </div>
           ))}
         </div>

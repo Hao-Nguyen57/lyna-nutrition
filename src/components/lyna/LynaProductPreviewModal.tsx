@@ -731,16 +731,10 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
               </div>
             )}
 
-            {/* Missing / Unconfirmed summary */}
+            {/* Missing summary */}
             <div className="rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] text-slate-600">
-              <strong>Chỉ tiêu chưa có dữ liệu / cần xác nhận:</strong>{' '}
-              {product.unconfirmedNutrients.length > 0 && (
-                <span>
-                  Cần xác nhận:{' '}
-                  {product.unconfirmedNutrients.map((u) => u.label).join(', ')}.{' '}
-                </span>
-              )}
-              Chưa có dữ liệu: {product.missingDataFields.slice(0, 3).join('; ')}
+              <strong>Chỉ tiêu chưa có dữ liệu:</strong>{' '}
+              {product.missingDataFields.slice(0, 3).join('; ')}
               {product.missingDataFields.length > 3 ? '…' : '.'}
             </div>
           </div>

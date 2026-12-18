@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getFoodMicronutrientProfile } from '../data/foodMicronutrientsV3';
 import { FOOD_DATABASE_V2, getFoodV2ById } from '../data/foodsV2';
-import { isLynaProductId, LYNA_PRODUCTS } from '../data/lynaProducts';
+import { isLynaProductId, LYNA_PRODUCT_MAP, LYNA_PRODUCTS } from '../data/lynaProducts';
 import { DATA_SOURCE_MAP_V3 } from '../data/sourcesV3';
 import {
   addMealItemToDiary,
@@ -9,6 +9,7 @@ import {
   createMealItemFromFood,
 } from '../lib/diary/diaryEngine';
 import {
+  getConflictingDietaryLabels,
   inferFoodAllergenTags,
   matchesDietaryAndAllergyConstraints,
 } from '../lib/diary/dietaryFilter';
@@ -17,7 +18,11 @@ import {
   hasCompleteMacroData,
   isFoodEligibleForAutoMenu,
 } from '../lib/diary/recommendationEngine';
-import { getVisibleLynaProducts } from '../lib/lyna/lynaProductEngine';
+import {
+  calculateLynaProductForServings,
+  getVisibleLynaProducts,
+} from '../lib/lyna/lynaProductEngine';
+import { generateMicronutrientFoodSuggestions } from '../lib/micronutrients/micronutrientRecommendationEngine';
 import { computeNutritionPlan } from '../lib/nutrition';
 import { passesStrictPlannerSafety } from '../lib/planner/allergySafety';
 import {
@@ -346,5 +351,102 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
     ]);
     const visibleLyna = getVisibleLynaProducts(EMPTY_PREFS);
     expect(visibleLyna.length).toBe(3);
+  });
+
+  it('7. Ultra Colostrum displays verified Vitamin C, Vitamin A, and Folic Acid (B9) with clean linear scaling & zero pending confirmations', () => {
+    const colostrum = LYNA_PRODUCT_MAP['lyna-ultra-colostrum'];
+    expect(colostrum).toBeDefined();
+    expect(colostrum.verificationStatus).toBe('verified');
+    expect(colostrum.unconfirmedNutrients).toEqual([]);
+    expect(colostrum.pendingConfirmations).toEqual([]);
+    expect(LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'].pendingConfirmations).toEqual([]);
+    expect(LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s3'].pendingConfirmations).toEqual([]);
+
+    // Base label values per 16 g (Vitamin C: 53 mg, Vitamin A: 416 µg RE, Folic Acid: 176 µg -> 299.2 µg DFE)
+    expect(colostrum.perServingMicronutrients?.vitamin_c?.amountPerServing).toBeCloseTo(53, 2);
+    expect(colostrum.perServingMicronutrients?.vitamin_a?.amountPerServing).toBeCloseTo(416, 2);
+    expect(colostrum.perServingMicronutrients?.vitamin_b9?.amountPerServing).toBeCloseTo(299.2, 2);
+
+    // 1 muỗng = 10 g powder -> 10/16 scaling
+    const scaled1Scoop = calculateLynaProductForServings(colostrum, 1);
+    expect(scaled1Scoop.powderWeightG).toBeCloseTo(10, 2);
+    expect(scaled1Scoop.micronutrientsSnapshot.vitamin_c?.amount).toBeCloseTo(53 * (10 / 16), 1);
+    expect(scaled1Scoop.micronutrientsSnapshot.vitamin_a?.amount).toBeCloseTo(416 * (10 / 16), 1);
+    expect(scaled1Scoop.micronutrientsSnapshot.vitamin_b9?.amount).toBeCloseTo(299.2 * (10 / 16), 1);
+
+    // 1.5 muỗng = 15 g powder -> 15/16 scaling
+    const scaled15Scoops = calculateLynaProductForServings(colostrum, 1.5);
+    expect(scaled15Scoops.powderWeightG).toBeCloseTo(15, 2);
+    expect(scaled15Scoops.micronutrientsSnapshot.vitamin_c?.amount).toBeCloseTo(53 * (15 / 16), 1);
+    expect(scaled15Scoops.micronutrientsSnapshot.vitamin_a?.amount).toBeCloseTo(416 * (15 / 16), 1);
+    expect(scaled15Scoops.micronutrientsSnapshot.vitamin_b9?.amount).toBeCloseTo(299.2 * (15 / 16), 1);
+  });
+
+  it('8. Strict allergy filtering blocks milk, peanut/nuts, and eggs across ages 3-99 in FoodSearchDialog & micronutrient suggestions while keeping plant lookalikes safe', () => {
+    const strictPrefs: UserFoodPreferences = {
+      favoriteFoodIds: [],
+      recentFoodIds: [],
+      excludedFoodIds: [],
+      dietaryPreferences: ['nut_free', 'dairy_free', 'egg_free'],
+      hiddenLynaProductIds: [],
+    };
+
+    const dairyMatches = FOOD_DATABASE_V2.filter((f) =>
+      /sữa tươi|sữa bò|sữa hộp|phó mát|kem tươi/i.test(f.name) && !/đậu nành/i.test(f.name),
+    );
+    const nutMatches = FOOD_DATABASE_V2.filter((f) =>
+      /\blạc\b|đậu phộng|hạt điều|hạnh nhân/i.test(f.name),
+    );
+    const eggMatches = FOOD_DATABASE_V2.filter((f) =>
+      /trứng gà ta|trứng vịt|bánh trứng|ốp la/i.test(f.name) && !/quả trứng gà|đậu trứng cuốc/i.test(f.name),
+    );
+
+    expect(dairyMatches.length).toBeGreaterThan(0);
+    expect(nutMatches.length).toBeGreaterThan(0);
+    expect(eggMatches.length).toBeGreaterThan(0);
+
+    for (const food of [...dairyMatches, ...nutMatches, ...eggMatches]) {
+      expect(matchesDietaryAndAllergyConstraints(food, strictPrefs)).toBe(false);
+    }
+
+    // Plant lookalikes must stay allowed
+    const safePlantFoods = FOOD_DATABASE_V2.filter((f) =>
+      /quả trứng gà|đậu trứng cuốc|sữa đậu nành/i.test(f.name),
+    );
+    expect(safePlantFoods.length).toBeGreaterThan(0);
+    for (const safeFood of safePlantFoods) {
+      expect(matchesDietaryAndAllergyConstraints(safeFood, strictPrefs)).toBe(true);
+    }
+
+    // Manual input strings (accented and unaccented) must trigger allergy block labels
+    for (const manualName of ['Sữa tươi', 'Đậu phộng', 'Trứng gà', 'sua tuoi', 'dau phong', 'trung ga']) {
+      const conflicts = getConflictingDietaryLabels(
+        { id: 'manual-test', name: manualName, category: 'packaged_foods' },
+        strictPrefs,
+      );
+      expect(conflicts.length).toBeGreaterThan(0);
+    }
+
+    // Check across ages 3..99 (including 6yo) that micronutrient food suggestions also exclude all milk/nut/egg items
+    const forbiddenIds = new Set([...dairyMatches, ...nutMatches, ...eggMatches].map((f) => f.id));
+    for (const age of [3, 6, 12, 28, 65, 99]) {
+      const profile: UserProfile = { ...BASE_PROFILE, age };
+      const plan = computeNutritionPlan(profile);
+      const diary = createDailyDiary('2026-12-18', profile, plan);
+      expect(plan.energy.targetKcal).toBeGreaterThan(0);
+      for (const nutrientId of ['calcium', 'vitamin_d', 'vitamin_c', 'iron'] as const) {
+        const suggestions = generateMicronutrientFoodSuggestions({
+          nutrientId,
+          allFoods: FOOD_DATABASE_V2,
+          preferences: strictPrefs,
+          targetMeal: diary.meals[0],
+          dailySodiumConsumedMg: null,
+          limit: 15,
+        });
+        for (const item of suggestions) {
+          expect(forbiddenIds.has(item.foodId)).toBe(false);
+        }
+      }
+    }
   });
 });

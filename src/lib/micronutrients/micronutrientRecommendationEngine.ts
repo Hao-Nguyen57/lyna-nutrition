@@ -65,8 +65,11 @@ function passesStrictAllergyCheck(food: Food, preferences: UserFoodPreferences):
 
   if (
     hasAllergyFlag &&
-    (ALLERGY_SENSITIVE_COMPOSITE_CATEGORIES.has(food.category) || food.isCustom) &&
-    (tags.includes('unverified_seasoning') || tags.includes('unverified_additive') || food.isCustom)
+    ((ALLERGY_SENSITIVE_COMPOSITE_CATEGORIES.has(food.category) &&
+      !(food.id in KNOWN_ALLERGEN_TAGS_BY_FOOD)) ||
+      tags.includes('unverified_seasoning') ||
+      tags.includes('unverified_additive') ||
+      food.isCustom)
   ) {
     return false;
   }

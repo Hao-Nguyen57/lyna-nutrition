@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SafetyBanner } from './components/common/SafetyBanner';
+import { MacroAdjustModal } from './components/nutrition/MacroAdjustModal';
 import { useFoodDiary } from './hooks/useFoodDiary';
 import { useNutritionPlan } from './hooks/useNutritionPlan';
 import { useUserProfile } from './hooks/useUserProfile';
@@ -9,7 +10,6 @@ import { HistoryPage } from './pages/HistoryPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { MealPlannerPage } from './pages/MealPlannerPage';
 import { MicronutrientsPage } from './pages/MicronutrientsPage';
-import { NutritionNeedsPage } from './pages/NutritionNeedsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PortionsPage } from './pages/PortionsPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -21,13 +21,14 @@ import {
 } from './services/exportService';
 
 const ALWAYS_ALLOWED_TABS: NavTabId[] = ['profile', 'knowledge', 'sources'];
-const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients', 'needs'];
+const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('overview');
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
   const [expandDiaryMealRatios, setExpandDiaryMealRatios] = useState<boolean>(false);
   const [plannerFocusDate, setPlannerFocusDate] = useState<string | null>(null);
+  const [macroModalOpen, setMacroModalOpen] = useState<boolean>(false);
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const isClinicalHardBlockCondition =
@@ -83,13 +84,7 @@ export function App() {
   };
 
   const handleSwitchToMacroAdjust = () => {
-    setActiveTab('needs');
-    setPendingScrollId('macro-adjuster-section');
-  };
-
-  const handleSwitchToMacroProgress = () => {
-    setActiveTab('diary');
-    setPendingScrollId('macro-progress-section');
+    setMacroModalOpen(true);
   };
 
   const handleOpenMealPlanner = (date?: string) => {
@@ -347,6 +342,7 @@ export function App() {
         <ProfilePage
           profile={profile}
           plan={plan}
+          supervisedMode={isClinicalHardBlockCondition}
           allFoods={diaryState.allFoods}
           preferences={diaryState.preferences}
           ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
@@ -365,34 +361,19 @@ export function App() {
         />
       )}
 
-      {(!hardBlocked || allowSupervisedLogging) && activeTab === 'needs' && (
-        <NutritionNeedsPage
-          profile={profile}
-          plan={plan}
-          supervisedMode={allowSupervisedLogging}
-          ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
-          zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
-          onChangeIronBioavailability={(vddIronBioavailability) =>
-            diaryState.setAppSettings((prev) => ({ ...prev, vddIronBioavailability }))
-          }
-          onChangeZincAbsorption={(vddZincAbsorption) =>
-            diaryState.setAppSettings((prev) => ({ ...prev, vddZincAbsorption }))
-          }
-          onChangeMacroOverride={(macroOverride) => updateProfile({ macroOverride })}
-          onChangeWeightRate={(weightChangeRateKgPerWeek) =>
-            updateProfile({ weightChangeRateKgPerWeek })
-          }
-          onOpenMacroProgress={handleSwitchToMacroProgress}
-          onOpenMealPlanner={() => handleOpenMealPlanner()}
-          onOpenMicronutrients={() => setActiveTab('micronutrients')}
-        />
-      )}
-
       {!hardBlocked && activeTab === 'portions' && <PortionsPage />}
 
       {activeTab === 'knowledge' && <KnowledgePage />}
 
       {activeTab === 'sources' && <SourcesPage />}
+
+      <MacroAdjustModal
+        isOpen={macroModalOpen && !hardBlocked}
+        macros={plan.macros}
+        hasOverride={Boolean(profile.macroOverride)}
+        onChangeOverride={(macroOverride) => updateProfile({ macroOverride })}
+        onClose={() => setMacroModalOpen(false)}
+      />
     </DashboardLayout>
   );
 }

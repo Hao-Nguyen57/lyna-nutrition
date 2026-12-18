@@ -49,6 +49,7 @@ import {
   getCombinedUsedTodayByProductId,
   getLynaMicronutrientLabelMatches,
   MicronutrientDeficitInput,
+  resolveDailyLynaAllowance,
   summarizeDailyFattyAcidsFromDiary,
 } from '../lib/lyna/lynaProductEngine';
 import { buildMicronutrientPeriodReport } from '../lib/micronutrients/micronutrientHistoryEngine';
@@ -433,7 +434,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     () => activeMeals.find((m) => m.mealType === targetMealType) ?? null,
     [activeMeals, targetMealType]
   );
-  const usedInMealByProductId = useMemo(
+  const usedInMealByProductId = useMemo<Record<string, number>>(
     () => targetMealType ? getCombinedUsedInMealByProductId({
       date: selectedDate,
       mealType: targetMealType,
@@ -2198,12 +2199,12 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                     data-testid={allSelectedMet ? 'micronutrient-suggestion-met' : 'micronutrient-suggestion-insufficient'}
                   >
                     {allSelectedMet
-                      ? 'Đã đạt mốc tham chiếu. Danh sách bên dưới dùng để tra cứu thành phần thực phẩm.'
+                      ? 'Đã đạt mốc tham chiếu. Bạn vẫn có thể xem hoặc xác nhận thêm thực phẩm bên dưới vào bữa ăn nếu muốn.'
                       : singleSuggestionEvaluation?.state === 'reference_disabled'
-                      ? 'Chưa có mốc đối chiếu áp dụng cho vi chất này. Bạn vẫn có thể tra cứu thành phần thực phẩm.'
+                      ? 'Chưa có mốc đối chiếu áp dụng cho vi chất này. Bạn vẫn có thể tra cứu hoặc thêm thực phẩm bên dưới vào bữa ăn.'
                       : activeSummary.totalFoodItems === 0
-                      ? 'Nhật ký chưa có món ăn. Danh sách bên dưới dùng để tra cứu thành phần thực phẩm.'
-                      : 'Chưa đủ dữ liệu để xác định lượng vi chất còn thiếu. Bạn vẫn có thể tra cứu thành phần thực phẩm.'}
+                      ? 'Nhật ký chưa có món ăn. Bạn có thể xem trước hoặc xác nhận thêm trực tiếp thực phẩm và sản phẩm Lyna bên dưới vào bữa ăn.'
+                      : 'Chưa đủ dữ liệu để xác định lượng vi chất còn thiếu. Bạn vẫn có thể xem trước hoặc xác nhận thêm thực phẩm bên dưới vào bữa ăn.'}
                   </p>
                 )}
 
@@ -2243,19 +2244,52 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           Hiện sản phẩm Lyna
                         </button>
                       )
-                    ) : lynaLabelMatches.map(({ product, matchedNutrientIds }) => (
-                      <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2">
-                        <div>
-                          <h5 className="text-xs font-bold text-slate-900">{product.name}</h5>
-                          <p className="text-xs text-slate-600">
-                            {matchedNutrientIds.map((id) => MICRONUTRIENT_DEFINITION_MAP[id].shortLabel).join(', ')}
-                          </p>
+                    ) : lynaLabelMatches.map(({ product, matchedNutrientIds }) => {
+                      const allowance = resolveDailyLynaAllowance(
+                        product,
+                        profile.age,
+                        usedTodayByProductId[product.id] ?? 0,
+                        usedInMealByProductId[product.id] ?? 0
+                      );
+                      const canQuickAdd =
+                        Boolean(onAddLynaProduct) &&
+                        !isDayLocked &&
+                        Boolean(targetMealType) &&
+                        allowance.eligibleByAge &&
+                        !allowance.isDailyMaxReached &&
+                        !allowance.isMealMaxReached;
+                      return (
+                        <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2">
+                          <div>
+                            <h5 className="text-xs font-bold text-slate-900">{product.name}</h5>
+                            <p className="text-xs text-slate-600">
+                              {matchedNutrientIds.map((id) => MICRONUTRIENT_DEFINITION_MAP[id].shortLabel).join(', ')}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button type="button" onClick={() => setLynaDetailProduct(product)} className="text-xs font-semibold text-[#176B57] hover:underline">
+                              Xem chi tiết
+                            </button>
+                            {onAddLynaProduct && (
+                              <button
+                                type="button"
+                                disabled={!canQuickAdd}
+                                onClick={() =>
+                                  setLynaPreviewState({
+                                    product,
+                                    initialServings: allowance.suggestedServingsForNextMeal,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                {allowance.isDailyMaxReached ? 'Đã đủ mức/ngày' : 'Thêm vào bữa'}
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <button type="button" onClick={() => setLynaDetailProduct(product)} className="text-xs font-semibold text-[#176B57] hover:underline">
-                          Xem chi tiết
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -2425,7 +2459,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           )}
 
                           {!isPreview && (
-                            <div className="flex items-center justify-end gap-2 pt-1">
+                            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                               <button
                                 type="button"
                                 disabled={isDayLocked || !targetMealType}
@@ -2436,7 +2470,16 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[#176B57] text-xs font-semibold disabled:opacity-40"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                Xem trước & Áp dụng
+                                Xem trước
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDayLocked || !targetMealType}
+                                onClick={() => handleConfirmSuggestion(s, 'add')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                Xác nhận thêm vào bữa
                               </button>
                             </div>
                           )}
@@ -2455,10 +2498,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         product={lynaDetailProduct}
         profile={profile}
         preferences={preferences}
-        canAddToMeal={Boolean(
-          onAddLynaProduct && !isDayLocked && targetMealType &&
-          lynaMicronutrientRecs.some(({ product }) => product.id === lynaDetailProduct?.id)
-        )}
+        canAddToMeal={Boolean(onAddLynaProduct && !isDayLocked && targetMealType)}
         onClose={() => setLynaDetailProduct(null)}
         onRequestAdd={(prod) => setLynaPreviewState({ product: prod })}
       />

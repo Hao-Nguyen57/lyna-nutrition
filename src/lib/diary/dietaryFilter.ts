@@ -56,16 +56,21 @@ function hasAccentedTerm(textLower: string, terms: string[]): boolean {
 }
 
 const NUT_TERMS = [
-  'lạc', 'đậu phộng', 'hạt điều', 'hạnh nhân', 'óc chó', 'hạt dẻ', 'hạt chia',
+  'lạc', 'đậu phộng', 'đậu phụng', 'bột lạc', 'bơ lạc', 'bơ đậu phộng', 'dầu lạc',
+  'hạt điều', 'hạnh nhân', 'óc chó', 'hạt dẻ', 'hạt chia',
   'vừng', 'mè', 'hồ đào', 'macca', 'hạt bí', 'hạt hướng dương', 'hạt thông',
   'peanut', 'almond', 'cashew', 'walnut', 'chestnut', 'sesame', 'hazelnut', 'pecan', 'pistachio',
+  'dau phong', 'hat dieu', 'hanh nhan', 'oc cho',
 ];
 
 const DAIRY_TERMS = [
   'sữa bò', 'sữa tươi', 'sữa chua', 'sữa đặc', 'sữa bột', 'sữa công thức', 'sữa tiệt trùng',
-  'phô mai', 'pho mai', 'phomai', 'bơ lạt', 'bơ mặn', 'bơ sữa', 'bơ động vật',
-  'kem sữa', 'kem que', 'caramen', 'cà phê sữa', 'whey', 'kẹo sữa', 'bánh sữa',
+  'sữa hộp', 'sữa dê', 'sữa mẹ', 'sữa tách béo', 'sữa nguyên kem', 'váng sữa', 'yaourt',
+  'phô mai', 'pho mai', 'phomai', 'phó mát', 'phô mát', 'bơ lạt', 'bơ mặn', 'bơ sữa', 'bơ động vật',
+  'kem sữa', 'kem que', 'kem tươi', 'kem ngô', 'kem đậu', 'bánh kem', 'nhân kem', 'kẹo bơ',
+  'caramen', 'cà phê sữa', 'trà sữa', 'whey', 'kẹo sữa', 'bánh sữa',
   'milk', 'yogurt', 'yoghurt', 'cheese', 'butter', 'cream', 'dairy',
+  'sua bo', 'sua tuoi', 'sua chua', 'sua dac', 'sua bot', 'tra sua',
 ];
 
 const SEAFOOD_TERMS = [
@@ -77,7 +82,8 @@ const SEAFOOD_TERMS = [
 ];
 
 const EGG_TERMS = [
-  'trứng', 'lòng đỏ', 'lòng trắng', 'caramen', 'mayonnaise', 'bánh bông lan', 'egg',
+  'trứng', 'lòng đỏ', 'lòng trắng', 'ốp la', 'chả trứng', 'bánh trứng', 'caramen',
+  'mayonnaise', 'bánh bông lan', 'egg', 'trung ga', 'trung vit', 'trung cut',
 ];
 
 const MEAT_TERMS = [
@@ -103,13 +109,18 @@ const PLANT_DISH_TERMS = [
  * Infers dietary/allergen tags from category and Vietnamese/English food name so
  * expanded VDD items are strictly filtered alongside curated v0.2 foods.
  */
-export function inferFoodAllergenTags(food: Food): string[] {
+export function inferFoodAllergenTags(
+  food: Pick<Food, 'id' | 'name' | 'englishName' | 'category'>
+): string[] {
   const tags = new Set<string>();
   const textLower = `${food.name} ${food.englishName ?? ''}`.toLowerCase();
   const isPlantMilkOrFruit =
-    hasAccentedTerm(textLower, ['sữa đậu nành', 'đậu nành', 'nước cốt dừa', 'quả bơ', 'bơ thực vật', 'soymilk', 'soy milk', 'avocado', 'coconut']);
+    hasAccentedTerm(textLower, [
+      'sữa đậu nành', 'sua dau nanh', 'đậu nành', 'nước cốt dừa', 'quả bơ',
+      'bơ thực vật', 'soymilk', 'soy milk', 'avocado', 'coconut',
+    ]);
 
-  if (food.category === 'dairy') tags.add('dairy');
+  if (food.category === 'dairy' && !isPlantMilkOrFruit) tags.add('dairy');
   if (!isPlantMilkOrFruit && hasAccentedTerm(textLower, DAIRY_TERMS)) {
     // Allow soy-based milk/tofu even if "soy milk" contains "milk"
     if (!/\b(soy|coconut|almond|oat)\s+milk\b/i.test(textLower)) {
@@ -121,7 +132,11 @@ export function inferFoodAllergenTags(food: Food): string[] {
     tags.add('seafood');
   }
 
-  if (food.category === 'eggs' || hasAccentedTerm(textLower, EGG_TERMS)) {
+  // Fruits ("Quả trứng gà") and legumes ("Đậu trứng cuốc") are botanically named, not animal eggs
+  const isPlantEggFalsePositive =
+    (food.category === 'fruits' && textLower.includes('quả trứng gà')) ||
+    (food.category === 'legumes_nuts' && textLower.includes('đậu trứng cuốc'));
+  if (food.category === 'eggs' || (!isPlantEggFalsePositive && hasAccentedTerm(textLower, EGG_TERMS))) {
     tags.add('egg');
   }
 
@@ -140,10 +155,10 @@ export function inferFoodAllergenTags(food: Food): string[] {
 }
 
 /**
- * Shared filter used identically by both Food Recommendation Engine and Smart Meal Redistribution Engine.
+ * Shared filter used identically by both Food Recommendation Engine, FoodSearchDialog, and Smart Meal Redistribution Engine.
  */
 export function matchesDietaryAndAllergyConstraints(
-  food: Food,
+  food: Pick<Food, 'id' | 'name' | 'englishName' | 'category'>,
   preferences?: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'> | null
 ): boolean {
   if (!preferences) return true;
@@ -202,6 +217,46 @@ export function matchesDietaryAndAllergyConstraints(
   }
 
   return true;
+}
+
+/**
+ * Returns Vietnamese labels of active allergy/dietary constraints violated by a food or manual food name.
+ */
+export function getConflictingDietaryLabels(
+  food: Pick<Food, 'id' | 'name' | 'englishName' | 'category'>,
+  preferences?: Pick<UserFoodPreferences, 'excludedFoodIds' | 'dietaryPreferences'> | null
+): string[] {
+  if (!preferences) return [];
+  const conflicts: string[] = [];
+  if (preferences.excludedFoodIds?.includes(food.id)) {
+    conflicts.push('Thực phẩm đã loại trừ');
+  }
+  const activePrefs = (preferences.dietaryPreferences ?? []).map((p) => p.toLowerCase().trim());
+  if (activePrefs.length === 0) return conflicts;
+
+  const tags = inferFoodAllergenTags(food);
+  const labelOf = (id: DietaryPreferenceId) =>
+    DIETARY_PREFERENCE_OPTIONS.find((o) => o.id === id)?.label ?? id;
+
+  if (
+    (activePrefs.includes('vegetarian') || activePrefs.includes('chay')) &&
+    (tags.includes('meat') || tags.includes('seafood'))
+  ) {
+    conflicts.push(labelOf('vegetarian'));
+  }
+  if ((activePrefs.includes('dairy_free') || activePrefs.includes('khong_sua')) && tags.includes('dairy')) {
+    conflicts.push(labelOf('dairy_free'));
+  }
+  if ((activePrefs.includes('seafood_free') || activePrefs.includes('di_ung_hai_san')) && tags.includes('seafood')) {
+    conflicts.push(labelOf('seafood_free'));
+  }
+  if ((activePrefs.includes('egg_free') || activePrefs.includes('di_ung_trung')) && tags.includes('egg')) {
+    conflicts.push(labelOf('egg_free'));
+  }
+  if ((activePrefs.includes('nut_free') || activePrefs.includes('di_ung_hat')) && tags.includes('nut')) {
+    conflicts.push(labelOf('nut_free'));
+  }
+  return conflicts;
 }
 
 export interface EssentialFattyAcidFoodSource {
