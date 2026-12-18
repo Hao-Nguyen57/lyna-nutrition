@@ -139,6 +139,30 @@ export function chunkMealPlanByWeeks(mealPlan: MealPlan): MealPlanWeekChunk[] {
   return weeks;
 }
 
+export type MissingMacroLabel = 'Protein' | 'Carbohydrate' | 'Lipid';
+
+const MISSING_MACRO_ORDER: MissingMacroLabel[] = ['Protein', 'Carbohydrate', 'Lipid'];
+
+export function getWeekMissingMacros(days: MealPlanDay[]): MissingMacroLabel[] {
+  const missing = new Set<MissingMacroLabel>();
+  for (const day of days) {
+    for (const meal of day.meals) {
+      if (meal.status === 'skipped') continue;
+      for (const it of meal.items) {
+        if (it.nutritionSnapshot.proteinG === null) missing.add('Protein');
+        if (it.nutritionSnapshot.carbohydrateG === null) missing.add('Carbohydrate');
+        if (it.nutritionSnapshot.fatG === null) missing.add('Lipid');
+      }
+    }
+  }
+  return MISSING_MACRO_ORDER.filter((label) => missing.has(label));
+}
+
+export function formatMissingMacroFooterText(missing: MissingMacroLabel[]): string | null {
+  if (missing.length === 0) return null;
+  return `Món đánh dấu * chưa công bố đủ ${missing.join(', ')} (giá trị thiếu giữ nguyên Chưa có dữ liệu, không quy đổi thành 0); tổng và chênh lệch với mục tiêu chỉ tính trên phần dữ liệu đã biết.`;
+}
+
 /**
  * Builds a clean A4-landscape printable HTML document for a 7-, 14-, or 30-day meal plan,
  * chunked cleanly by week (1 week per A4 landscape page) with strictly:
@@ -172,17 +196,8 @@ export function buildMealPlanPrintHtml(
           ? `${ownerPart}Tuần ${week.weekNumber} (${escapeHtml(weekStartFmt)} – ${escapeHtml(weekEndFmt)}) · Toàn lộ trình: ${escapeHtml(startFmt)} – ${escapeHtml(endFmt)} · LYNA NUTRITION`
           : `${ownerPart}Thời gian áp dụng: ${escapeHtml(startFmt)} – ${escapeHtml(endFmt)} · LYNA NUTRITION`;
 
-      const weekMissingMacros = new Set<'Protein' | 'Carbohydrate' | 'Lipid'>();
-      for (const day of week.days) {
-        for (const meal of day.meals) {
-          if (meal.status === 'skipped') continue;
-          for (const it of meal.items) {
-            if (it.nutritionSnapshot.proteinG === null) weekMissingMacros.add('Protein');
-            if (it.nutritionSnapshot.carbohydrateG === null) weekMissingMacros.add('Carbohydrate');
-            if (it.nutritionSnapshot.fatG === null) weekMissingMacros.add('Lipid');
-          }
-        }
-      }
+      const weekMissingMacros = getWeekMissingMacros(week.days);
+      const missingMacroText = formatMissingMacroFooterText(weekMissingMacros);
 
       const bodyRows = week.days
         .map((day: MealPlanDay) => {
@@ -224,12 +239,11 @@ export function buildMealPlanPrintHtml(
         })
         .join('');
 
-      const missingMacroFooterNote =
-        weekMissingMacros.size > 0
-          ? `<p class="sheet-footer" style="color:#8c5d12;margin-top:3px;"><strong>* Lưu ý dữ liệu chưa đầy đủ:</strong> Món đánh dấu * chưa công bố đủ ${escapeHtml(
-              Array.from(weekMissingMacros).join(', ')
-            )} (giá trị thiếu giữ nguyên Chưa có dữ liệu, không quy đổi thành 0); tổng và chênh lệch chỉ tính trên phần dữ liệu đã biết.</p>`
-          : '';
+      const missingMacroFooterNote = missingMacroText
+        ? `<p class="sheet-footer" style="color:#8c5d12;margin-top:3px;"><strong>* Lưu ý dữ liệu chưa đầy đủ:</strong> ${escapeHtml(
+            missingMacroText
+          )}</p>`
+        : '';
 
       return `
         <section class="week-page${isLastWeek ? ' last-page' : ''}">

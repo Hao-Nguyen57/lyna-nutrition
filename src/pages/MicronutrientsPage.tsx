@@ -1923,10 +1923,16 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                   key={`${c.foodId}-${idx}`}
                                   className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1"
                                 >
-                                  <span className="truncate pr-2 flex items-center gap-1.5">
+                                  <span className="truncate pr-2 flex flex-wrap items-center gap-1.5">
                                     <span>
                                       {c.foodName} ({c.categoryLabel} · {c.mealLabel})
                                     </span>
+                                    {c.sourceId && (
+                                      <span className="text-[10px] text-slate-500 shrink-0">
+                                        · {formatMicronutrientSourceLabel(c.sourceId)}
+                                        {c.recordId ? ` (${c.recordId})` : ''}
+                                      </span>
+                                    )}
                                     {c.isRetrospective ? (
                                       <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/25 text-[#8c5d12] text-[10px] font-semibold shrink-0">
                                         Ước tính hồi cứu
@@ -2121,8 +2127,16 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                 key={`${c.foodId}-${idx}`}
                                 className="flex items-center justify-between bg-slate-50 rounded-lg px-2.5 py-1"
                               >
-                                <span className="truncate pr-2">
-                                  {c.foodName} ({c.categoryLabel} · {c.mealLabel})
+                                <span className="truncate pr-2 flex flex-wrap items-center gap-1.5">
+                                  <span>
+                                    {c.foodName} ({c.categoryLabel} · {c.mealLabel})
+                                  </span>
+                                  {c.sourceId && (
+                                    <span className="text-[10px] text-slate-500 shrink-0">
+                                      · {formatMicronutrientSourceLabel(c.sourceId)}
+                                      {c.recordId ? ` (${c.recordId})` : ''}
+                                    </span>
+                                  )}
                                 </span>
                                 <span className="font-semibold text-slate-800 shrink-0">
                                   {formatMicronutrientAmount(c.amount, item.nutrient.unit)} ({c.sharePct}%)

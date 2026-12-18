@@ -100,6 +100,17 @@ export interface FoodNutrientValue {
   note?: string;
 }
 
+export interface FoodNutrientSourceMeta {
+  sourceId: string;
+  recordId: string;
+  status: 'verified' | 'estimated';
+  method: FoodNutrientMethod;
+  datasetVersion: string;
+  basis?: FoodNutrientBasis;
+  sourceDescription?: string;
+  note?: string;
+}
+
 export interface FoodMicronutrientProfile {
   foodId: string;
   status: 'verified' | 'estimated';
@@ -112,6 +123,8 @@ export interface FoodMicronutrientProfile {
   note?: string;
   waterG: number | null;
   nutrients: Partial<Record<MicronutrientId, number>>;
+  /** Per-nutrient source override for merged foods where fallback nutrients come from another dataset */
+  nutrientSources?: Partial<Record<MicronutrientId, FoodNutrientSourceMeta>>;
 }
 
 export interface MealItemMicronutrientEntry {
@@ -165,6 +178,8 @@ export interface MicronutrientContributor {
   amount: number;
   sharePct: number;
   status: FoodNutrientStatus;
+  sourceId?: string;
+  recordId?: string;
   isRetrospective?: boolean;
 }
 

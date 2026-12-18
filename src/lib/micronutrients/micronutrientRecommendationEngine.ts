@@ -1,5 +1,8 @@
 import { getCategoryLabelV2 } from '../../data/foodCategoriesV2';
-import { getFoodMicronutrientProfile } from '../../data/foodMicronutrientsV3';
+import {
+  getFoodMicronutrientProfile,
+  resolveFoodNutrientSourceMeta,
+} from '../../data/foodMicronutrientsV3';
 import { MICRONUTRIENT_DEFINITION_MAP } from '../../data/micronutrientDefinitions';
 import { DailyDiary, Meal, MealItem, MealTypeId, UserFoodPreferences } from '../../types/diary';
 import { Food } from '../../types/food';
@@ -171,9 +174,11 @@ export function generateMicronutrientFoodSuggestions(
     const fitsMealBudget =
       mealRemainingKcal !== null ? macros.energyKcal <= mealRemainingKcal + 40 : null;
 
+    const meta = resolveFoodNutrientSourceMeta(profile, nutrientId);
+
     // Ranking score: nutrient contribution, reliability, meal kcal fit, low sodium
     let score = nutrientAmount * 10;
-    if (profile.status === 'verified') score *= 1.25;
+    if (meta.status === 'verified') score *= 1.25;
     if (preferences.favoriteFoodIds.includes(food.id)) score *= 1.1;
     if (fitsMealBudget === false) {
       score *= 0.55; // Penalize meal budget overflow
@@ -183,7 +188,7 @@ export function generateMicronutrientFoodSuggestions(
     }
 
     const reasonParts: string[] = [
-      `Giàu ${def.shortLabel} (${formatMicroVerificationReason(profile.sourceId, profile.status)})`,
+      `Giàu ${def.shortLabel} (${formatMicroVerificationReason(meta.sourceId, meta.status)})`,
     ];
     if (sodiumMg !== null && sodiumMg <= 80) {
       reasonParts.push('ít natri');
@@ -205,9 +210,9 @@ export function generateMicronutrientFoodSuggestions(
       nutrientId,
       nutrientAmount,
       nutrientUnit: def.unit,
-      nutrientStatus: profile.status,
-      sourceId: profile.sourceId,
-      recordId: profile.recordId,
+      nutrientStatus: meta.status,
+      sourceId: meta.sourceId,
+      recordId: meta.recordId,
       energyKcal: macros.energyKcal,
       proteinG: macros.proteinG,
       carbohydrateG: macros.carbohydrateG,
@@ -360,7 +365,16 @@ export function generateMultiMicronutrientFoodSuggestions(params: {
     const fitsMealBudget =
       mealRemainingKcal !== null ? macros.energyKcal <= mealRemainingKcal + 40 : null;
 
-    if (profile.status === 'verified') combinedScore *= 1.25;
+    const primaryMeta = resolveFoodNutrientSourceMeta(profile, primaryMatch.nutrientId);
+    const distinctSourceIds = new Set(
+      matched.map((m) => resolveFoodNutrientSourceMeta(profile, m.nutrientId).sourceId)
+    );
+    const sourceReason =
+      distinctSourceIds.size > 1
+        ? `${formatMicroVerificationReason(primaryMeta.sourceId, primaryMeta.status)}; kết hợp nguồn theo từng vi chất`
+        : formatMicroVerificationReason(primaryMeta.sourceId, primaryMeta.status);
+
+    if (primaryMeta.status === 'verified') combinedScore *= 1.25;
     if (preferences.favoriteFoodIds.includes(food.id)) combinedScore *= 1.1;
     if (fitsMealBudget === false) combinedScore *= 0.6;
     if (sodiumMg !== null && sodiumMg > 180) combinedScore *= 0.8;
@@ -372,7 +386,7 @@ export function generateMultiMicronutrientFoodSuggestions(params: {
 
     const reasonParts: string[] = [
       `Hỗ trợ ${matched.length}/${activeIds.length} vi chất đang lọc: ${topNames}`,
-      formatMicroVerificationReason(profile.sourceId, profile.status),
+      sourceReason,
     ];
     if (sodiumMg !== null && sodiumMg <= 80) {
       reasonParts.push('ít natri');
@@ -394,9 +408,9 @@ export function generateMultiMicronutrientFoodSuggestions(params: {
       nutrientId: primaryMatch.nutrientId,
       nutrientAmount: primaryMatch.amount,
       nutrientUnit: primaryMatch.unit,
-      nutrientStatus: profile.status,
-      sourceId: profile.sourceId,
-      recordId: profile.recordId,
+      nutrientStatus: primaryMeta.status,
+      sourceId: primaryMeta.sourceId,
+      recordId: primaryMeta.recordId,
       energyKcal: macros.energyKcal,
       proteinG: macros.proteinG,
       carbohydrateG: macros.carbohydrateG,

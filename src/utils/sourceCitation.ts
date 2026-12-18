@@ -96,6 +96,8 @@ export function formatFoodSourceCitation(
 }
 
 export function formatMicronutrientSourceLabel(sourceId?: string | null): string {
+  if (!sourceId) return 'Chưa rõ nguồn';
+  if (sourceId.startsWith('lyna_label:')) return 'Nhãn sản phẩm Lyna';
   switch (sourceId) {
     case 'vdd_online_2026':
       return 'Viện Dinh dưỡng Quốc gia VN (2026)';
@@ -105,8 +107,14 @@ export function formatMicronutrientSourceLabel(sourceId?: string | null): string
       return 'USDA SR Legacy (2018)';
     case 'fao_infoods_2017':
       return 'FAO/INFOODS (2017)';
+    case 'user_custom':
+      return 'Tự nhập';
+    case 'recipe_ingredients':
+      return 'Công thức món ăn';
+    case 'foods_v2_base':
+      return 'Thư viện thực phẩm';
     default:
-      return sourceId?.trim() || 'Chưa rõ nguồn';
+      return sourceId.trim() || 'Chưa rõ nguồn';
   }
 }
 
