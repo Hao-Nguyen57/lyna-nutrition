@@ -1,16 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ChefHat,
   Clock,
   Edit3,
   Plus,
   PlusCircle,
   Search,
+  ShieldAlert,
   Star,
   Trash2,
   X,
 } from 'lucide-react';
 import { FOOD_CATEGORIES_V2, getCategoryLabelV2 } from '../../data/foodCategoriesV2';
+import {
+  DIETARY_PREFERENCE_OPTIONS,
+  getConflictingDietaryLabels,
+  matchesDietaryAndAllergyConstraints,
+} from '../../lib/diary/dietaryFilter';
 import {
   calculateNutrientsForWeight,
   InputUnitMode,
@@ -18,7 +25,14 @@ import {
 } from '../../lib/diary/portionMath';
 import { buildCustomRecipe } from '../../lib/diary/recipeBuilder';
 import { searchFoods } from '../../lib/diary/search';
-import { CustomRecipe, EntryMethod, MealTypeId, RecipeIngredient } from '../../types/diary';
+import { passesStrictRecipeSafety } from '../../lib/planner/allergySafety';
+import {
+  CustomRecipe,
+  EntryMethod,
+  MealTypeId,
+  RecipeIngredient,
+  UserFoodPreferences,
+} from '../../types/diary';
 import { Food, FoodCategoryV2, FoodState } from '../../types/food';
 import { MicronutrientId } from '../../types/micronutrients';
 import { MICRONUTRIENT_DEFINITIONS } from '../../data/micronutrientDefinitions';
@@ -31,6 +45,7 @@ interface FoodSearchDialogProps {
   customRecipes: CustomRecipe[];
   favoriteFoodIds: string[];
   recentFoodIds: string[];
+  preferences?: Pick<UserFoodPreferences, 'dietaryPreferences' | 'excludedFoodIds'> | null;
   onClose: () => void;
   onToggleFavorite: (foodId: string) => void;
   onAddFood: (params: {
@@ -56,6 +71,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   customRecipes,
   favoriteFoodIds,
   recentFoodIds,
+  preferences = null,
   onClose,
   onToggleFavorite,
   onAddFood,
@@ -99,9 +115,38 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   const [recipeServings, setRecipeServings] = useState<number>(1);
   const [recipeCookedWeight, setRecipeCookedWeight] = useState<string>('');
 
+  const safeFoods = useMemo(
+    () => allFoods.filter((f) => matchesDietaryAndAllergyConstraints(f, preferences)),
+    [allFoods, preferences]
+  );
+
+  const safeRecipes = useMemo(
+    () => customRecipes.filter((r) => passesStrictRecipeSafety(r, allFoods, preferences)),
+    [customRecipes, allFoods, preferences]
+  );
+
+  const activeFilterLabels = useMemo(
+    () =>
+      (preferences?.dietaryPreferences ?? []).map(
+        (id) => DIETARY_PREFERENCE_OPTIONS.find((o) => o.id === id)?.label ?? id
+      ),
+    [preferences?.dietaryPreferences]
+  );
+
+  const manualNameAllergyConflicts = useMemo(
+    () =>
+      manualName.trim()
+        ? getConflictingDietaryLabels(
+            { id: 'manual_preview', name: manualName.trim(), category: 'vietnamese_dishes' },
+            preferences
+          )
+        : [],
+    [manualName, preferences]
+  );
+
   const searchResults = useMemo(
     () =>
-      searchFoods(allFoods, {
+      searchFoods(safeFoods, {
         query,
         category: categoryFilter,
         preparationState: stateFilter,
@@ -109,24 +154,27 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
         recentIds: recentFoodIds,
         onlyFavorites: onlyFavs,
       }).slice(0, 40),
-    [allFoods, query, categoryFilter, stateFilter, favoriteFoodIds, recentFoodIds, onlyFavs]
+    [safeFoods, query, categoryFilter, stateFilter, favoriteFoodIds, recentFoodIds, onlyFavs]
   );
 
   const recentFoods = useMemo(
     () =>
       recentFoodIds
-        .map((id) => allFoods.find((f) => f.id === id))
+        .map((id) => safeFoods.find((f) => f.id === id))
         .filter((f): f is Food => Boolean(f))
         .slice(0, 5),
-    [recentFoodIds, allFoods]
+    [recentFoodIds, safeFoods]
   );
 
   const recipeSearchResults = useMemo(
     () =>
       recipeSearch.trim()
-        ? searchFoods(allFoods, { query: recipeSearch }).slice(0, 8)
+        ? searchFoods(
+            safeFoods.filter((f) => !f.servingOnly),
+            { query: recipeSearch }
+          ).slice(0, 8)
         : [],
-    [allFoods, recipeSearch]
+    [safeFoods, recipeSearch]
   );
 
   const liveRecipePreview = useMemo(
@@ -196,6 +244,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
 
   const handleConfirmSelectedFood = () => {
     if (!selectedFood || !resolvedWeight?.valid) return;
+    if (!matchesDietaryAndAllergyConstraints(selectedFood, preferences)) return;
     onAddFood({
       mealType: targetMealType,
       food: selectedFood,
@@ -213,6 +262,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   const handleConfirmManualFood = (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualName.trim() || manualWeight <= 0 || manualKcal < 0) return;
+    if (manualNameAllergyConflicts.length > 0) return;
 
     const pVal = manualP.trim() !== '' ? Number(manualP) : null;
     const cVal = manualC.trim() !== '' ? Number(manualC) : null;
@@ -393,7 +443,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
               Thêm món vào {MEAL_TYPE_LABELS[targetMealType]}
             </h3>
             <p className="text-xs text-slate-500">
-              Tìm từ thư viện 100+ món Việt, tự nhập món ngoài hoặc tạo công thức
+              Tìm từ thư viện 1.300+ thực phẩm &amp; món Việt, tự nhập món ngoài hoặc tạo công thức
             </p>
           </div>
           <button
@@ -448,6 +498,24 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {(activeFilterLabels.length > 0 || (preferences?.excludedFoodIds?.length ?? 0) > 0) && (
+            <div className="rounded-xl border border-[#176B57]/25 bg-[#176B57]/8 px-3 py-2 text-[11px] text-[#176B57] flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Đang áp dụng bộ lọc dị ứng / loại trừ:{' '}
+                <strong>
+                  {[
+                    ...activeFilterLabels,
+                    ...(preferences?.excludedFoodIds?.length
+                      ? [`${preferences.excludedFoodIds.length} món loại trừ`]
+                      : []),
+                  ].join(', ')}
+                </strong>
+                . Các thực phẩm chứa dị nguyên liên quan đã được ẩn và chặn thêm.
+              </span>
+            </div>
+          )}
+
           {tab === 'search' && (
             <>
               {/* Search & Filters */}
@@ -538,6 +606,8 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                           ? 'Tính từ công thức'
                           : selectedFood.verificationStatus === 'user_custom'
                           ? 'Người dùng tự nhập'
+                          : selectedFood.verificationStatus === 'needs_confirmation'
+                          ? 'Cần xác nhận'
                           : 'Ước tính tham khảo'}
                       </span>
                       <h4 className="text-sm font-bold text-slate-900">{selectedFood.name}</h4>
@@ -554,12 +624,12 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        Số lượng
+                        {selectedFood.servingOnly ? 'Số suất' : 'Số lượng'}
                       </label>
                       <input
                         type="number"
-                        step="0.1"
-                        min={0.1}
+                        step={selectedFood.servingOnly ? '0.5' : '0.1'}
+                        min={selectedFood.servingOnly ? 0.5 : 0.1}
                         value={quantity || ''}
                         onChange={(e) => setQuantity(Number(e.target.value))}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
@@ -581,9 +651,9 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                         }}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                       >
-                        <option value="g">Gram (g)</option>
-                        <option value="kg">Kilogram (kg)</option>
-                        {selectedFood.densityGPerMl && (
+                        {!selectedFood.servingOnly && <option value="g">Gram (g)</option>}
+                        {!selectedFood.servingOnly && <option value="kg">Kilogram (kg)</option>}
+                        {!selectedFood.servingOnly && selectedFood.densityGPerMl && (
                           <option value="ml">Mililit (ml)</option>
                         )}
                         {selectedFood.portions.map((pt) => (
@@ -595,6 +665,30 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                     </div>
                   </div>
 
+                  {selectedFood.servingOnly && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {[0.5, 1, 1.5, 2].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setQuantity(preset)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${
+                              quantity === preset
+                                ? 'bg-[#176B57] text-white border-[#176B57]'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            {preset} suất
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-[#8c5d12] bg-[#E5AD52]/15 border border-[#E5AD52]/40 rounded-lg px-2.5 py-1.5">
+                        Ước lượng theo 1 suất chuẩn của Viện Dinh dưỡng (không quy đổi gam).
+                      </p>
+                    </div>
+                  )}
+
                   {resolvedWeight && !resolvedWeight.valid && (
                     <p className="text-xs text-[#C76C58]">{resolvedWeight.error}</p>
                   )}
@@ -602,8 +696,14 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                   {liveNutrients && resolvedWeight?.valid && (
                     <div className="rounded-xl bg-white p-3 grid grid-cols-5 gap-2 text-center text-xs border border-slate-200/80">
                       <div>
-                        <span className="text-[10px] text-slate-400 block">Khối lượng</span>
-                        <strong className="text-slate-800">{resolvedWeight.weightG} g</strong>
+                        <span className="text-[10px] text-slate-400 block">
+                          {selectedFood.servingOnly ? 'Khẩu phần' : 'Khối lượng'}
+                        </span>
+                        <strong className="text-slate-800">
+                          {selectedFood.servingOnly
+                            ? `${quantity} suất`
+                            : `${resolvedWeight.weightG} g`}
+                        </strong>
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block">Năng lượng</span>
@@ -682,6 +782,11 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                                   ? 'Chín'
                                   : 'Ăn liền'}
                               </span>
+                              {food.servingOnly && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] font-medium">
+                                  Theo 1 suất
+                                </span>
+                              )}
                               {food.isCustom && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12]">
                                   Tự nhập
@@ -689,7 +794,8 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                               )}
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                              100g: <strong>{food.nutrientsPer100g.energyKcal} kcal</strong> · P{' '}
+                              {food.servingOnly ? '1 suất' : '100g'}:{' '}
+                              <strong>{food.nutrientsPer100g.energyKcal} kcal</strong> · P{' '}
                               {food.nutrientsPer100g.proteinG ?? '—'}g / C{' '}
                               {food.nutrientsPer100g.carbohydrateG ?? '—'}g / L{' '}
                               {food.nutrientsPer100g.fatG ?? '—'}g
@@ -900,9 +1006,20 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                 Lưu món này vào thư viện cá nhân để dùng lại
               </label>
 
+              {manualNameAllergyConflicts.length > 0 && (
+                <div className="rounded-xl border border-[#C76C58]/50 bg-[#C76C58]/10 px-3 py-2.5 text-xs text-[#9a4635] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Món <strong>{manualName.trim()}</strong> xung đột với bộ lọc dị ứng đang bật:{' '}
+                    <strong>{manualNameAllergyConflicts.join(', ')}</strong>. Không thể thêm vào bữa ăn khi bộ lọc này đang kích hoạt.
+                  </span>
+                </div>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-[#176B57] text-white text-sm font-semibold hover:bg-[#135948]"
+                disabled={manualNameAllergyConflicts.length > 0}
+                className="w-full py-2.5 rounded-xl bg-[#176B57] text-white text-sm font-semibold hover:bg-[#135948] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Thêm món thủ công vào {MEAL_TYPE_LABELS[targetMealType]}
               </button>
@@ -912,13 +1029,13 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
           {tab === 'recipe' && (
             <div className="space-y-5">
               {/* Saved Recipes List */}
-              {customRecipes.length > 0 && (
+              {safeRecipes.length > 0 && (
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Công thức đã lưu ({customRecipes.length})
+                    Công thức đã lưu ({safeRecipes.length})
                   </h4>
                   <div className="space-y-2">
-                    {customRecipes.map((rec) => (
+                    {safeRecipes.map((rec) => (
                       <div
                         key={rec.id}
                         className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2"

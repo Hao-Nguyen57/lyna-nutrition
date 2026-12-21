@@ -91,8 +91,11 @@ export const SwapPlannedItemModal: React.FC<SwapPlannedItemModalProps> = ({
                 Đổi món trong {mealLabel}
               </h3>
               <p className="text-xs text-slate-500 truncate">
-                Món hiện tại: <strong>{oldItem.foodSnapshot.name}</strong> ({oldItem.portion.weightG} g ·{' '}
-                {oldItem.nutritionSnapshot.energyKcal} kcal)
+                Món hiện tại: <strong>{oldItem.foodSnapshot.name}</strong> (
+                {oldItem.portion.portionId === 'vdd-serving-1'
+                  ? `${Math.round((oldItem.portion.weightG / 100) * 10) / 10} suất (VDD)`
+                  : `${oldItem.portion.weightG} g`}{' '}
+                · {oldItem.nutritionSnapshot.energyKcal} kcal)
               </p>
             </div>
           </div>
@@ -177,7 +180,9 @@ export const SwapPlannedItemModal: React.FC<SwapPlannedItemModalProps> = ({
                             </h4>
                           </div>
                           <span className="text-xs font-bold text-[#176B57] whitespace-nowrap">
-                            {cand.suggestedPortion.weightG} g
+                            {cand.suggestedPortion.portionId === 'vdd-serving-1'
+                              ? `${Math.round((cand.suggestedPortion.weightG / 100) * 10) / 10} suất (VDD)`
+                              : `${cand.suggestedPortion.weightG} g`}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-600 mt-1">
@@ -218,7 +223,11 @@ export const SwapPlannedItemModal: React.FC<SwapPlannedItemModalProps> = ({
                     </div>
                     <div className="bg-white rounded-xl p-3 border border-[#176B57]/40 space-y-1">
                       <span className="text-[11px] font-semibold text-[#176B57] block">
-                        Món mới ({selectedCandidate.foodName} · {selectedCandidate.suggestedPortion.weightG} g)
+                        Món mới ({selectedCandidate.foodName} ·{' '}
+                        {selectedCandidate.suggestedPortion.portionId === 'vdd-serving-1'
+                          ? `${Math.round((selectedCandidate.suggestedPortion.weightG / 100) * 10) / 10} suất (VDD)`
+                          : `${selectedCandidate.suggestedPortion.weightG} g`}
+                        )
                       </span>
                       <p className="font-semibold text-slate-900">
                         {selectedCandidate.newNutrients.energyKcal} kcal · P{' '}

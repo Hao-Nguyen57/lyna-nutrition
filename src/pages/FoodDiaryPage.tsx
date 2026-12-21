@@ -891,7 +891,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               kcalPerGram={4}
               displayMode={macroDisplayMode}
               totalTargetKcal={target.targetEnergy}
-              isApproximate={activeSummary.hasIncompleteMacros}
+              isApproximate={activeSummary.incompleteMacroFields.protein}
             />
             <MacroProgressCard
               title="Carbohydrate (Tinh bột)"
@@ -901,7 +901,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               kcalPerGram={4}
               displayMode={macroDisplayMode}
               totalTargetKcal={target.targetEnergy}
-              isApproximate={activeSummary.hasIncompleteMacros}
+              isApproximate={activeSummary.incompleteMacroFields.carbohydrate}
             />
             <MacroProgressCard
               title="Lipid (Chất béo)"
@@ -911,7 +911,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
               kcalPerGram={9}
               displayMode={macroDisplayMode}
               totalTargetKcal={target.targetEnergy}
-              isApproximate={activeSummary.hasIncompleteMacros}
+              isApproximate={activeSummary.incompleteMacroFields.fat}
             />
           </div>
 
@@ -1034,6 +1034,7 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         customRecipes={customRecipes}
         favoriteFoodIds={preferences.favoriteFoodIds}
         recentFoodIds={preferences.recentFoodIds}
+        preferences={preferences}
         onClose={() => setDialogOpen(false)}
         onToggleFavorite={onToggleFavorite}
         onAddFood={onAddFood}

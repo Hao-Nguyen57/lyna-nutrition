@@ -9,14 +9,17 @@
 
 import {
   FoodMicronutrientProfile,
+  FoodNutrientSourceMeta,
   FoodNutrientValue,
   MicronutrientId,
 } from '../types/micronutrients';
 import { MICRONUTRIENT_DEFINITION_MAP } from './micronutrientDefinitions';
+import { MERGED_VDD_MICRO_TO_CORE, resolveCanonicalFoodId } from './foodAliases';
+import vddMicronutrientsRaw from './vddMicronutrients.json';
 
 export const MICRONUTRIENT_DATASET_VERSION = '2026.12-v0.3-usda-sr-legacy-2018-04';
 
-export const FOOD_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientProfile> = {
+const BASE_CORE_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientProfile> = {
   "gao-te-song": {
     "foodId": "gao-te-song",
     "status": "verified",
@@ -3512,22 +3515,96 @@ export const FOOD_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientPro
       "copper": 50,
       "manganese": 0.019
     }
+  },
+};
+
+const vddMicroProfiles = vddMicronutrientsRaw as Record<string, FoodMicronutrientProfile>;
+const mergedVddCoreProfiles: Record<string, FoodMicronutrientProfile> = {};
+for (const [vddId, coreId] of MERGED_VDD_MICRO_TO_CORE) {
+  const vddProf = vddMicroProfiles[vddId];
+  const coreProf = BASE_CORE_MICRONUTRIENT_PROFILES_V3[coreId];
+  if (!vddProf) continue;
+  const fallbackKeys = coreProf
+    ? Object.keys(coreProf.nutrients).filter(
+        (k) => vddProf.nutrients[k as MicronutrientId] === undefined
+      )
+    : [];
+  const fallbackSourceName =
+    coreProf?.sourceId === 'usda_sr_legacy_2018'
+      ? 'USDA SR Legacy (2018)'
+      : coreProf?.sourceId ?? 'nguồn tham khảo trước';
+  const nutrientSources: Partial<Record<MicronutrientId, FoodNutrientSourceMeta>> = {};
+  if (coreProf) {
+    for (const key of fallbackKeys) {
+      const nid = key as MicronutrientId;
+      nutrientSources[nid] = coreProf.nutrientSources?.[nid] ?? {
+        sourceId: coreProf.sourceId,
+        recordId: coreProf.recordId,
+        status: coreProf.status,
+        method: coreProf.method,
+        datasetVersion: coreProf.datasetVersion,
+        basis: coreProf.basis,
+        sourceDescription: coreProf.sourceDescription,
+        note: coreProf.note,
+      };
+    }
   }
+  mergedVddCoreProfiles[coreId] = {
+    ...vddProf,
+    foodId: coreId,
+    waterG: vddProf.waterG ?? coreProf?.waterG ?? null,
+    nutrients: {
+      ...(coreProf?.nutrients ?? {}),
+      ...vddProf.nutrients,
+    },
+    ...(Object.keys(nutrientSources).length > 0 ? { nutrientSources } : {}),
+    note:
+      fallbackKeys.length > 0 && coreProf
+        ? `Ưu tiên dữ liệu VDD (2026); chỉ tiêu VDD chưa công bố (${fallbackKeys.join(', ')}) được bổ sung từ ${fallbackSourceName}.`
+        : vddProf.note,
+  };
+}
+
+export const FOOD_MICRONUTRIENT_PROFILES_V3: Record<string, FoodMicronutrientProfile> = {
+  ...BASE_CORE_MICRONUTRIENT_PROFILES_V3,
+  ...vddMicroProfiles,
+  ...mergedVddCoreProfiles,
 };
 
 export function getFoodMicronutrientProfile(foodId: string): FoodMicronutrientProfile | null {
-  return FOOD_MICRONUTRIENT_PROFILES_V3[foodId] ?? null;
+  return FOOD_MICRONUTRIENT_PROFILES_V3[resolveCanonicalFoodId(foodId)] ?? null;
+}
+
+export function resolveFoodNutrientSourceMeta(
+  profile: FoodMicronutrientProfile,
+  nutrientId: MicronutrientId
+): FoodNutrientSourceMeta {
+  const override = profile.nutrientSources?.[nutrientId];
+  if (override) {
+    return override;
+  }
+  return {
+    sourceId: profile.sourceId,
+    recordId: profile.recordId,
+    status: profile.status,
+    method: profile.method,
+    datasetVersion: profile.datasetVersion,
+    basis: profile.basis,
+    sourceDescription: profile.sourceDescription,
+    note: profile.note,
+  };
 }
 
 export function getFoodNutrientValueRecord(
   foodId: string,
   nutrientId: MicronutrientId
 ): FoodNutrientValue {
-  const profile = FOOD_MICRONUTRIENT_PROFILES_V3[foodId];
+  const canonicalId = resolveCanonicalFoodId(foodId);
+  const profile = FOOD_MICRONUTRIENT_PROFILES_V3[canonicalId];
   const def = MICRONUTRIENT_DEFINITION_MAP[nutrientId];
   if (!profile || profile.nutrients[nutrientId] === undefined) {
     return {
-      foodId,
+      foodId: canonicalId,
       nutrientId,
       amount: null,
       unit: def.unit,
@@ -3539,17 +3616,18 @@ export function getFoodNutrientValueRecord(
       datasetVersion: MICRONUTRIENT_DATASET_VERSION,
     };
   }
+  const meta = resolveFoodNutrientSourceMeta(profile, nutrientId);
   return {
-    foodId,
+    foodId: canonicalId,
     nutrientId,
     amount: profile.nutrients[nutrientId]!,
     unit: def.unit,
-    basis: profile.basis,
-    status: profile.status,
-    sourceId: profile.sourceId,
-    recordId: profile.recordId,
-    method: profile.method,
-    datasetVersion: profile.datasetVersion,
-    note: profile.note,
+    basis: meta.basis ?? profile.basis,
+    status: meta.status,
+    sourceId: meta.sourceId,
+    recordId: meta.recordId,
+    method: meta.method,
+    datasetVersion: meta.datasetVersion,
+    note: meta.note ?? profile.note,
   };
 }

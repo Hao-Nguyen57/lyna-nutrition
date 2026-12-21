@@ -32,23 +32,28 @@ import { DATA_SOURCE_MAP_V3 } from '../data/sourcesV3';
 import {
   DIETARY_PREFERENCE_OPTIONS,
   filterEssentialFattyAcidFoodSources,
+  matchesDietaryAndAllergyConstraints,
 } from '../lib/diary/dietaryFilter';
 import {
   formatMicronutrientAmount,
 } from '../lib/micronutrients/micronutrientEngine';
 import {
+  formatFoodSourceCitation,
+  formatMicronutrientSourceLabel,
   formatShortSourceCitation,
   stripCitationLocatorsFromNote,
 } from '../utils/sourceCitation';
-import { sumNutrients } from '../lib/diary/portionMath';
+import { calculateNutrientsForWeight, sumNutrients } from '../lib/diary/portionMath';
 import {
   countCombinedDailyLynaServings,
   evaluateMicronutrientDeficitStatus,
   generateLynaMicronutrientRecommendations,
   getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
+  getEligibleLynaProductsForRecommendation,
   getLynaMicronutrientLabelMatches,
   MicronutrientDeficitInput,
+  resolveDailyLynaAllowance,
   summarizeDailyFattyAcidsFromDiary,
 } from '../lib/lyna/lynaProductEngine';
 import { buildMicronutrientPeriodReport } from '../lib/micronutrients/micronutrientHistoryEngine';
@@ -132,6 +137,12 @@ interface MicronutrientsPageProps {
 }
 
 type SubView = 'daily' | 'period' | 'suggestions';
+type SuggestionSelection =
+  | 'ALL_TRACKED'
+  | MicronutrientId
+  | 'efa:dha_epa'
+  | 'efa:omega_3'
+  | 'efa:omega_6';
 
 function downloadCsv(filename: string, content: string) {
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
@@ -211,10 +222,9 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   const [periodWindow, setPeriodWindow] = useState<7 | 30>(7);
   const [selectedDayDetail, setSelectedDayDetail] = useState<string | null>(null);
 
-  // Suggestions are scoped to all tracked nutrients or a single selected nutrient.
-  const [selectedSuggestionNutrient, setSelectedSuggestionNutrient] = useState<
-    'ALL_TRACKED' | MicronutrientId
-  >('ALL_TRACKED');
+  // Suggestions are scoped to all tracked nutrients, a single micronutrient, or an essential fatty acid.
+  const [selectedSuggestionNutrient, setSelectedSuggestionNutrient] =
+    useState<SuggestionSelection>('ALL_TRACKED');
   const [preferredMealType, setPreferredMealType] = useState<MealTypeId>('lunch');
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [replaceItemId, setReplaceItemId] = useState<string>('');
@@ -433,7 +443,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     () => activeMeals.find((m) => m.mealType === targetMealType) ?? null,
     [activeMeals, targetMealType]
   );
-  const usedInMealByProductId = useMemo(
+  const usedInMealByProductId = useMemo<Record<string, number>>(
     () => targetMealType ? getCombinedUsedInMealByProductId({
       date: selectedDate,
       mealType: targetMealType,
@@ -458,7 +468,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
   );
 
   // Keep selectedSuggestionNutrient valid when user edits the filter
-  const effectiveSuggestionSelection: 'ALL_TRACKED' | MicronutrientId | null = useMemo(() => {
+  const effectiveSuggestionSelection: SuggestionSelection | null = useMemo(() => {
+    if (selectedSuggestionNutrient.startsWith('efa:')) {
+      return selectedSuggestionNutrient;
+    }
     if (selectableSuggestionNutrients.length === 0) return null;
     if (selectedSuggestionNutrient === 'ALL_TRACKED') {
       return selectableSuggestionNutrients.length === 1
@@ -472,6 +485,61 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
       ? 'ALL_TRACKED'
       : selectableSuggestionNutrients[0].id;
   }, [selectedSuggestionNutrient, selectableSuggestionNutrients]);
+
+  const selectedEfaId: Vdd2025EssentialFattyAcidId | null =
+    effectiveSuggestionSelection?.startsWith('efa:')
+      ? (effectiveSuggestionSelection.slice(4) as Vdd2025EssentialFattyAcidId)
+      : null;
+
+  const selectedEfaTarget = useMemo(
+    () => (selectedEfaId ? essentialFattyAcids.find((e) => e.id === selectedEfaId) ?? null : null),
+    [selectedEfaId, essentialFattyAcids]
+  );
+
+  const omegaLynaEligibility = useMemo(
+    () =>
+      getEligibleLynaProductsForRecommendation({
+        profile,
+        preferences,
+        productRole: 'omega3_supplement',
+      }),
+    [profile, preferences]
+  );
+  const visibleOmegaLynaProducts = omegaLynaEligibility.eligible;
+
+  const resolveLinkedEfaFood = (linkedFoodId?: string): Food | null => {
+    if (!linkedFoodId) return null;
+    const found = allFoods.find((f) => f.id === linkedFoodId);
+    if (!found) return null;
+    // Never suggest raw meat/fish/eggs for direct meal logging
+    if (
+      found.preparationState === 'raw' &&
+      ['meat_poultry', 'fish_seafood', 'eggs'].includes(found.category)
+    ) {
+      return null;
+    }
+    return matchesDietaryAndAllergyConstraints(found, preferences) ? found : null;
+  };
+
+  const resolveDefaultEfaWeightG = (food: Food): number =>
+    food.portions[0]?.weightG ??
+    (food.category === 'fats_oils' ? 10 : food.category === 'legumes_nuts' ? 20 : 100);
+
+  const handleQuickAddEfaFood = (food: Food, sourceLabel?: string) => {
+    if (isDayLocked || !targetMealType) return;
+    const weightG = resolveDefaultEfaWeightG(food);
+    onAddFood({
+      mealType: targetMealType,
+      food,
+      weightG,
+      quantity: weightG,
+      portionId: food.portions[0]?.id ?? null,
+      entryMethod: 'recommendation',
+    });
+    setActionToast(
+      `Đã thêm ${sourceLabel ?? food.name} (${weightG} g) vào ${targetMeal?.label}.`
+    );
+  };
 
   // Nutrients trending below reference in the 7-day report (filtered to user's selected tracked group!)
   const lowTrendingNutrients = useMemo(() => {
@@ -496,8 +564,11 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     [selectableSuggestionNutrients]
   );
   const selectedSuggestionIds = useMemo(() => {
+    if (!effectiveSuggestionSelection || effectiveSuggestionSelection.startsWith('efa:')) {
+      return [];
+    }
     if (effectiveSuggestionSelection === 'ALL_TRACKED') return trackedSuggestionIds;
-    return effectiveSuggestionSelection ? [effectiveSuggestionSelection] : [];
+    return [effectiveSuggestionSelection as MicronutrientId];
   }, [effectiveSuggestionSelection, trackedSuggestionIds]);
   const belowTargetIds = useMemo(
     () => selectedSuggestionIds.filter((id) => deficitEvaluations[id]?.state === 'below_target'),
@@ -513,16 +584,22 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
 
   const lynaMicronutrientRecs = useMemo(
     () =>
-      generateLynaMicronutrientRecommendations({
-        selectedSelection: effectiveSuggestionSelection,
-        trackedNutrientIds: trackedSuggestionIds,
-        deficits: dailyMicronutrientDeficits,
-        profile,
-        preferences,
-        usedTodayByProductId,
-        usedInMealByProductId,
-      }),
+      selectedEfaId
+        ? []
+        : generateLynaMicronutrientRecommendations({
+            selectedSelection:
+              effectiveSuggestionSelection && !effectiveSuggestionSelection.startsWith('efa:')
+                ? (effectiveSuggestionSelection as 'ALL_TRACKED' | MicronutrientId)
+                : null,
+            trackedNutrientIds: trackedSuggestionIds,
+            deficits: dailyMicronutrientDeficits,
+            profile,
+            preferences,
+            usedTodayByProductId,
+            usedInMealByProductId,
+          }),
     [
+      selectedEfaId,
       effectiveSuggestionSelection,
       trackedSuggestionIds,
       dailyMicronutrientDeficits,
@@ -533,17 +610,17 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     ]
   );
   const lynaLabelMatches = useMemo(() => {
-    if (!activeReferenceEligible || lynaMicronutrientRecs.length > 0) return [];
+    if (!activeReferenceEligible || selectedEfaId || lynaMicronutrientRecs.length > 0) return [];
     const unassessedIds = selectedSuggestionIds.filter((id) => {
       const state = deficitEvaluations[id]?.state;
       return state !== 'below_target' && state !== 'met_or_exceeded';
     });
     return getLynaMicronutrientLabelMatches({ nutrientIds: unassessedIds, profile, preferences });
-  }, [activeReferenceEligible, lynaMicronutrientRecs, selectedSuggestionIds, deficitEvaluations, profile, preferences]);
+  }, [activeReferenceEligible, selectedEfaId, lynaMicronutrientRecs, selectedSuggestionIds, deficitEvaluations, profile, preferences]);
 
   const suggestions: Array<MicronutrientFoodSuggestion | MultiMicronutrientFoodSuggestion> =
     useMemo(() => {
-      if (!activeReferenceEligible || !effectiveSuggestionSelection) return [];
+      if (!activeReferenceEligible || !effectiveSuggestionSelection || selectedEfaId) return [];
       if (effectiveSuggestionSelection === 'ALL_TRACKED') {
         const nutrientIds = foodReferenceOnly ? selectedSuggestionIds : belowTargetIds;
         return generateMultiMicronutrientFoodSuggestions({
@@ -560,7 +637,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         });
       }
       return generateMicronutrientFoodSuggestions({
-        nutrientId: effectiveSuggestionSelection,
+        nutrientId: effectiveSuggestionSelection as MicronutrientId,
         allFoods,
         preferences,
         targetMeal,
@@ -570,6 +647,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
     }, [
       activeReferenceEligible,
       effectiveSuggestionSelection,
+      selectedEfaId,
       belowTargetIds,
       selectedSuggestionIds,
       foodReferenceOnly,
@@ -616,6 +694,155 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
       setActionToast(`Đã thêm ${s.foodName} (${s.suggestedWeightG} g) vào ${targetMeal?.label}.`);
     }
     setPreviewKey(null);
+  };
+
+  const renderOmegaLynaPanel = (contextNote?: string) => {
+    const anyOmegaHiddenByUser =
+      (preferences.hiddenLynaProductIds ?? []).includes('lyna-nordic-seal-omega3-s2') ||
+      (preferences.hiddenLynaProductIds ?? []).includes('lyna-nordic-seal-omega3-s3');
+
+    return (
+      <div className="rounded-2xl border border-[#176B57]/25 bg-[#F3F8F6] p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#176B57] text-white">
+                Sản phẩm Lyna
+              </span>
+              <h4 className="text-xs sm:text-sm font-bold text-[#176B57]">
+                Đề xuất bổ sung DHA / EPA &amp; Omega-3 (Nordic Seal Omega-3 S2 &amp; S3)
+              </h4>
+            </div>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              {contextNote ??
+                (referenceStandard === 'nasem_v3'
+                  ? 'S2 & S3 cung cấp DHA + EPA và Tổng Omega-3 đã xác minh (không cộng vào mốc ALA của NASEM).'
+                  : 'Chọn S2 (ưu tiên DHA) hoặc S3 (ưu tiên EPA) để thêm chủ động vào bữa ăn — chuẩn 2 viên/ngày.')}
+            </p>
+          </div>
+          {onToggleHideLynaSuggestions && (
+            <button
+              type="button"
+              onClick={onToggleHideLynaSuggestions}
+              className="text-[11px] font-semibold text-[#176B57] hover:underline shrink-0"
+            >
+              {preferences.hideLynaSuggestions ? 'Hiện sản phẩm Lyna' : 'Thu gọn gợi ý Lyna'}
+            </button>
+          )}
+        </div>
+
+        {preferences.hideLynaSuggestions ? null : visibleOmegaLynaProducts.length === 0 ? (
+          <div className="rounded-xl bg-white border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {omegaLynaEligibility.blockedByAllergy.length > 0
+                ? 'Nordic Seal Omega-3 S2 & S3 chứa dầu cá/hải cẩu nên đã bị loại khỏi danh sách đề xuất theo bộ lọc dị ứng/chế độ ăn trong Hồ sơ.'
+                : omegaLynaEligibility.blockedByAge.length > 0
+                ? `Nordic Seal Omega-3 S2 & S3 khuyến nghị cho người từ 18 tuổi trở lên — hồ sơ hiện ${profile.age} tuổi nên không đề xuất.`
+                : 'Nordic Seal Omega-3 S2 & S3 hiện đã được bạn ẩn thủ công khỏi danh sách đề xuất.'}
+            </span>
+            {anyOmegaHiddenByUser && onResetHiddenLynaProducts && (
+              <button
+                type="button"
+                onClick={onResetHiddenLynaProducts}
+                className="font-semibold text-[#176B57] hover:underline"
+              >
+                Hiện lại sản phẩm đã ẩn
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {visibleOmegaLynaProducts.map((product) => {
+              const allowance = resolveDailyLynaAllowance(
+                product,
+                profile.age,
+                usedTodayByProductId[product.id] ?? 0,
+                usedInMealByProductId[product.id] ?? 0
+              );
+              const fa = product.perServingFattyAcids;
+              const dha2 = fa.dhaMg !== null ? Math.round(fa.dhaMg * 2) : null;
+              const epa2 = fa.epaMg !== null ? Math.round(fa.epaMg * 2) : null;
+              const o32 = fa.totalOmega3Mg !== null ? Math.round(fa.totalOmega3Mg * 2) : null;
+              const canQuickAdd =
+                Boolean(onAddLynaProduct) &&
+                !isDayLocked &&
+                Boolean(targetMealType) &&
+                allowance.eligibleByAge &&
+                !allowance.isDailyMaxReached &&
+                !allowance.isMealMaxReached;
+
+              return (
+                <div
+                  key={product.id}
+                  className="rounded-xl bg-white border border-slate-200/80 p-3 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="flex items-start gap-2.5">
+                    {product.imageUrl && (
+                      <img
+                        src={product.imageUrl}
+                        alt={product.name}
+                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-50"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <h5 className="text-xs font-bold text-slate-900">{product.name}</h5>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#176B57]/10 text-[#176B57]">
+                          {product.servingUnit === 'viên' ? '2 viên/ngày' : product.servingBasisLabel}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-700">
+                        2 viên:{' '}
+                        <strong>DHA {dha2 !== null ? `${dha2.toLocaleString('vi-VN')} mg` : '—'}</strong> ·{' '}
+                        <strong>EPA {epa2 !== null ? `${epa2.toLocaleString('vi-VN')} mg` : '—'}</strong> ·{' '}
+                        Omega-3 tổng {o32 !== null ? `${o32.toLocaleString('vi-VN')} mg` : '—'}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {!allowance.eligibleByAge
+                          ? `Đối tượng nhãn: Người lớn từ ${product.minRecommendedAge ?? 18} tuổi trở lên.`
+                          : allowance.isDailyMaxReached
+                          ? 'Đã đủ liều tối đa 2 viên/ngày trong thực đơn & nhật ký.'
+                          : `Còn có thể chọn ${allowance.remainingServings} ${product.servingUnit} hôm nay (${targetMeal?.label ?? 'chưa có bữa mở'}).`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setLynaDetailProduct(product)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[#176B57] text-xs font-semibold"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Xem chi tiết
+                    </button>
+                    {onAddLynaProduct && (
+                      <button
+                        type="button"
+                        disabled={!canQuickAdd}
+                        onClick={() =>
+                          setLynaPreviewState({
+                            product,
+                            initialServings: allowance.suggestedServingsForNextMeal,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {!allowance.eligibleByAge
+                          ? 'Từ 18+ tuổi'
+                          : allowance.isDailyMaxReached
+                          ? 'Đã đủ mức/ngày'
+                          : 'Thêm vào bữa'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -1108,7 +1335,42 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                     lipid động vật <strong>≤ 60%</strong>.
                   </p>
                 </div>
+                {activeMeals.length > 0 && (
+                  <div className="flex items-center gap-2 shrink-0 no-print">
+                    <label
+                      htmlFor="efa-target-meal"
+                      className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                    >
+                      Bữa áp dụng:
+                    </label>
+                    <select
+                      id="efa-target-meal"
+                      value={targetMealType ?? ''}
+                      onChange={(e) => {
+                        setPreferredMealType(e.target.value as MealTypeId);
+                        setReplaceItemId('');
+                      }}
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                    >
+                      {activeMeals.map((m) => (
+                        <option key={m.mealType} value={m.mealType}>
+                          {m.label} ({m.items.length} món)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
+
+              {actionToast && (
+                <div className="rounded-xl bg-[#54A987]/15 text-[#176B57] px-3.5 py-2 text-xs font-medium flex items-center gap-2 no-print">
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>{actionToast}</span>
+                </div>
+              )}
+
+              {/* Prioritized Omega-3 S2 & S3 Lyna Supplement Section */}
+              {renderOmegaLynaPanel()}
 
               {/* Upfront reference-only & data limitation notice (applies to empty days & logged days alike) */}
               <div className="rounded-xl border border-slate-200 bg-[#F3F6F5] px-3.5 py-2.5 flex items-start gap-2 text-xs text-slate-700">
@@ -1273,19 +1535,46 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           return null;
                         })()}
 
-                        {/* Allergy-filtered individual food sources */}
-                        <div className="space-y-1">
+                        {/* Allergy-filtered individual food sources with quick add */}
+                        <div className="space-y-1.5">
                           {allowedFoods.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {allowedFoods.map((src) => (
-                                <span
-                                  key={src.id}
-                                  className="px-2 py-0.5 rounded-md bg-white border border-slate-200/70 text-[10px] text-slate-700"
-                                >
-                                  {src.label}
-                                </span>
-                              ))}
-                            </div>
+                            <>
+                              <div className="flex flex-wrap gap-1.5">
+                                {allowedFoods.map((src) => {
+                                  const linkedFood = resolveLinkedEfaFood(src.linkedFoodId);
+                                  if (linkedFood) {
+                                    const weightG = resolveDefaultEfaWeightG(linkedFood);
+                                    const calc = calculateNutrientsForWeight(linkedFood.nutrientsPer100g, weightG);
+                                    return (
+                                      <button
+                                        key={src.id}
+                                        type="button"
+                                        disabled={isDayLocked || !targetMealType}
+                                        onClick={() => handleQuickAddEfaFood(linkedFood, src.label)}
+                                        title={`Thêm ${linkedFood.name} (${weightG} g · ${Math.round(calc.energyKcal)} kcal) vào ${targetMeal?.label ?? 'bữa ăn'}`}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-[#176B57] text-slate-800 hover:text-white border border-[#176B57]/35 text-[10px] font-medium transition-colors disabled:opacity-40"
+                                      >
+                                        <span>{src.label}</span>
+                                        <Plus className="w-2.5 h-2.5" />
+                                      </button>
+                                    );
+                                  }
+                                  return (
+                                    <span
+                                      key={src.id}
+                                      className="px-2 py-0.5 rounded-md bg-white border border-slate-200/70 text-[10px] text-slate-600"
+                                    >
+                                      {src.label}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                              {allowedFoods.some((src) => Boolean(resolveLinkedEfaFood(src.linkedFoodId))) && (
+                                <p className="text-[10px] text-[#176B57]">
+                                  Bấm thực phẩm có dấu + để thêm trực tiếp vào {targetMeal?.label ?? 'bữa đang chọn'}.
+                                </p>
+                              )}
+                            </>
                           ) : (
                             <p className="text-[10px] text-[#8c5d12] bg-[#E5AD52]/10 rounded-lg px-2 py-1">
                               Các thực phẩm gợi ý mặc định đã bị ẩn do bộ lọc dị ứng/chế độ ăn hiện
@@ -1634,10 +1923,16 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                   key={`${c.foodId}-${idx}`}
                                   className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1"
                                 >
-                                  <span className="truncate pr-2 flex items-center gap-1.5">
+                                  <span className="truncate pr-2 flex flex-wrap items-center gap-1.5">
                                     <span>
                                       {c.foodName} ({c.categoryLabel} · {c.mealLabel})
                                     </span>
+                                    {c.sourceId && (
+                                      <span className="text-[10px] text-slate-500 shrink-0">
+                                        · {formatMicronutrientSourceLabel(c.sourceId)}
+                                        {c.recordId ? ` (${c.recordId})` : ''}
+                                      </span>
+                                    )}
                                     {c.isRetrospective ? (
                                       <span className="px-1.5 py-0.5 rounded bg-[#E5AD52]/25 text-[#8c5d12] text-[10px] font-semibold shrink-0">
                                         Ước tính hồi cứu
@@ -1832,8 +2127,16 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                 key={`${c.foodId}-${idx}`}
                                 className="flex items-center justify-between bg-slate-50 rounded-lg px-2.5 py-1"
                               >
-                                <span className="truncate pr-2">
-                                  {c.foodName} ({c.categoryLabel} · {c.mealLabel})
+                                <span className="truncate pr-2 flex flex-wrap items-center gap-1.5">
+                                  <span>
+                                    {c.foodName} ({c.categoryLabel} · {c.mealLabel})
+                                  </span>
+                                  {c.sourceId && (
+                                    <span className="text-[10px] text-slate-500 shrink-0">
+                                      · {formatMicronutrientSourceLabel(c.sourceId)}
+                                      {c.recordId ? ` (${c.recordId})` : ''}
+                                    </span>
+                                  )}
                                 </span>
                                 <span className="font-semibold text-slate-800 shrink-0">
                                   {formatMicronutrientAmount(c.amount, item.nutrient.unit)} ({c.sharePct}%)
@@ -2136,7 +2439,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       <select
                         value={effectiveSuggestionSelection ?? ''}
                         onChange={(e) => {
-                          setSelectedSuggestionNutrient(e.target.value as 'ALL_TRACKED' | MicronutrientId);
+                          setSelectedSuggestionNutrient(e.target.value as SuggestionSelection);
                           setPreviewKey(null);
                           setReplaceItemId('');
                         }}
@@ -2148,11 +2451,20 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             Tổng hợp theo nhóm đang lọc ({selectableSuggestionNutrients.length} vi chất)
                           </option>
                         )}
-                        {selectableSuggestionNutrients.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.labelVi} ({d.unit}){d.lowDatabaseCoverage ? ' — Chưa đủ DL nguồn' : ''}
+                        <optgroup label="Vitamin &amp; Khoáng chất">
+                          {selectableSuggestionNutrients.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.labelVi} ({d.unit}){d.lowDatabaseCoverage ? ' — Chưa đủ DL nguồn' : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Axit béo thiết yếu">
+                          <option value="efa:dha_epa">Axit béo DHA + EPA (mg)</option>
+                          <option value="efa:omega_3">
+                            {referenceStandard === 'nasem_v3' ? 'Omega-3 (ALA) (g)' : 'Omega-3 tổng (g)'}
                           </option>
-                        ))}
+                          <option value="efa:omega_6">Omega-6 (g)</option>
+                        </optgroup>
                       </select>
                     </div>
 
@@ -2192,18 +2504,148 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   </div>
                 )}
 
+                {selectedEfaTarget ? (
+                  <div className="space-y-3.5">
+                    <div className="rounded-xl bg-[#F3F6F5] border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-slate-900">{selectedEfaTarget.labelVi}</strong>
+                        <span className="font-bold text-[#176B57]">
+                          Mốc tham khảo/ngày: {selectedEfaTarget.targetDisplay}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        {selectedEfaTarget.note} (Nguồn: {formatShortSourceCitation(selectedEfaTarget.sourceLabel)})
+                      </p>
+                    </div>
+
+                    {selectedEfaTarget.id === 'omega_3' && referenceStandard === 'nasem_v3' ? (
+                      <div
+                        data-testid="efa-nasem-ala-lyna-notice"
+                        className="rounded-xl border border-[#176B57]/25 bg-[#F3F8F6] px-3.5 py-2.5 text-[11px] text-slate-700"
+                      >
+                        <strong>Chuẩn NASEM đối chiếu riêng Axit alpha-linolenic (ALA):</strong>{' '}
+                        Nordic Seal Omega-3 S2 &amp; S3 chưa công bố hàm lượng ALA (chỉ công bố DHA,
+                        EPA và Tổng Omega-3), nên không đề xuất S2/S3 và không cộng vào mốc ALA.
+                        Hãy ưu tiên thực phẩm giàu ALA (hạt óc chó, hạt chia, dầu đậu nành, đậu phụ)
+                        bên dưới hoặc chuyển mục <strong>Axit béo DHA + EPA</strong> để chọn S2/S3.
+                      </div>
+                    ) : selectedEfaTarget.id !== 'omega_6' ? (
+                      renderOmegaLynaPanel()
+                    ) : (
+                      <div className="rounded-xl border border-slate-200 bg-[#F3F6F5] px-3.5 py-2 text-[11px] text-slate-600">
+                        Sản phẩm Lyna (Ultra Colostrum, Nordic Seal Omega-3 S2 &amp; S3) không công bố hàm lượng Omega-6 trên nhãn nên giữ Chưa có dữ liệu và không gợi ý cho chỉ tiêu này.
+                      </div>
+                    )}
+
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Thực phẩm gợi ý giàu {selectedEfaTarget.shortLabel}
+                    </h4>
+
+                    {(() => {
+                      const { allowed, excluded } = filterEssentialFattyAcidFoodSources(
+                        selectedEfaTarget.foodSources,
+                        preferences
+                      );
+                      const linkedCards = allowed
+                        .map((src) => ({
+                          src,
+                          food: resolveLinkedEfaFood(src.linkedFoodId),
+                        }))
+                        .filter((entry): entry is { src: typeof allowed[number]; food: Food } =>
+                          Boolean(entry.food)
+                        );
+                      const referenceOnlyChips = allowed.filter(
+                        (src) => !resolveLinkedEfaFood(src.linkedFoodId)
+                      );
+
+                      return (
+                        <div className="space-y-2.5">
+                          {linkedCards.length === 0 ? (
+                            <div className="rounded-xl bg-[#F3F6F5] p-4 text-xs text-slate-600">
+                              Các thực phẩm gợi ý giàu {selectedEfaTarget.shortLabel} hiện đã bị ẩn theo bộ lọc dị ứng/chế độ ăn trong Hồ sơ.
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {linkedCards.map(({ src, food }) => {
+                                const weightG = resolveDefaultEfaWeightG(food);
+                                const calc = calculateNutrientsForWeight(food.nutrientsPer100g, weightG);
+                                return (
+                                  <div
+                                    key={src.id}
+                                    className="rounded-2xl border border-slate-200/80 p-3.5 space-y-2 bg-white"
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div>
+                                        <h5 className="text-xs sm:text-sm font-bold text-slate-900">
+                                          {food.name}
+                                        </h5>
+                                        <p className="text-[11px] text-slate-500">
+                                          Khẩu phần gợi ý: {weightG} g · Nhóm {src.label}
+                                        </p>
+                                      </div>
+                                      <span className="px-2 py-0.5 rounded-lg bg-[#176B57]/10 text-[#176B57] text-[11px] font-semibold shrink-0">
+                                        {selectedEfaTarget.shortLabel}
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 text-[11px] text-slate-600">
+                                      <span>
+                                        <strong>{Math.round(calc.energyKcal)}</strong> kcal
+                                      </span>
+                                      <span>·</span>
+                                      <span className="text-[#4D86C5]">P {calc.proteinG ?? '—'}g</span>
+                                      <span className="text-[#54A987]">C {calc.carbohydrateG ?? '—'}g</span>
+                                      <span className="text-[#DDA649]">L {calc.fatG ?? '—'}g</span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 pt-1">
+                                      <span className="text-[10px] text-slate-500 truncate">
+                                        {formatFoodSourceCitation(food)}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={isDayLocked || !targetMealType}
+                                        onClick={() => handleQuickAddEfaFood(food, food.name)}
+                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40 shrink-0"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        Xác nhận thêm vào bữa
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {referenceOnlyChips.length > 0 && (
+                            <p className="text-[11px] text-slate-600 bg-[#F3F6F5] rounded-xl px-3 py-2">
+                              <strong>Nguồn tham khảo khác (chưa có dữ liệu định lượng trong thư viện):</strong>{' '}
+                              {referenceOnlyChips.map((c) => c.label).join(', ')}.
+                            </p>
+                          )}
+
+                          {excluded.length > 0 && (
+                            <p className="text-[11px] text-slate-500">
+                              Đã ẩn {excluded.length} nguồn thực phẩm theo bộ lọc dị ứng/chế độ ăn trong Hồ sơ.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <>
                 {effectiveSuggestionSelection && foodReferenceOnly && (
                   <p
                     className="rounded-xl bg-[#F3F6F5] border border-slate-200 px-3 py-2 text-xs text-slate-700"
                     data-testid={allSelectedMet ? 'micronutrient-suggestion-met' : 'micronutrient-suggestion-insufficient'}
                   >
                     {allSelectedMet
-                      ? 'Đã đạt mốc tham chiếu. Danh sách bên dưới dùng để tra cứu thành phần thực phẩm.'
+                      ? 'Đã đạt mốc tham chiếu. Bạn vẫn có thể xem hoặc xác nhận thêm thực phẩm bên dưới vào bữa ăn nếu muốn.'
                       : singleSuggestionEvaluation?.state === 'reference_disabled'
-                      ? 'Chưa có mốc đối chiếu áp dụng cho vi chất này. Bạn vẫn có thể tra cứu thành phần thực phẩm.'
+                      ? 'Chưa có mốc đối chiếu áp dụng cho vi chất này. Bạn vẫn có thể tra cứu hoặc thêm thực phẩm bên dưới vào bữa ăn.'
                       : activeSummary.totalFoodItems === 0
-                      ? 'Nhật ký chưa có món ăn. Danh sách bên dưới dùng để tra cứu thành phần thực phẩm.'
-                      : 'Chưa đủ dữ liệu để xác định lượng vi chất còn thiếu. Bạn vẫn có thể tra cứu thành phần thực phẩm.'}
+                      ? 'Nhật ký chưa có món ăn. Bạn có thể xem trước hoặc xác nhận thêm trực tiếp thực phẩm và sản phẩm Lyna bên dưới vào bữa ăn.'
+                      : 'Chưa đủ dữ liệu để xác định lượng vi chất còn thiếu. Bạn vẫn có thể xem trước hoặc xác nhận thêm thực phẩm bên dưới vào bữa ăn.'}
                   </p>
                 )}
 
@@ -2243,28 +2685,61 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           Hiện sản phẩm Lyna
                         </button>
                       )
-                    ) : lynaLabelMatches.map(({ product, matchedNutrientIds }) => (
-                      <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2">
-                        <div>
-                          <h5 className="text-xs font-bold text-slate-900">{product.name}</h5>
-                          <p className="text-xs text-slate-600">
-                            {matchedNutrientIds.map((id) => MICRONUTRIENT_DEFINITION_MAP[id].shortLabel).join(', ')}
-                          </p>
+                    ) : lynaLabelMatches.map(({ product, matchedNutrientIds }) => {
+                      const allowance = resolveDailyLynaAllowance(
+                        product,
+                        profile.age,
+                        usedTodayByProductId[product.id] ?? 0,
+                        usedInMealByProductId[product.id] ?? 0
+                      );
+                      const canQuickAdd =
+                        Boolean(onAddLynaProduct) &&
+                        !isDayLocked &&
+                        Boolean(targetMealType) &&
+                        allowance.eligibleByAge &&
+                        !allowance.isDailyMaxReached &&
+                        !allowance.isMealMaxReached;
+                      return (
+                        <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2">
+                          <div>
+                            <h5 className="text-xs font-bold text-slate-900">{product.name}</h5>
+                            <p className="text-xs text-slate-600">
+                              {matchedNutrientIds.map((id) => MICRONUTRIENT_DEFINITION_MAP[id].shortLabel).join(', ')}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button type="button" onClick={() => setLynaDetailProduct(product)} className="text-xs font-semibold text-[#176B57] hover:underline">
+                              Xem chi tiết
+                            </button>
+                            {onAddLynaProduct && (
+                              <button
+                                type="button"
+                                disabled={!canQuickAdd}
+                                onClick={() =>
+                                  setLynaPreviewState({
+                                    product,
+                                    initialServings: allowance.suggestedServingsForNextMeal,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                {allowance.isDailyMaxReached ? 'Đã đủ mức/ngày' : 'Thêm vào bữa'}
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <button type="button" onClick={() => setLynaDetailProduct(product)} className="text-xs font-semibold text-[#176B57] hover:underline">
-                          Xem chi tiết
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
-                {effectiveSuggestionSelection && (
+                {!selectedEfaTarget && effectiveSuggestionSelection && (
                   <h4 className="text-sm font-bold text-slate-900">
                     {foodReferenceOnly ? 'Thực phẩm tham khảo theo vi chất' : 'Gợi ý món ăn giàu vi chất'}
                   </h4>
                 )}
-                {effectiveSuggestionSelection && suggestions.length === 0 && (
+                {!selectedEfaTarget && effectiveSuggestionSelection && suggestions.length === 0 && (
                   <div className="rounded-xl bg-[#F3F6F5] p-5 text-center space-y-1">
                     <AlertCircle className="w-5 h-5 text-slate-400 mx-auto" />
                     <p className="text-xs font-semibold text-slate-700">
@@ -2335,7 +2810,9 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
 
                           <p className="text-[11px] text-slate-600 bg-[#F3F6F5] rounded-lg px-2.5 py-1.5">
                             <strong>Lý do:</strong> {s.reason}.{' '}
-                            <span className="text-slate-500">Nguồn: {s.recordId}</span>
+                            <span className="text-slate-500">
+                              Nguồn: {formatMicronutrientSourceLabel(s.sourceId)} · {s.recordId}
+                            </span>
                           </p>
 
                           {isPreview && (
@@ -2425,7 +2902,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           )}
 
                           {!isPreview && (
-                            <div className="flex items-center justify-end gap-2 pt-1">
+                            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                               <button
                                 type="button"
                                 disabled={isDayLocked || !targetMealType}
@@ -2436,7 +2913,16 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F3F6F5] hover:bg-[#176B57]/10 text-[#176B57] text-xs font-semibold disabled:opacity-40"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                Xem trước & Áp dụng
+                                Xem trước
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDayLocked || !targetMealType}
+                                onClick={() => handleConfirmSuggestion(s, 'add')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold disabled:opacity-40"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                Xác nhận thêm vào bữa
                               </button>
                             </div>
                           )}
@@ -2444,6 +2930,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       );
                     })}
                   </div>
+                )}
+                  </>
                 )}
               </>
             )}
@@ -2455,10 +2943,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
         product={lynaDetailProduct}
         profile={profile}
         preferences={preferences}
-        canAddToMeal={Boolean(
-          onAddLynaProduct && !isDayLocked && targetMealType &&
-          lynaMicronutrientRecs.some(({ product }) => product.id === lynaDetailProduct?.id)
-        )}
+        canAddToMeal={Boolean(onAddLynaProduct && !isDayLocked && targetMealType)}
         onClose={() => setLynaDetailProduct(null)}
         onRequestAdd={(prod) => setLynaPreviewState({ product: prod })}
       />

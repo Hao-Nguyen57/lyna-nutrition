@@ -1,7 +1,7 @@
 import { CustomRecipe, UserFoodPreferences } from '../../types/diary';
 import { Food } from '../../types/food';
 import { PlannedItemKind } from '../../types/mealPlan';
-import { matchesDietaryAndAllergyConstraints } from '../diary/dietaryFilter';
+import { inferFoodAllergenTags, matchesDietaryAndAllergyConstraints } from '../diary/dietaryFilter';
 
 /**
  * Verified allergen/ingredient tags for composite Vietnamese dishes & packaged foods.
@@ -40,7 +40,10 @@ export function classifyFoodKind(food: Food, isCustomRecipe = false): PlannedIte
 }
 
 export function getAllergenTagsForFood(food: Food): string[] {
-  const tags = new Set<string>(VERIFIED_COMPOSITE_ALLERGEN_TAGS[food.id] ?? []);
+  const tags = new Set<string>([
+    ...(VERIFIED_COMPOSITE_ALLERGEN_TAGS[food.id] ?? []),
+    ...inferFoodAllergenTags(food),
+  ]);
   if (food.category === 'dairy') tags.add('dairy');
   if (food.category === 'fish_seafood') tags.add('seafood');
   if (food.category === 'eggs') tags.add('egg');
@@ -91,6 +94,12 @@ export function passesStrictPlannerSafety(
   if (hasAllergyFlag) {
     // Unverified custom foods (not custom recipes with checked ingredients) cannot be assumed allergy-safe
     if (food.isCustom) return false;
+    if (
+      COMPOSITE_CATEGORIES.has(food.category) &&
+      !(food.id in VERIFIED_COMPOSITE_ALLERGEN_TAGS)
+    ) {
+      return false;
+    }
     if (
       COMPOSITE_CATEGORIES.has(food.category) &&
       (tags.includes('unverified_seasoning') || tags.includes('unverified_additive'))

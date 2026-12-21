@@ -205,6 +205,60 @@ const PLATE_DISH_IDS = new Set([
   'banh-cuon-nhan-thit',
 ]);
 
+const NON_MENU_VDD_PATTERN =
+  /(kẹo|mứt|đường cát|mật ong|bia\b|rượu|nước ngọt|giải khát|bim bim|kem que|sô cô la|socola|bánh quy|bánh kem|bánh bích|bánh quế|bánh rán bọc đường|bánh khảo|bánh dẻo|bánh nướng|bánh chả|bánh con cá|bánh tiêu|bánh chín tầng mây|bánh phu thê|bánh trôi|bánh chay|bánh chuối|bánh cốm|bánh gai|bánh gio|bánh mè|bánh khoái|bánh khoai sọ chiên|bánh phồng|chè |caramen|bột ca cao|tóp mỡ|mỡ |tỏi|gừng|ớt|hành khô|hành tây|hành lá|hẹ|sả|riềng|nghệ|hạt tiêu|lá chanh|lá lốt|kinh giới|tía tô|húng|mùi tàu|rau răm|ngò|thì là|óc |bầu dục|lòng lợn|ruột|dạ dày|phổi|tiết |tai lợn|lưỡi |tràng|nầm|trứng cá muối|sữa đặc có đường|sữa mẹ|thịt chó|nhộng)/i;
+
+const VDD_SNACK_TUBER_PATTERN = /(khoai lang|khoai tây|khoai sọ|ngô|sắn|củ sắn|hạt sen)/i;
+const VDD_BREAKFAST_DISH_PATTERN =
+  /(phở|bún|miến|mỳ|mì|cháo|bánh cuốn|bánh mì|bánh mỳ|bánh giò|bánh bao|bánh dày|bánh tẻ|xôi)/i;
+const VDD_MAIN_DISH_PATTERN =
+  /(phở|bún|miến|mỳ|mì|cơm rang|gà tần|thịt xiên nướng|nem rán|nem lụi|cháo|bánh cuốn|nộm)/i;
+
+// Foods approved for daily meal plans despite partial lipid disclosure (e.g. Lyna-reviewed boiled water spinach)
+const MENU_APPROVED_PARTIAL_MACRO_IDS = new Set([
+  'vdd-4083002-rau-muong-luoc',
+]);
+
+export function hasCompleteMacroData(food: Food): boolean {
+  const n = food.nutrientsPer100g;
+  return (
+    n.energyKcal > 10 &&
+    n.proteinG !== null &&
+    n.carbohydrateG !== null &&
+    n.fatG !== null
+  );
+}
+
+/**
+ * Determines whether a food has complete, clean nutrition data and is a culinary-appropriate
+ * item for automatic daily meal plans / meal recommendations (never alters manual search).
+ */
+export function isFoodEligibleForAutoMenu(food: Food): boolean {
+  if (food.servingOnly) return false;
+  if (food.verificationStatus === 'needs_confirmation') return false;
+  const approvedPartial = MENU_APPROVED_PARTIAL_MACRO_IDS.has(food.id);
+  if (!hasCompleteMacroData(food) && !approvedPartial) return false;
+  if (food.category === 'seasonings') return false;
+
+  if (food.id.startsWith('vdd-')) {
+    if (
+      food.preparationState === 'raw' &&
+      food.category !== 'fruits' &&
+      food.category !== 'vegetables'
+    ) {
+      return false;
+    }
+    if (!approvedPartial && NON_MENU_VDD_PATTERN.test(food.name)) return false;
+    if (
+      food.category === 'packaged_foods' &&
+      !/(cá ngừ hộp|cá trích hộp|cá nục hộp)/i.test(food.name)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function isSnackMealType(mealType?: MealTypeId): boolean {
   return Boolean(mealType && SNACK_MEAL_SET.has(mealType));
 }
@@ -217,6 +271,18 @@ export function isFoodSuitableForMealType(
 
   if (isSnackMealType(mealType)) {
     if (SNACK_SUITABLE_IDS.has(food.id)) return true;
+    if (
+      food.id.startsWith('vdd-') &&
+      (food.category === 'fruits' ||
+        food.category === 'dairy' ||
+        food.category === 'eggs' ||
+        food.category === 'legumes_nuts' ||
+        (food.category === 'grains_starch' &&
+          food.preparationState === 'cooked' &&
+          VDD_SNACK_TUBER_PATTERN.test(food.name)))
+    ) {
+      return true;
+    }
     // Allow custom foods in snack-friendly categories
     if (
       food.isCustom &&
@@ -243,6 +309,22 @@ export function isFoodSuitableForMealType(
     ) {
       return false;
     }
+    if (food.id.startsWith('vdd-')) {
+      if (food.category === 'vietnamese_dishes') {
+        return VDD_BREAKFAST_DISH_PATTERN.test(food.name);
+      }
+      if (food.category === 'grains_starch') {
+        return (
+          food.preparationState === 'cooked' &&
+          /(xôi|ngô|khoai|bánh đúc|cháo)/i.test(food.name)
+        );
+      }
+      return (
+        food.category === 'eggs' ||
+        food.category === 'dairy' ||
+        food.category === 'fruits'
+      );
+    }
     return true;
   }
 
@@ -251,6 +333,21 @@ export function isFoodSuitableForMealType(
   if (food.id.startsWith('pho-mai')) return false;
   if (food.category === 'fruits' || food.category === 'dairy' || food.category === 'beverages') {
     return false;
+  }
+  if (food.id.startsWith('vdd-')) {
+    if (food.category === 'vietnamese_dishes') {
+      return VDD_MAIN_DISH_PATTERN.test(food.name);
+    }
+    if (food.category === 'grains_starch') {
+      return food.preparationState === 'cooked';
+    }
+    return (
+      food.category === 'meat_poultry' ||
+      food.category === 'fish_seafood' ||
+      food.category === 'eggs' ||
+      food.category === 'legumes_nuts' ||
+      food.category === 'vegetables'
+    );
   }
   return true;
 }
@@ -277,6 +374,9 @@ function getMaxRealisticGrams(food: Food, mealType?: MealTypeId): number {
   if (food.category === 'eggs') return snack ? 120 : 180;
   if (food.category === 'fruits') return snack ? 200 : 250;
   if (food.category === 'dairy') return snack ? 250 : 300;
+  if (food.category === 'vietnamese_dishes' && food.id.startsWith('vdd-')) {
+    return snack ? 220 : 420;
+  }
 
   if (BOWL_DISH_IDS.has(food.id)) return snack ? 300 : 550;
   if (PLATE_DISH_IDS.has(food.id)) return 400;
@@ -290,6 +390,7 @@ function getMinRealisticGrams(food: Food): number {
   if (BOWL_DISH_IDS.has(food.id)) return 250;
   if (PLATE_DISH_IDS.has(food.id)) return 180;
   if (food.id === 'banh-mi-thit') return 120;
+  if (food.category === 'vietnamese_dishes' && food.id.startsWith('vdd-')) return 120;
   return RECOMMENDATION_CONFIG.portionBounds.minGrams;
 }
 
@@ -475,6 +576,7 @@ export function generateFoodRecommendations(
   const candidates: ScoredCandidate[] = [];
 
   for (const food of foods) {
+    if (!isFoodEligibleForAutoMenu(food)) continue;
     if (
       !matchesDietaryAndAllergyConstraints(food, {
         excludedFoodIds,
@@ -484,7 +586,6 @@ export function generateFoodRecommendations(
       continue;
     }
     if (food.category === 'seasonings' || food.category === 'fats_oils') continue;
-    if (food.nutrientsPer100g.energyKcal <= 5) continue;
     // Ưu tiên thực phẩm chín hoặc ăn liền để người dùng thêm trực tiếp vào bữa ăn
     if (
       food.preparationState === 'raw' &&

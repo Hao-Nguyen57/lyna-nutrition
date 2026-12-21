@@ -2,6 +2,7 @@ import { getCategoryLabelV2 } from '../../data/foodCategoriesV2';
 import {
   getFoodMicronutrientProfile,
   MICRONUTRIENT_DATASET_VERSION,
+  resolveFoodNutrientSourceMeta,
 } from '../../data/foodMicronutrientsV3';
 import {
   MICRONUTRIENT_DEFINITION_MAP,
@@ -92,12 +93,13 @@ export function buildMealItemMicronutrientsSnapshot(
     for (const def of MICRONUTRIENT_DEFINITIONS) {
       const valPer100 = profile.nutrients[def.id];
       if (typeof valPer100 === 'number' && Number.isFinite(valPer100)) {
+        const meta = resolveFoodNutrientSourceMeta(profile, def.id);
         snap[def.id] = {
           amount: valPer100 * factor,
           unit: def.unit,
-          status: profile.status,
-          sourceId: profile.sourceId,
-          recordId: profile.recordId,
+          status: meta.status,
+          sourceId: meta.sourceId,
+          recordId: meta.recordId,
         };
       }
     }
@@ -386,6 +388,8 @@ export function summarizeDailyMicronutrients(
       mealLabel: string;
       amount: number;
       status: FoodNutrientStatus;
+      sourceId?: string;
+      recordId?: string;
       isRetrospective: boolean;
     }> = [];
 
@@ -417,6 +421,8 @@ export function summarizeDailyMicronutrients(
             mealLabel,
             amount: entry.amount,
             status: entry.status,
+            sourceId: entry.sourceId,
+            recordId: entry.recordId,
             isRetrospective,
           });
         }

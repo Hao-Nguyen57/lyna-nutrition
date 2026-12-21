@@ -1,6 +1,16 @@
 import { Food, FoodCategoryV2, FoodPortion, FoodState, VerificationStatus } from '../types/food';
+import {
+  FOOD_ID_ALIASES,
+  normalizeFoodIdList,
+  resolveCanonicalFoodId,
+} from './foodAliases';
+import vddFoodsRaw from './vddFoods.json';
+import vddDishesRaw from './vddDishes.json';
+
+export { FOOD_ID_ALIASES, normalizeFoodIdList, resolveCanonicalFoodId };
 
 const SRC_VDD = 'Bảng thành phần thực phẩm Việt Nam (VDD, 2007)';
+const SRC_VDD_2026 = 'Viện Dinh dưỡng Quốc gia Việt Nam (viendinhduong.vn, 2026)';
 const SRC_USDA = 'USDA FoodData Central (FDC)';
 const SRC_RECIPE = 'Tính từ công thức nguyên liệu chuẩn (VDD/USDA)';
 const DATA_VERSION = '2026.02-v0.2';
@@ -22,6 +32,7 @@ interface FoodSeed {
   sodium?: number | null;
   portions?: Array<{ id: string; label: string; quantity?: number; weightG: number; isEstimated?: boolean }>;
   source: string;
+  dataVersion?: string;
   verification: VerificationStatus;
   limitNote?: string;
   densityGPerMl?: number | null;
@@ -56,7 +67,7 @@ function toFood(s: FoodSeed): Food {
     },
     portions,
     source: s.source,
-    dataVersion: DATA_VERSION,
+    dataVersion: s.dataVersion ?? DATA_VERSION,
     verificationStatus: s.verification,
     limitNote: s.limitNote,
     isCustom: false,
@@ -110,19 +121,17 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'bun-tuoi',
-    name: 'Bún tươi (chín)',
+    name: 'Bún tươi',
     englishName: 'Fresh rice vermicelli',
     aliases: ['bun', 'bun tuoi'],
     category: 'grains_starch',
-    state: 'cooked',
-    cookingMethod: 'Luộc/ép chín',
-    kcal: 110, p: 1.7, c: 25.7, f: 0.0, fiber: null,
+    state: 'raw',
+    kcal: 116, p: 1.7, c: 25.3, f: 0.9, fiber: 0.5,
     portions: [
       { id: 'chen-bun', label: '1 chén bún (140g)', weightG: 140, isEstimated: true },
       { id: 'to-bun', label: '1 phần tô (200g)', weightG: 200, isEstimated: true },
     ],
-    source: SRC_VDD, verification: 'official',
-    limitNote: 'Bảng VDD 2007 không công bố giá trị chất xơ.',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'banh-pho-tuoi',
@@ -163,15 +172,16 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'khoai-tay-luoc',
-    name: 'Khoai tây luộc bỏ vỏ',
+    name: 'Khoai tây luộc',
     englishName: 'Boiled potato',
     aliases: ['khoai tay'],
     category: 'grains_starch',
     state: 'cooked',
     cookingMethod: 'Luộc',
-    kcal: 87, p: 1.9, c: 20.1, f: 0.1, fiber: 1.8, sugar: 0.9, sodium: 4,
+    kcal: 104, p: 2.17, c: 23.91, f: 0.1, fiber: 1.09, sugar: 0.9, sodium: 7.6,
     portions: [{ id: 'cu-vua', label: '1 củ vừa (140g)', weightG: 140 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
+    limitNote: 'Lipid và đường tổng bổ sung từ USDA SR Legacy (2018) do VDD 2026 chưa công bố.',
   },
   {
     id: 'ngo-ngot-luoc',
@@ -536,14 +546,14 @@ const SEEDS: FoodSeed[] = [
   // 4. Trứng (5)
   {
     id: 'trung-ga-song',
-    name: 'Trứng gà ta (sống, bỏ vỏ)',
+    name: 'Trứng gà ta',
     englishName: 'Chicken egg, raw',
-    aliases: ['trung ga song'],
+    aliases: ['trung ga song', 'trung ga ta'],
     category: 'eggs',
     state: 'raw',
-    kcal: 166, p: 14.8, c: 0.5, f: 11.6,
+    kcal: 150, p: 12.96, c: 1.25, f: 10.33, sugar: 0.77, sodium: 158,
     portions: [{ id: 'qua-trung-ta', label: '1 quả (50g)', weightG: 50 }],
-    source: SRC_VDD, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'trung-ga-luoc',
@@ -635,12 +645,12 @@ const SEEDS: FoodSeed[] = [
     id: 'sua-chua-khong-duong',
     name: 'Sữa chua ăn không đường',
     englishName: 'Plain yogurt, unsweetened',
-    aliases: ['sua chua', 'yaourt khong duong'],
+    aliases: ['sua chua', 'sữa chua', 'yaourt khong duong'],
     category: 'dairy',
     state: 'ready',
-    kcal: 61, p: 3.5, c: 4.7, f: 3.3, sugar: 4.7, sodium: 46,
+    kcal: 61, p: 3.3, c: 3.6, f: 3.7, sugar: 4.66, sodium: 46,
     portions: [{ id: 'hop-100', label: '1 hộp (100g)', weightG: 100 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'sua-chua-co-duong',
@@ -681,12 +691,12 @@ const SEEDS: FoodSeed[] = [
     id: 'rau-muong-song',
     name: 'Rau muống (sống, phần ăn được)',
     englishName: 'Water spinach, raw',
-    aliases: ['rau muong'],
+    aliases: ['rau muong', 'rau muong tuoi'],
     category: 'vegetables',
     state: 'raw',
-    kcal: 25, p: 3.2, c: 2.5, f: 0.0, fiber: 1.0,
+    kcal: 28, p: 3.2, c: 3.26, f: 0.24, fiber: 1.0, sodium: 37.4,
     portions: [{ id: 'bo-nho', label: '1 phần rau nhặt sẵn (150g)', weightG: 150, isEstimated: true }],
-    source: SRC_VDD, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'rau-muong-luoc',
@@ -708,21 +718,22 @@ const SEEDS: FoodSeed[] = [
     category: 'vegetables',
     state: 'cooked',
     cookingMethod: 'Luộc',
-    kcal: 16, p: 1.7, c: 2.2, f: 0.2, fiber: 1.8,
+    kcal: 19, p: 1.57, c: 2.94, f: 0.11, fiber: 1.8,
     portions: [{ id: 'chen-rau', label: '1 chén rau (100g)', weightG: 100 }],
-    source: SRC_VDD, verification: 'estimated',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
+    limitNote: 'Chất xơ bổ sung từ dữ liệu ước tính VDD trước đó do VDD 2026 chưa công bố.',
   },
   {
     id: 'cai-thia-luoc',
-    name: 'Cải thìa (cải chíp) luộc',
+    name: 'Cải thìa luộc',
     englishName: 'Boiled bok choy',
     aliases: ['cai thia', 'cai chip'],
     category: 'vegetables',
     state: 'cooked',
     cookingMethod: 'Luộc',
-    kcal: 12, p: 1.6, c: 1.8, f: 0.2, fiber: 1.0, sodium: 34,
+    kcal: 28, p: 1.57, c: 4.94, f: 0.22, fiber: 2.02, sugar: 1.33, sodium: 28.1,
     portions: [{ id: 'chen-cai', label: '1 chén (100g)', weightG: 100 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'bong-cai-xanh-luoc',
@@ -780,9 +791,9 @@ const SEEDS: FoodSeed[] = [
     category: 'vegetables',
     state: 'cooked',
     cookingMethod: 'Luộc',
-    kcal: 35, p: 0.8, c: 8.2, f: 0.2, fiber: 3.0, sugar: 3.5, sodium: 58,
+    kcal: 47, p: 1.6, c: 9.79, f: 0.21, fiber: 1.28, sugar: 4.83, sodium: 55.3,
     portions: [{ id: 'cu-nho', label: '1 củ nhỏ (80g)', weightG: 80 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'dua-chuot-song',
@@ -849,9 +860,9 @@ const SEEDS: FoodSeed[] = [
     aliases: ['tao', 'tao do', 'tao tay'],
     category: 'fruits',
     state: 'ready',
-    kcal: 52, p: 0.3, c: 13.8, f: 0.2, fiber: 2.4, sugar: 10.4, sodium: 1,
+    kcal: 50, p: 0.5, c: 11.71, f: 0.09, fiber: 0.6, sugar: 10.39, sodium: 15.2,
     portions: [{ id: 'qua-tao', label: '1 quả vừa (150g)', weightG: 150 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'oi-xanh',
@@ -893,9 +904,9 @@ const SEEDS: FoodSeed[] = [
     aliases: ['du du'],
     category: 'fruits',
     state: 'ready',
-    kcal: 43, p: 0.5, c: 10.8, f: 0.3, fiber: 1.7, sugar: 7.8, sodium: 8,
+    kcal: 38, p: 1.0, c: 8.19, f: 0.11, fiber: 0.6, sugar: 5.9, sodium: 4.3,
     portions: [{ id: 'mieng-du-du', label: '1 miếng vừa (150g)', weightG: 150 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'dua-hau',
@@ -904,31 +915,33 @@ const SEEDS: FoodSeed[] = [
     aliases: ['dua hau'],
     category: 'fruits',
     state: 'ready',
-    kcal: 30, p: 0.6, c: 7.6, f: 0.2, fiber: 0.4, sugar: 6.2, sodium: 1,
+    kcal: 18, p: 1.2, c: 2.8, f: 0.2, fiber: 0.5, sugar: 6.2, sodium: 4.5,
     portions: [{ id: 'mieng-dua-hau', label: '1 miếng vừa (150g)', weightG: 150 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
   },
   {
     id: 'buoi-ngot',
-    name: 'Bưởi (múi tươi)',
+    name: 'Bưởi tươi',
     englishName: 'Pomelo / Grapefruit',
     aliases: ['buoi', 'buoi da xanh', 'buoi dien'],
     category: 'fruits',
     state: 'ready',
-    kcal: 38, p: 0.8, c: 9.6, f: 0.0, fiber: 1.0, sodium: 1,
+    kcal: 33, p: 0.2, c: 8.0, f: 0.0, fiber: 0.7, sodium: 2.6,
     portions: [{ id: 'phan-buoi', label: '3–4 múi vừa (150g)', weightG: 150 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
+    limitNote: 'Lipid (0 g) bổ sung từ USDA SR Legacy (2018) do VDD 2026 chưa công bố.',
   },
   {
     id: 'xoai-chin',
-    name: 'Xoài chín (bỏ vỏ, hạt)',
+    name: 'Xoài chín tươi',
     englishName: 'Mango, raw',
     aliases: ['xoai', 'xoai cat'],
     category: 'fruits',
     state: 'ready',
-    kcal: 60, p: 0.8, c: 15.0, f: 0.4, fiber: 1.6, sugar: 13.7, sodium: 1,
+    kcal: 69, p: 0.6, c: 15.9, f: 0.3, fiber: 1.6, sugar: 14.8, sodium: 2.1,
     portions: [{ id: 'nua-qua-xoai', label: '1 má xoài vừa (120g)', weightG: 120 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
+    limitNote: 'Chất xơ bổ sung từ USDA SR Legacy (2018) do VDD 2026 chưa công bố.',
   },
   {
     id: 'qua-bo-tuoi',
@@ -1102,14 +1115,15 @@ const SEEDS: FoodSeed[] = [
   },
   {
     id: 'duong-cat-trang',
-    name: 'Đường cát trắng',
+    name: 'Đường cát',
     englishName: 'Granulated white sugar',
     aliases: ['duong trang', 'duong cat'],
     category: 'seasonings',
     state: 'ready',
-    kcal: 387, p: 0.0, c: 100.0, f: 0.0, sugar: 99.8, sodium: 1,
+    kcal: 383, p: 1.1, c: 94.6, f: 0.0, sugar: 96.21, sodium: 39,
     portions: [{ id: 'muong-cf', label: '1 muỗng cà phê (4g)', weightG: 4 }],
-    source: SRC_USDA, verification: 'official',
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official',
+    limitNote: 'Lipid (0 g) bổ sung từ USDA SR Legacy (2018) do VDD 2026 chưa công bố.',
   },
   {
     id: 'mat-ong',
@@ -1118,9 +1132,10 @@ const SEEDS: FoodSeed[] = [
     aliases: ['mat ong'],
     category: 'seasonings',
     state: 'ready',
-    kcal: 304, p: 0.3, c: 82.4, f: 0.0, sugar: 82.1, sodium: 4,
+    kcal: 327, p: 0.4, c: 81.3, f: 0.0, sugar: 82.12, sodium: 4,
     portions: [{ id: 'muong-cf', label: '1 muỗng cà phê (7g)', weightG: 7 }],
-    source: SRC_USDA, verification: 'official', densityGPerMl: 1.4,
+    source: SRC_VDD_2026, dataVersion: '2026.12-vdd', verification: 'official', densityGPerMl: 1.4,
+    limitNote: 'Lipid (0 g) bổ sung từ USDA SR Legacy (2018) do VDD 2026 chưa công bố.',
   },
   {
     id: 'tuong-ot',
@@ -1435,11 +1450,16 @@ const SEEDS: FoodSeed[] = [
   },
 ];
 
-export const FOOD_DATABASE_V2: Food[] = SEEDS.map(toFood);
+export const FOOD_DATABASE_V2: Food[] = [
+  ...SEEDS.map(toFood),
+  ...(vddFoodsRaw as Food[]),
+  ...(vddDishesRaw as Food[]),
+];
 
 export function getFoodV2ById(id: string, customFoods: Food[] = []): Food | undefined {
+  const resolvedId = resolveCanonicalFoodId(id);
   return (
-    customFoods.find((f) => f.id === id) ??
-    FOOD_DATABASE_V2.find((f) => f.id === id)
+    customFoods.find((f) => f.id === id || f.id === resolvedId) ??
+    FOOD_DATABASE_V2.find((f) => f.id === resolvedId)
   );
 }

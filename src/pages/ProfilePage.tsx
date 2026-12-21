@@ -12,11 +12,13 @@ import {
 } from '../lib/vdd2025/vdd2025Engine';
 import { SafetyBanner } from '../components/common/SafetyBanner';
 import { ProfileForm } from '../components/forms/ProfileForm';
+import { MicronutrientLimits } from '../components/nutrition/MicronutrientLimits';
 import { Vdd2025PersonalizedRecommendationCard } from '../components/nutrition/Vdd2025PersonalizedRecommendationCard';
 
 interface ProfilePageProps {
   profile: UserProfile;
   plan: NutritionPlanSummary;
+  supervisedMode?: boolean;
   allFoods?: Food[];
   preferences?: UserFoodPreferences;
   ironBioavailability?: Vdd2025IronBioavailability;
@@ -33,6 +35,7 @@ interface ProfilePageProps {
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   profile,
   plan,
+  supervisedMode = false,
   allFoods = [],
   preferences,
   ironBioavailability,
@@ -67,17 +70,29 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       <SafetyBanner safety={plan.safety} />
       <ProfileForm profile={profile} plan={plan} onChange={onUpdate} onReset={onReset} />
 
-      {plan.safety.isValidInput && (
+      {(plan.safety.isValidInput || supervisedMode) && (
         <Vdd2025PersonalizedRecommendationCard
           profile={profile}
-          targetKcal={plan.energy.targetKcal}
+          targetKcal={supervisedMode ? null : plan.energy.targetKcal}
           ironBioavailability={ironBioavailability}
           zincAbsorption={zincAbsorption}
           onChangeIronBioavailability={onChangeIronBioavailability}
           onChangeZincAbsorption={onChangeZincAbsorption}
+          onApplyVddMacroOverride={
+            supervisedMode ? undefined : (macroOverride) => onUpdate({ macroOverride })
+          }
           onOpenMicronutrients={onOpenMicronutrients}
           defaultExpandedTable={false}
         />
+      )}
+
+      {plan.safety.isValidInput && !supervisedMode && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6">
+          <h2 className="text-base font-semibold text-slate-900 mb-3">
+            Khuyến nghị Chất xơ, Đường tự do, Natri/Muối và Nước uống
+          </h2>
+          <MicronutrientLimits limits={plan.limits} />
+        </div>
       )}
 
       {preferences && onToggleDietaryPreference && onToggleExcludedFood && (

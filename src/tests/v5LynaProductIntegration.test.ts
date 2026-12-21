@@ -185,15 +185,17 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
         expect(calc.nutrients.fatG).toBeNull();
       }
 
-      // Ultra Colostrum: verified energy (208 kJ ≈ 50 kcal), macros & 13 verified micronutrients;
-      // disputed Vitamin C (53 mg vs 53 µg), Vitamin A (µg RE vs RAE), Folic Acid (µg vs DFE) held in unconfirmedNutrients
+      // Ultra Colostrum: verified energy (208 kJ ≈ 50 kcal), macros & 16 verified micronutrients
+      // (including Vitamin C 53 mg/16g, Vitamin A 416 µg RAE/16g, Vitamin B9 299.2 µg DFE/16g)
       expect(colostrum.perServingUnit.energyKj).toBe(208);
       expect(colostrum.perServingUnit.fiberG).toBeNull();
       expect(colostrum.perServingMicronutrients.calcium?.amountPerServing).toBe(1000);
       expect(colostrum.perServingMicronutrients.vitamin_b7?.amountPerServing).toBe(53);
-      expect(colostrum.perServingMicronutrients.vitamin_c).toBeUndefined();
-      expect(colostrum.unconfirmedNutrients.some((u) => u.label === 'Vitamin C')).toBe(true);
-      expect(colostrum.verificationStatus).toBe('needs_confirmation');
+      expect(colostrum.perServingMicronutrients.vitamin_c?.amountPerServing).toBe(53);
+      expect(colostrum.perServingMicronutrients.vitamin_a?.amountPerServing).toBe(416);
+      expect(colostrum.perServingMicronutrients.vitamin_b9?.amountPerServing).toBe(299.2);
+      expect(colostrum.unconfirmedNutrients).toEqual([]);
+      expect(colostrum.verificationStatus).toBe('verified');
 
       // Provenance & no disease-treatment claims
       for (const prod of LYNA_PRODUCTS) {
@@ -336,9 +338,13 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       const ca = micro.items.find((i) => i.nutrient.id === 'calcium');
       const biotin = micro.items.find((i) => i.nutrient.id === 'vitamin_b7');
       const vitC = micro.items.find((i) => i.nutrient.id === 'vitamin_c');
+      const vitA = micro.items.find((i) => i.nutrient.id === 'vitamin_a');
+      const vitB9 = micro.items.find((i) => i.nutrient.id === 'vitamin_b9');
       expect(ca?.totalKnown).toBe(937.5);
       expect(biotin?.totalKnown).toBe(49.69);
-      expect(vitC?.totalKnown).toBeNull(); // Disputed Vitamin C stays excluded!
+      expect(vitC?.totalKnown).toBe(49.69);
+      expect(vitA?.totalKnown).toBe(390);
+      expect(vitB9?.totalKnown).toBe(280.5);
 
       // Edit serving to 1 muỗng (10 g bột) -> 625 mg Canxi, 31 kcal
       diary = updateLynaMealItemServings(diary, 'breakfast', colItem.id, 1);
@@ -409,7 +415,7 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
 
       expect(findMatches()).toEqual([{
         product: LYNA_PRODUCT_MAP['lyna-ultra-colostrum'],
-        matchedNutrientIds: ['calcium', 'vitamin_d'],
+        matchedNutrientIds: ['calcium', 'vitamin_d', 'vitamin_c'],
       }]);
       expect(findMatches({ ...EMPTY_PREFS, dietaryPreferences: ['dairy_free'] })).toEqual([]);
       expect(findMatches({ ...EMPTY_PREFS, hiddenLynaProductIds: ['lyna-ultra-colostrum'] })).toEqual([]);

@@ -30,6 +30,7 @@ import {
 } from '../../types/diary';
 import { Food, NutrientValues } from '../../types/food';
 import {
+  IncompleteMacroFields,
   MealPlan,
   MealPlanDay,
   MealPlanDaySummary,
@@ -53,7 +54,7 @@ import {
   reconcileMealTargetsToDailyTotal,
 } from '../diary/diaryEngine';
 import { calculateNutrientsForWeight, sumNutrients } from '../diary/portionMath';
-import { isFoodSuitableForMealType, isSnackMealType } from '../diary/recommendationEngine';
+import { isFoodEligibleForAutoMenu, isFoodSuitableForMealType, isSnackMealType } from '../diary/recommendationEngine';
 import {
   getMealMaxKcalCap,
   isMainMealType,
@@ -102,6 +103,15 @@ function roundToStep(val: number, step: number): number {
 }
 
 function formatPortionLabel(food: Food, weightG: number): PlannedItemPortion {
+  if (food.servingOnly) {
+    const qty = Math.max(0.5, Math.round((weightG / 100) * 10) / 10);
+    return {
+      weightG: Math.max(10, Math.round(weightG * 10) / 10),
+      quantity: qty,
+      portionId: 'vdd-serving-1',
+      portionLabel: `${qty} suất (VDD)`,
+    };
+  }
   const safeWeight = Math.max(10, Math.round(weightG * 10) / 10);
   const basePortion = food.portions[0];
   if (basePortion && basePortion.weightG > 0) {
@@ -201,10 +211,20 @@ export function createPlannedItemFromFood(params: {
 export function sumPlannedMealNutrients(items: PlannedMealItem[]): {
   totals: NutrientValues;
   hasIncompleteMacros: boolean;
+  incompleteMacroFields: IncompleteMacroFields;
 } {
   const agg = sumNutrients(items.map((it) => it.nutritionSnapshot));
-  const hasIncompleteMacros = items.some((it) => Boolean(it.incompleteMacros));
-  return { totals: agg.totals, hasIncompleteMacros };
+  const incompleteMacroFields: IncompleteMacroFields = {
+    protein: items.some((it) => it.nutritionSnapshot.proteinG === null),
+    carbohydrate: items.some((it) => it.nutritionSnapshot.carbohydrateG === null),
+    fat: items.some((it) => it.nutritionSnapshot.fatG === null),
+  };
+  const hasIncompleteMacros =
+    incompleteMacroFields.protein ||
+    incompleteMacroFields.carbohydrate ||
+    incompleteMacroFields.fat ||
+    items.some((it) => Boolean(it.incompleteMacros));
+  return { totals: agg.totals, hasIncompleteMacros, incompleteMacroFields };
 }
 
 /**
@@ -585,6 +605,9 @@ function getRealisticPortionBounds(food: Food, mealType: MealTypeId): { minG: nu
   if (food.category === 'dairy') return { minG: 100, maxG: snack ? 220 : 260, stepG: 10 };
   if (food.category === 'eggs') return { minG: 50, maxG: snack ? 100 : 150, stepG: 10 };
   if (food.category === 'beverages') return { minG: 150, maxG: 300, stepG: 10 };
+  if (food.category === 'vietnamese_dishes' && food.id.startsWith('vdd-')) {
+    return { minG: 120, maxG: snack ? 220 : 400, stepG: 10 };
+  }
   if (food.category === 'grains_starch') return { minG: 60, maxG: snack ? 180 : 380, stepG: 10 };
   return { minG: 50, maxG: snack ? 180 : 280, stepG: 10 };
 }
@@ -608,10 +631,11 @@ function collectSafePlannerCatalog(
   const safeFoods: Food[] = [];
 
   for (const food of allFoods) {
+    if (food.servingOnly) continue;
     if (food.category === 'seasonings') continue;
     // Only allow extra-virgin olive oil (5-8g finishing accent) from fats_oils, matching healthy Vietnamese meal templates
     if (food.category === 'fats_oils' && food.id !== 'dau-o-liu') continue;
-    if (food.nutrientsPer100g.energyKcal <= 10) continue;
+    if (food.id !== 'dau-o-liu' && !isFoodEligibleForAutoMenu(food)) continue;
     if (
       food.preparationState === 'raw' &&
       food.category !== 'fruits' &&
@@ -1247,7 +1271,9 @@ function buildItemsForActiveMeal(params: {
 
   if (isSnackMealType(meal.mealType)) {
     // PDF 1 & 2 Snack archetypes: alternate Calcium-rich dairy/soy + Fresh Vietnamese fruit or light protein
-    const calciumDairyPool = suitable.filter((f) => CALCIUM_DAIRY_IDS.has(f.id));
+    const calciumDairyPool = suitable.filter(
+      (f) => CALCIUM_DAIRY_IDS.has(f.id) || (f.id.startsWith('vdd-') && f.category === 'dairy')
+    );
     const fruitPool = suitable.filter(
       (f) => f.category === 'fruits' && f.id !== 'qua-bo-tuoi'
     );
@@ -1283,17 +1309,27 @@ function buildItemsForActiveMeal(params: {
   } else if (meal.mealType === 'breakfast') {
     // 4 Rotating Vietnamese + PDF-inspired Breakfast Archetypes
     const completeDishes = suitable.filter(
-      (f) => BOWL_OR_PLATE_DISH_IDS.has(f.id) || f.id.startsWith('recipe_')
+      (f) =>
+        BOWL_OR_PLATE_DISH_IDS.has(f.id) ||
+        (f.id.startsWith('vdd-') && f.category === 'vietnamese_dishes') ||
+        f.id.startsWith('recipe_')
     );
-    const dairyPool = suitable.filter((f) => CALCIUM_DAIRY_IDS.has(f.id));
+    const dairyPool = suitable.filter(
+      (f) => CALCIUM_DAIRY_IDS.has(f.id) || (f.id.startsWith('vdd-') && f.category === 'dairy')
+    );
     const eggPool = suitable.filter((f) => f.category === 'eggs');
     const fruitPool = suitable.filter(
       (f) => f.category === 'fruits' && f.id !== 'qua-bo-tuoi'
     );
     const avocadoFood = suitable.find((f) => f.id === 'qua-bo-tuoi') ?? null;
     const oatsFood = suitable.find((f) => f.id === 'yen-mach') ?? null;
-    const breadOrSweetPotatoPool = suitable.filter((f) =>
-      ['banh-mi-nguyen-cam', 'banh-mi-viet-nam', 'khoai-lang-luoc', 'ngo-ngot-luoc'].includes(f.id)
+    const breadOrSweetPotatoPool = suitable.filter(
+      (f) =>
+        ['banh-mi-nguyen-cam', 'banh-mi-viet-nam', 'khoai-lang-luoc', 'ngo-ngot-luoc'].includes(f.id) ||
+        (f.id.startsWith('vdd-') &&
+          f.category === 'grains_starch' &&
+          f.preparationState === 'cooked' &&
+          /(khoai|ngô|bánh đúc)/i.test(f.name))
     );
 
     const archetype = dayIndex % 4;
@@ -1436,12 +1472,20 @@ function buildItemsForActiveMeal(params: {
   } else {
     // Lunch / Dinner: 5 PDF-inspired Vietnamese meal archetypes rotating Starch + Lean Protein + Veg/Salad + Calcium/Healthy Fat
     const completeDishes = suitable.filter(
-      (f) => BOWL_OR_PLATE_DISH_IDS.has(f.id) || f.id.startsWith('recipe_')
+      (f) =>
+        BOWL_OR_PLATE_DISH_IDS.has(f.id) ||
+        (f.id.startsWith('vdd-') && f.category === 'vietnamese_dishes') ||
+        f.id.startsWith('recipe_')
     );
     const riceStarchPool = suitable.filter((f) => ['com-gao-lut', 'com-trang'].includes(f.id));
     const noodleStarchPool = suitable.filter((f) => ['bun-tuoi', 'banh-pho-tuoi'].includes(f.id));
-    const tuberStarchPool = suitable.filter((f) =>
-      ['khoai-lang-luoc', 'khoai-tay-luoc', 'ngo-ngot-luoc'].includes(f.id)
+    const tuberStarchPool = suitable.filter(
+      (f) =>
+        ['khoai-lang-luoc', 'khoai-tay-luoc', 'ngo-ngot-luoc'].includes(f.id) ||
+        (f.id.startsWith('vdd-') &&
+          f.category === 'grains_starch' &&
+          f.preparationState === 'cooked' &&
+          /(khoai|ngô|sắn)/i.test(f.name))
     );
     const starchPool = suitable.filter(
       (f) => MAIN_STARCH_IDS.has(f.id) || f.category === 'grains_starch'
@@ -1463,7 +1507,12 @@ function buildItemsForActiveMeal(params: {
     );
     const saladVegPool = suitable.filter((f) => SALAD_VEG_IDS.has(f.id));
     const cookedVegPool = suitable.filter(
-      (f) => MAIN_VEG_OR_SOUP_IDS.has(f.id) && !SALAD_VEG_IDS.has(f.id)
+      (f) =>
+        (MAIN_VEG_OR_SOUP_IDS.has(f.id) ||
+          (f.id.startsWith('vdd-') &&
+            f.category === 'vegetables' &&
+            f.preparationState === 'cooked')) &&
+        !SALAD_VEG_IDS.has(f.id)
     );
     const vegPool = suitable.filter(
       (f) => MAIN_VEG_OR_SOUP_IDS.has(f.id) || f.category === 'vegetables'
@@ -3285,7 +3334,8 @@ export function summarizeMealPlanDay(
   const skippedMeals = day.meals.filter((m) => m.status === 'skipped');
   const activeItems = activeMeals.flatMap((m) => m.items);
 
-  const { totals, hasIncompleteMacros } = sumPlannedMealNutrients(activeItems);
+  const { totals, hasIncompleteMacros, incompleteMacroFields } =
+    sumPlannedMealNutrients(activeItems);
   const t = day.targetSnapshot;
 
   const variance = {
@@ -3397,6 +3447,7 @@ export function summarizeMealPlanDay(
       .filter((it) => Boolean(it.diaryEntryId)).length,
     plannedTotals: totals,
     hasIncompleteMacros,
+    incompleteMacroFields,
     hasIncompleteEnergy: activeItems.some((it) => Boolean(it.incompleteEnergy)),
     fattyAcids: summarizeDailyFattyAcidsFromPlanDay(day),
     variance,

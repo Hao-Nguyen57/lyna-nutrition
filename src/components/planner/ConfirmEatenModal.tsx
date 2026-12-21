@@ -332,6 +332,8 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                       Kế hoạch:{' '}
                       {it.lynaProductSnapshot
                         ? it.lynaProductSnapshot.servingDisplayLabel
+                        : it.portion.portionId === 'vdd-serving-1'
+                        ? `${Math.round((it.portion.weightG / 100) * 10) / 10} suất (VDD)`
                         : `${it.portion.weightG} g`}
                     </p>
                   </div>
@@ -375,6 +377,27 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                               = {lynaCalc.servingDisplayLabel}
                             </span>
                           )}
+                        </label>
+                      ) : it.portion.portionId === 'vdd-serving-1' ? (
+                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                          <span>Khẩu phần thực tế (suất VDD):</span>
+                          <input
+                            type="number"
+                            min={0.5}
+                            step={0.5}
+                            disabled={isFutureDate || Boolean(linkChoice[it.stableItemId])}
+                            value={Math.max(0.5, Math.round((actualW / 100) * 10) / 10)}
+                            onChange={(e) => {
+                              const nextQty = Number(e.target.value);
+                              if (!Number.isFinite(nextQty)) return;
+                              setWeights((prev) => ({
+                                ...prev,
+                                [it.stableItemId]: Math.max(10, Math.round(nextQty * 100)),
+                              }));
+                            }}
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 disabled:opacity-50"
+                            aria-label={`Khẩu phần thực tế ${it.foodSnapshot.name}`}
+                          />
                         </label>
                       ) : (
                         <label className="flex items-center gap-2 text-xs font-medium text-slate-700">

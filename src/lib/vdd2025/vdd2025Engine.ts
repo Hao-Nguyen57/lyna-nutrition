@@ -513,31 +513,41 @@ export function getVdd2025ReferenceEnergy(profile: UserProfile): {
 // ============================================================================
 
 const DHA_EPA_FOOD_SOURCES: EssentialFattyAcidFoodSource[] = [
-  { id: 'efa-dha-ca-hoi', label: 'Cá hồi', linkedFoodId: 'ca-hoi-tuoi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
-  { id: 'efa-dha-ca-trich', label: 'Cá trích', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
-  { id: 'efa-dha-ca-thu', label: 'Cá thu', linkedFoodId: 'ca-thu-tuoi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-dha-ca-hoi', label: 'Cá hồi', linkedFoodId: 'ca-hoi-ap-chao', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-dha-ca-trich', label: 'Cá trích', linkedFoodId: 'vdd-11016-ca-trich-hop', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-dha-ca-thu', label: 'Cá thu', linkedFoodId: 'ca-thu-chin', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
   { id: 'efa-dha-ca-moi', label: 'Cá mòi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
   { id: 'efa-dha-vi-tao', label: 'Dầu vi tảo giàu DHA/EPA', category: 'plant_other' },
 ];
 
 const OMEGA3_FOOD_SOURCES: EssentialFattyAcidFoodSource[] = [
-  { id: 'efa-o3-ca-hoi', label: 'Cá hồi', linkedFoodId: 'ca-hoi-tuoi', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
-  { id: 'efa-o3-ca-trich', label: 'Cá trích', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
-  { id: 'efa-o3-oc-cho', label: 'Quả óc chó', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o3-ca-hoi', label: 'Cá hồi', linkedFoodId: 'ca-hoi-ap-chao', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-o3-ca-trich', label: 'Cá trích', linkedFoodId: 'vdd-11016-ca-trich-hop', category: 'fish_seafood', isSeafood: true, isAnimalProduct: true },
+  { id: 'efa-o3-oc-cho', label: 'Quả óc chó', linkedFoodId: 'vdd-3043011-hat-oc-cho-rang', category: 'nuts_seeds', isNutOrSeed: true },
   { id: 'efa-o3-hat-lanh', label: 'Hạt lanh', category: 'nuts_seeds', isNutOrSeed: true },
   { id: 'efa-o3-hat-chia', label: 'Hạt chia', linkedFoodId: 'hat-chia-kho', category: 'nuts_seeds', isNutOrSeed: true },
   { id: 'efa-o3-dau-hat-cai', label: 'Dầu hạt cải', category: 'plant_oil' },
-  { id: 'efa-o3-dau-dau-nanh', label: 'Dầu đậu nành', category: 'plant_oil' },
+  { id: 'efa-o3-dau-dau-nanh', label: 'Dầu đậu nành', linkedFoodId: 'dau-dau-nanh', category: 'plant_oil' },
   { id: 'efa-o3-dau-phu', label: 'Đậu phụ', linkedFoodId: 'dau-phu-trang', category: 'plant_other' },
 ];
 
+// Strictly plant ALA sources (excludes fish/seafood DHA/EPA sources per Rule 6.4)
+const ALA_FOOD_SOURCES: EssentialFattyAcidFoodSource[] = [
+  { id: 'efa-ala-oc-cho', label: 'Quả óc chó', linkedFoodId: 'vdd-3043011-hat-oc-cho-rang', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-ala-hat-lanh', label: 'Hạt lanh', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-ala-hat-chia', label: 'Hạt chia', linkedFoodId: 'hat-chia-kho', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-ala-dau-hat-cai', label: 'Dầu hạt cải', category: 'plant_oil' },
+  { id: 'efa-ala-dau-dau-nanh', label: 'Dầu đậu nành', linkedFoodId: 'dau-dau-nanh', category: 'plant_oil' },
+  { id: 'efa-ala-dau-phu', label: 'Đậu phụ', linkedFoodId: 'dau-phu-trang', category: 'plant_other' },
+];
+
 const OMEGA6_FOOD_SOURCES: EssentialFattyAcidFoodSource[] = [
-  { id: 'efa-o6-dau-dau-nanh', label: 'Dầu đậu nành', category: 'plant_oil' },
+  { id: 'efa-o6-dau-dau-nanh', label: 'Dầu đậu nành', linkedFoodId: 'dau-dau-nanh', category: 'plant_oil' },
   { id: 'efa-o6-dau-huong-duong', label: 'Dầu hướng dương', category: 'plant_oil' },
-  { id: 'efa-o6-dau-ngo', label: 'Dầu ngô', category: 'plant_oil' },
+  { id: 'efa-o6-dau-ngo', label: 'Dầu ngô', linkedFoodId: 'vdd-6013-dau-ngo', category: 'plant_oil' },
   { id: 'efa-o6-dau-phong', label: 'Đậu phộng (lạc)', linkedFoodId: 'lac-rang', category: 'nuts_seeds', isNutOrSeed: true },
-  { id: 'efa-o6-hat-huong-duong', label: 'Hạt hướng dương', category: 'nuts_seeds', isNutOrSeed: true },
-  { id: 'efa-o6-hat-me', label: 'Hạt mè (vừng)', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o6-hat-huong-duong', label: 'Hạt hướng dương', linkedFoodId: 'vdd-3041011-hat-huong-duong-rang', category: 'nuts_seeds', isNutOrSeed: true },
+  { id: 'efa-o6-hat-me', label: 'Hạt mè (vừng)', linkedFoodId: 'vdd-3020011-vung-rang', category: 'nuts_seeds', isNutOrSeed: true },
 ];
 
 export function buildVdd2025EssentialFattyAcidTargets(
@@ -794,7 +804,7 @@ export function buildNasemEssentialFattyAcidTargets(
       isFallbackSource: false,
       roleSummary:
         'Mốc AI cho axit alpha-linolenic (ALA) theo DRI Hoa Kỳ & Canada.',
-      foodSources: OMEGA3_FOOD_SOURCES,
+      foodSources: ALA_FOOD_SOURCES,
       note: 'Mốc NASEM tính riêng cho axit alpha-linolenic (ALA), khác với Bảng 9 VDD tính tổng Omega-3 theo mô hình khẩu phần châu Á.',
     },
     {

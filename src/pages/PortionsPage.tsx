@@ -1,45 +1,89 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
-import { FOOD_GROUPS, VIETNAMESE_FOODS } from '../data/foods';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { FOOD_CATEGORIES_V2 } from '../data/foodCategoriesV2';
+import { FOOD_DATABASE_V2 } from '../data/foodsV2';
+import { Food, FoodState } from '../types/food';
 
 type FoodSortKey =
   | 'name'
   | 'state'
-  | 'kcalPer100g'
-  | 'proteinPer100g'
-  | 'carbPer100g'
-  | 'lipidPer100g'
-  | 'fiberPer100g';
+  | 'energyKcal'
+  | 'proteinG'
+  | 'carbohydrateG'
+  | 'fatG'
+  | 'fiberG';
 
 type SortDirection = 'asc' | 'desc';
+type BasisStatusFilter = 'all' | 'per_100g' | 'serving_only' | 'incomplete_or_unconfirmed';
 
-const STATE_LABELS: Record<'raw' | 'cooked' | 'ready', string> = {
+const STATE_LABELS: Record<FoodState, string> = {
   raw: 'Sống',
   cooked: 'Chín',
   ready: 'Ăn liền',
 };
 
+const PAGE_SIZE = 50;
+
+function stripDiacriticsLower(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
+function hasIncompleteMacros(food: Food): boolean {
+  const n = food.nutrientsPer100g;
+  return n.proteinG === null || n.carbohydrateG === null || n.fatG === null;
+}
+
+function compareNullableNumbers(a: number | null, b: number | null, dir: SortDirection): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return dir === 'asc' ? a - b : b - a;
+}
+
 export const PortionsPage: React.FC = () => {
-  const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('all');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [basisFilter, setBasisFilter] = useState<BasisStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortKey, setSortKey] = useState<FoodSortKey | null>(null);
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
+  const [page, setPage] = useState<number>(1);
 
   const handleToggleSort = (key: FoodSortKey) => {
     if (sortKey === key) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortKey(key);
-      // Numeric nutrition columns start descending (highest first); text columns start A→Z
       setSortDir(key === 'name' || key === 'state' ? 'asc' : 'desc');
     }
   };
 
   const sortedFoods = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = VIETNAMESE_FOODS.filter((f) => {
-      if (selectedGroupFilter !== 'all' && f.group !== selectedGroupFilter) return false;
-      if (q && !f.name.toLowerCase().includes(q)) return false;
+    const qRaw = searchQuery.trim().toLowerCase();
+    const qAscii = stripDiacriticsLower(searchQuery.trim());
+
+    const filtered = FOOD_DATABASE_V2.filter((f) => {
+      if (selectedCategory !== 'all' && f.category !== selectedCategory) return false;
+      if (basisFilter === 'per_100g' && f.servingOnly) return false;
+      if (basisFilter === 'serving_only' && !f.servingOnly) return false;
+      if (
+        basisFilter === 'incomplete_or_unconfirmed' &&
+        !hasIncompleteMacros(f) &&
+        f.verificationStatus !== 'needs_confirmation'
+      ) {
+        return false;
+      }
+
+      if (qRaw) {
+        const matchName = f.name.toLowerCase().includes(qRaw);
+        const matchEn = f.englishName?.toLowerCase().includes(qRaw) ?? false;
+        const matchAlias = f.aliases.some((a) => a.toLowerCase().includes(qAscii));
+        if (!matchName && !matchEn && !matchAlias) return false;
+      }
       return true;
     });
 
@@ -51,22 +95,30 @@ export const PortionsPage: React.FC = () => {
         return sortDir === 'asc' ? cmp : -cmp;
       }
       if (sortKey === 'state') {
-        const cmp = STATE_LABELS[a.state].localeCompare(STATE_LABELS[b.state], 'vi');
+        const cmp = STATE_LABELS[a.preparationState].localeCompare(
+          STATE_LABELS[b.preparationState],
+          'vi'
+        );
         return sortDir === 'asc' ? cmp : -cmp;
       }
-      if (sortKey === 'fiberPer100g') {
-        const va = a.fiberPer100g;
-        const vb = b.fiberPer100g;
-        if (va === null && vb === null) return 0;
-        if (va === null) return 1;
-        if (vb === null) return -1;
-        return sortDir === 'asc' ? va - vb : vb - va;
-      }
-      const na = a[sortKey];
-      const nb = b[sortKey];
-      return sortDir === 'asc' ? na - nb : nb - na;
+      return compareNullableNumbers(
+        a.nutrientsPer100g[sortKey],
+        b.nutrientsPer100g[sortKey],
+        sortDir
+      );
     });
-  }, [selectedGroupFilter, searchQuery, sortKey, sortDir]);
+  }, [selectedCategory, basisFilter, searchQuery, sortKey, sortDir]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedCategory, basisFilter, searchQuery, sortKey, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedFoods.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedFoods = useMemo(
+    () => sortedFoods.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [sortedFoods, safePage]
+  );
 
   const renderSortIcon = (key: FoodSortKey) => {
     if (sortKey !== key) {
@@ -86,49 +138,63 @@ export const PortionsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base sm:text-lg font-semibold text-slate-900">
-              Tra cứu thực phẩm Việt Nam ({sortedFoods.length}/{VIETNAMESE_FOODS.length} món)
+              Tra cứu thực phẩm &amp; món ăn Việt Nam ({sortedFoods.length.toLocaleString('vi-VN')}/
+              {FOOD_DATABASE_V2.length.toLocaleString('vi-VN')} món)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Giá trị tính trên 100 g phần ăn được. Các trường chưa có dữ liệu chất xơ đáng tin cậy
-              được giữ nguyên trạng thái chưa có dữ liệu (—).
+              Thực phẩm đơn lẻ tính trên <strong>100 g</strong> phần ăn được; món ăn VPF tính theo{' '}
+              <strong>1 suất chuẩn (VDD)</strong>. Trường thiếu dữ liệu giữ nguyên dấu{' '}
+              <strong>—</strong> (không tự tính thành 0).
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+            <div className="relative flex-1 min-w-[180px] sm:flex-initial">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm tên thực phẩm..."
+                placeholder="Tìm tên món ăn, thực phẩm..."
                 aria-label="Tìm tên thực phẩm"
-                className="rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs font-medium bg-white focus:outline-none focus:border-[#176B57] w-48 sm:w-56"
+                className="w-full sm:w-56 rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs font-medium bg-white focus:outline-none focus:border-[#176B57]"
               />
             </div>
 
             <select
-              value={selectedGroupFilter}
-              onChange={(e) => setSelectedGroupFilter(e.target.value)}
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
               aria-label="Lọc theo nhóm thực phẩm"
               className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium bg-white focus:outline-none focus:border-[#176B57]"
             >
-              <option value="all">Tất cả 8 nhóm thực phẩm</option>
-              {FOOD_GROUPS.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.label}
+              <option value="all">Tất cả 13 nhóm thực phẩm</option>
+              {FOOD_CATEGORIES_V2.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.shortLabel}
                 </option>
               ))}
+            </select>
+
+            <select
+              value={basisFilter}
+              onChange={(e) => setBasisFilter(e.target.value as BasisStatusFilter)}
+              aria-label="Lọc theo cơ sở tính và trạng thái dữ liệu"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium bg-white focus:outline-none focus:border-[#176B57]"
+            >
+              <option value="all">Tất cả cơ sở tính</option>
+              <option value="per_100g">Theo 100 g</option>
+              <option value="serving_only">Theo 1 suất (VDD)</option>
+              <option value="incomplete_or_unconfirmed">Thiếu dữ liệu / Cần xác nhận</option>
             </select>
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-collapse text-xs min-w-[640px]">
             <thead>
               <tr className="bg-[#F3F6F5] text-slate-500 font-semibold uppercase tracking-wider">
                 <th className="py-2.5 px-3" aria-sort={getAriaSort('name')}>
@@ -137,7 +203,7 @@ export const PortionsPage: React.FC = () => {
                     onClick={() => handleToggleSort('name')}
                     className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider hover:text-[#176B57] transition-colors"
                   >
-                    <span>Thực phẩm</span>
+                    <span>Thực phẩm / Món ăn</span>
                     {renderSortIcon('name')}
                   </button>
                 </th>
@@ -151,91 +217,162 @@ export const PortionsPage: React.FC = () => {
                     {renderSortIcon('state')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('kcalPer100g')}>
+                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('energyKcal')}>
                   <button
                     type="button"
-                    onClick={() => handleToggleSort('kcalPer100g')}
+                    onClick={() => handleToggleSort('energyKcal')}
                     className="inline-flex items-center justify-end gap-1 font-semibold uppercase tracking-wider hover:text-[#176B57] transition-colors ml-auto"
                   >
-                    <span>Kcal/100g</span>
-                    {renderSortIcon('kcalPer100g')}
+                    <span>Kcal</span>
+                    {renderSortIcon('energyKcal')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('proteinPer100g')}>
+                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('proteinG')}>
                   <button
                     type="button"
-                    onClick={() => handleToggleSort('proteinPer100g')}
+                    onClick={() => handleToggleSort('proteinG')}
                     className="inline-flex items-center justify-end gap-1 font-semibold uppercase tracking-wider hover:text-[#176B57] transition-colors ml-auto"
                   >
                     <span>Đạm (g)</span>
-                    {renderSortIcon('proteinPer100g')}
+                    {renderSortIcon('proteinG')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('carbPer100g')}>
+                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('carbohydrateG')}>
                   <button
                     type="button"
-                    onClick={() => handleToggleSort('carbPer100g')}
+                    onClick={() => handleToggleSort('carbohydrateG')}
                     className="inline-flex items-center justify-end gap-1 font-semibold uppercase tracking-wider hover:text-[#176B57] transition-colors ml-auto"
                   >
                     <span>Tinh bột (g)</span>
-                    {renderSortIcon('carbPer100g')}
+                    {renderSortIcon('carbohydrateG')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('lipidPer100g')}>
+                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('fatG')}>
                   <button
                     type="button"
-                    onClick={() => handleToggleSort('lipidPer100g')}
+                    onClick={() => handleToggleSort('fatG')}
                     className="inline-flex items-center justify-end gap-1 font-semibold uppercase tracking-wider hover:text-[#176B57] transition-colors ml-auto"
                   >
                     <span>Béo (g)</span>
-                    {renderSortIcon('lipidPer100g')}
+                    {renderSortIcon('fatG')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('fiberPer100g')}>
+                <th className="py-2.5 px-3 text-right" aria-sort={getAriaSort('fiberG')}>
                   <button
                     type="button"
-                    onClick={() => handleToggleSort('fiberPer100g')}
+                    onClick={() => handleToggleSort('fiberG')}
                     className="inline-flex items-center justify-end gap-1 font-semibold uppercase tracking-wider hover:text-[#176B57] transition-colors ml-auto"
                   >
                     <span>Xơ (g)</span>
-                    {renderSortIcon('fiberPer100g')}
+                    {renderSortIcon('fiberG')}
                   </button>
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {sortedFoods.length === 0 ? (
+              {pagedFoods.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-6 px-3 text-center text-slate-500">
                     Không tìm thấy thực phẩm phù hợp bộ lọc hiện tại.
                   </td>
                 </tr>
               ) : (
-                sortedFoods.map((food) => (
-                  <tr key={food.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-3 font-medium text-slate-800">{food.name}</td>
-                    <td className="py-2.5 px-3 text-slate-500">{STATE_LABELS[food.state]}</td>
-                    <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
-                      {food.kcalPer100g}
-                    </td>
-                    <td className="py-2.5 px-3 text-right text-[#4D86C5] font-medium">
-                      {food.proteinPer100g}
-                    </td>
-                    <td className="py-2.5 px-3 text-right text-[#54A987] font-medium">
-                      {food.carbPer100g}
-                    </td>
-                    <td className="py-2.5 px-3 text-right text-[#DDA649] font-medium">
-                      {food.lipidPer100g}
-                    </td>
-                    <td className="py-2.5 px-3 text-right text-slate-500">
-                      {food.fiberPer100g !== null ? food.fiberPer100g : '—'}
-                    </td>
-                  </tr>
-                ))
+                pagedFoods.map((food) => {
+                  const n = food.nutrientsPer100g;
+                  const incomplete = hasIncompleteMacros(food);
+                  const needsConfirm = food.verificationStatus === 'needs_confirmation';
+                  return (
+                    <tr key={food.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-3 font-medium text-slate-800">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{food.name}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              food.servingOnly
+                                ? 'bg-[#E5AD52]/15 text-[#8c5d12]'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {food.servingOnly ? '1 suất VDD' : '100 g'}
+                          </span>
+                          {needsConfirm && (
+                            <span
+                              title={food.limitNote ?? 'Số liệu gốc cần xác nhận'}
+                              className="px-1.5 py-0.5 rounded bg-[#C76C58]/15 text-[#9a4635] text-[10px] font-semibold"
+                            >
+                              Cần xác nhận
+                            </span>
+                          )}
+                          {!needsConfirm && incomplete && (
+                            <span
+                              title={food.limitNote ?? 'Thiếu một phần chỉ số Đạm/Tinh bột/Béo'}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"
+                            >
+                              Thiếu Macro
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
+                        {STATE_LABELS[food.preparationState]}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
+                        {n.energyKcal}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-[#4D86C5] font-medium">
+                        {n.proteinG !== null ? n.proteinG : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-[#54A987] font-medium">
+                        {n.carbohydrateG !== null ? n.carbohydrateG : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-[#DDA649] font-medium">
+                        {n.fatG !== null ? n.fatG : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-500">
+                        {n.fiberG !== null ? n.fiberG : '—'}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
+
+        {sortedFoods.length > PAGE_SIZE && (
+          <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span>
+              Hiển thị{' '}
+              <strong>
+                {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedFoods.length)}
+              </strong>{' '}
+              trên tổng <strong>{sortedFoods.length.toLocaleString('vi-VN')}</strong> món
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 font-medium"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Trước
+              </button>
+              <span className="px-2 font-semibold text-slate-800">
+                Trang {safePage}/{totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 font-medium"
+              >
+                Sau
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

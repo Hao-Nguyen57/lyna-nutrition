@@ -3,8 +3,10 @@ import { FileDown, Printer, X } from 'lucide-react';
 import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
 import {
   chunkMealPlanByWeeks,
+  formatMissingMacroFooterText,
   formatVietnameseDayLabel,
   getOrderedMealColumns,
+  getWeekMissingMacros,
   MEAL_COLUMN_BG,
   printMealPlanPdf,
   resolveMealPdfCell,
@@ -81,6 +83,8 @@ export const MealPlanPdfPreviewModal: React.FC<MealPlanPdfPreviewModalProps> = (
           {weeks.map((week) => {
             const weekStartFmt = formatVietnameseDayLabel(week.startDate).dateFormatted;
             const weekEndFmt = formatVietnameseDayLabel(week.endDate).dateFormatted;
+            const weekMissingMacros = getWeekMissingMacros(week.days);
+            const missingMacroNote = formatMissingMacroFooterText(weekMissingMacros);
             return (
               <div
                 key={week.weekNumber}
@@ -162,14 +166,20 @@ export const MealPlanPdfPreviewModal: React.FC<MealPlanPdfPreviewModalProps> = (
                                     <div key={it.id} className="leading-snug">
                                       {it.name}{' '}
                                       <strong className="text-slate-900">
-                                        {it.isLynaProduct && it.servingText
-                                          ? it.servingText
-                                          : `${it.weightG}g`}
+                                        {it.servingText ? it.servingText : `${it.weightG}g`}
                                       </strong>
                                       {it.isLynaProduct && (
                                         <span className="ml-1 text-[10px] font-semibold text-[#176B57]">
                                           [SP Lyna]
                                         </span>
+                                      )}
+                                      {it.hasIncompleteMacros && (
+                                        <sup
+                                          className="ml-0.5 font-bold text-[#8c5d12]"
+                                          title="Thiếu dữ liệu Macro"
+                                        >
+                                          *
+                                        </sup>
                                       )}
                                     </div>
                                   ))}
@@ -181,6 +191,20 @@ export const MealPlanPdfPreviewModal: React.FC<MealPlanPdfPreviewModalProps> = (
                       })}
                     </tbody>
                   </table>
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  {missingMacroNote && (
+                    <p
+                      data-testid={`pdf-preview-missing-macros-week-${week.weekNumber}`}
+                      className="text-[11px] text-[#8c5d12] leading-snug"
+                    >
+                      <strong>* Lưu ý dữ liệu chưa đầy đủ:</strong> {missingMacroNote}
+                    </p>
+                  )}
+                  <p className="text-[10px] text-slate-400">
+                    Khẩu phần tính theo gram thực phẩm theo trạng thái hiển thị trong thực đơn · Xuất từ LYNA NUTRITION (Lyna Pharmtech).
+                  </p>
                 </div>
               </div>
             );

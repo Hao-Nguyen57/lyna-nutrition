@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Apple,
   BookOpen,
-  Calculator,
   CalendarDays,
   CalendarRange,
   Check,
@@ -24,7 +23,6 @@ export type NavTabId =
   | 'profile'
   | 'history'
   | 'micronutrients'
-  | 'needs'
   | 'portions'
   | 'knowledge'
   | 'sources';
@@ -43,7 +41,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Cá nhân', icon: User },
   { id: 'history', label: 'Lịch sử dinh dưỡng', shortLabel: 'Lịch sử', icon: History },
   { id: 'micronutrients', label: 'Vitamin & khoáng chất', shortLabel: 'Vi chất', icon: Sparkles },
-  { id: 'needs', label: 'Nhu cầu dinh dưỡng', shortLabel: 'Nhu cầu', icon: Calculator },
   { id: 'portions', label: 'Tra cứu thực phẩm', shortLabel: 'Tra cứu', icon: Apple },
   { id: 'knowledge', label: 'Kiến thức dinh dưỡng', shortLabel: 'Kiến thức', icon: BookOpen },
   { id: 'sources', label: 'Nguồn dữ liệu', shortLabel: 'Nguồn', icon: FileText },

@@ -1177,6 +1177,42 @@ export function getVisibleLynaProducts(
   return LYNA_PRODUCTS.filter((p) => p.visible && !hidden.has(p.id));
 }
 
+export function getEligibleLynaProductsForRecommendation(params: {
+  profile: UserProfile;
+  preferences?: Pick<
+    UserFoodPreferences,
+    'hiddenLynaProductIds' | 'excludedFoodIds' | 'dietaryPreferences'
+  > | null;
+  productRole?: LynaProduct['productRole'];
+}): {
+  eligible: LynaProduct[];
+  blockedByAllergy: Array<{ product: LynaProduct; reasons: string[] }>;
+  blockedByAge: LynaProduct[];
+} {
+  const { profile, preferences, productRole } = params;
+  const visible = getVisibleLynaProducts(preferences).filter(
+    (p) => !productRole || p.productRole === productRole
+  );
+  const eligible: LynaProduct[] = [];
+  const blockedByAllergy: Array<{ product: LynaProduct; reasons: string[] }> = [];
+  const blockedByAge: LynaProduct[] = [];
+
+  for (const product of visible) {
+    const suitability = evaluateLynaProductSuitability(product, profile, preferences);
+    if (suitability.blockedByVerifiedAllergy || suitability.isExcluded) {
+      blockedByAllergy.push({ product, reasons: suitability.reasons });
+      continue;
+    }
+    if (!getAgeBasedLynaDoseRule(product, profile.age).eligibleByAge) {
+      blockedByAge.push(product);
+      continue;
+    }
+    eligible.push(product);
+  }
+
+  return { eligible, blockedByAllergy, blockedByAge };
+}
+
 function hasVerifiedLynaMicronutrient(product: LynaProduct, id: MicronutrientId): boolean {
   const nutrient = product.perServingMicronutrients[id];
   return nutrient?.status === 'verified' &&
