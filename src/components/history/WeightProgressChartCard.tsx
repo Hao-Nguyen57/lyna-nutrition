@@ -15,6 +15,7 @@ import {
   buildWeightChartSeries,
   evaluateWeightDeletionProfileSync,
   WeightChartPoint,
+  WeightDeletionRestoreSource,
 } from '../../lib/diary/weightHistoryEngine';
 import { WeightChartViewMode, WeightLogEntry } from '../../types/weightLog';
 
@@ -29,6 +30,7 @@ interface WeightProgressChartCardProps {
     weightKg: number;
     note?: string;
     syncedToProfile?: boolean;
+    previousProfileWeightKg?: number;
   }) => { ok: boolean; error?: string; entry?: WeightLogEntry };
   onRemoveWeightEntry: (id: string) => void;
   onSyncProfileWeight?: (weightKg: number) => void;
@@ -65,10 +67,13 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
   const [showAllLogs, setShowAllLogs] = useState<boolean>(false);
   const [pendingRestorePrompt, setPendingRestorePrompt] = useState<{
     deletedWeightKg: number;
-    suggestedWeightKg: number;
-    suggestedDate: string;
-    suggestedTime: string;
+    restoreSource: WeightDeletionRestoreSource;
+    suggestedWeightKg: number | null;
+    suggestedDate?: string;
+    suggestedTime?: string;
   } | null>(null);
+  const [customRestoreWeight, setCustomRestoreWeight] = useState<string>('');
+  const [customRestoreError, setCustomRestoreError] = useState<string | null>(null);
 
   useEffect(() => {
     if (currentWeightKg && Number.isFinite(currentWeightKg)) {
@@ -123,6 +128,7 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
       weightKg: parsedWeight,
       note: noteInput,
       syncedToProfile: willSyncProfile,
+      previousProfileWeightKg: willSyncProfile ? currentWeightKg : undefined,
     });
     if (!res.ok) {
       setFormError(res.error ?? 'Không thể lưu mốc cân nặng.');
@@ -153,16 +159,36 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
         remainingEntries: remaining,
         currentProfileWeightKg: currentWeightKg,
       });
-      if (syncEval.shouldPromptRestore && syncEval.suggestedEntry && syncEval.suggestedWeightKg !== null) {
+      if (syncEval.shouldPromptRestore) {
         setPendingRestorePrompt({
           deletedWeightKg: entry.weightKg,
+          restoreSource: syncEval.restoreSource,
           suggestedWeightKg: syncEval.suggestedWeightKg,
-          suggestedDate: syncEval.suggestedEntry.date,
-          suggestedTime: syncEval.suggestedEntry.time,
+          suggestedDate: syncEval.suggestedEntry?.date,
+          suggestedTime: syncEval.suggestedEntry?.time,
         });
+        setCustomRestoreWeight('');
+        setCustomRestoreError(null);
         return;
       }
     }
+    setPendingRestorePrompt(null);
+  };
+
+  const handleApplyCustomRestoreWeight = () => {
+    if (!onSyncProfileWeight || !pendingRestorePrompt) return;
+    const parsed = Number(customRestoreWeight);
+    if (!Number.isFinite(parsed) || parsed < 10 || parsed > 250) {
+      setCustomRestoreError('Vui lòng nhập cân nặng hợp lệ trong khoảng 10 – 250 kg.');
+      return;
+    }
+    const rounded = Math.round(parsed * 100) / 100;
+    onSyncProfileWeight(rounded);
+    setCustomRestoreError(null);
+    setCustomRestoreWeight('');
+    setFormSuccess(
+      `Đã cập nhật cân nặng Hồ sơ thành ${rounded.toLocaleString('vi-VN')} kg và đồng bộ mục tiêu dinh dưỡng.`
+    );
     setPendingRestorePrompt(null);
   };
 
@@ -386,41 +412,114 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
       {pendingRestorePrompt && onSyncProfileWeight && (
         <div
           data-testid="weight-delete-sync-prompt"
-          className="rounded-xl border border-[#E5AD52]/60 bg-[#faefdc] p-3 space-y-2 text-xs text-[#8c5d12]"
+          className="rounded-xl border border-[#E5AD52]/60 bg-[#faefdc] p-3.5 space-y-2.5 text-xs text-[#8c5d12]"
         >
           <p className="leading-relaxed">
-            Mốc <strong>{pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg</strong>{' '}
-            vừa xóa đang đồng bộ với Hồ sơ cá nhân. Bạn có muốn khôi phục cân nặng Hồ sơ về mốc gần
-            nhất{' '}
-            <strong>
-              {pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg
-            </strong>{' '}
-            ({pendingRestorePrompt.suggestedDate} · {pendingRestorePrompt.suggestedTime}) không?
+            {pendingRestorePrompt.restoreSource === 'previous_synced_entry' &&
+            pendingRestorePrompt.suggestedWeightKg !== null ? (
+              <>
+                Mốc <strong>{pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg</strong>{' '}
+                vừa xóa đang đồng bộ với Hồ sơ cá nhân. Bạn có thể khôi phục về mốc đồng bộ gần nhất{' '}
+                <strong>
+                  {pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg
+                </strong>{' '}
+                ({pendingRestorePrompt.suggestedDate} · {pendingRestorePrompt.suggestedTime}), nhập
+                cân nặng mới hoặc giữ nguyên cân nặng hiện tại.
+              </>
+            ) : pendingRestorePrompt.restoreSource === 'pre_sync_profile_weight' &&
+              pendingRestorePrompt.suggestedWeightKg !== null ? (
+              <>
+                Mốc <strong>{pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg</strong>{' '}
+                vừa xóa là mốc đồng bộ cuối cùng với Hồ sơ cá nhân. Bạn có thể khôi phục cân nặng
+                trước khi đồng bộ (
+                <strong>
+                  {pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg
+                </strong>
+                ), nhập cân nặng hiện tại mới hoặc giữ nguyên{' '}
+                <strong>{pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg</strong>.
+              </>
+            ) : (
+              <>
+                Mốc <strong>{pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg</strong>{' '}
+                vừa xóa là mốc đồng bộ cuối cùng với Hồ sơ cá nhân (chưa lưu cân nặng trước đồng bộ).
+                Bạn có thể giữ nguyên{' '}
+                <strong>{pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg</strong>{' '}
+                hoặc nhập cân nặng hiện tại mới.
+              </>
+            )}
           </p>
+
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="confirm-restore-weight-btn"
-              onClick={() => {
-                onSyncProfileWeight(pendingRestorePrompt.suggestedWeightKg);
-                setFormSuccess(
-                  `Đã khôi phục cân nặng Hồ sơ về ${pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg và đồng bộ mục tiêu dinh dưỡng.`
-                );
-                setPendingRestorePrompt(null);
-              }}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Khôi phục {pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg vào Hồ sơ
-            </button>
+            {pendingRestorePrompt.suggestedWeightKg !== null && (
+              <button
+                type="button"
+                data-testid="confirm-restore-weight-btn"
+                onClick={() => {
+                  const targetKg = pendingRestorePrompt.suggestedWeightKg!;
+                  onSyncProfileWeight(targetKg);
+                  setFormSuccess(
+                    `Đã khôi phục cân nặng Hồ sơ về ${targetKg.toLocaleString('vi-VN')} kg và đồng bộ mục tiêu dinh dưỡng.`
+                  );
+                  setPendingRestorePrompt(null);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {pendingRestorePrompt.restoreSource === 'pre_sync_profile_weight'
+                  ? `Khôi phục ${pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg (trước đồng bộ)`
+                  : `Khôi phục ${pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg vào Hồ sơ`}
+              </button>
+            )}
             <button
               type="button"
               data-testid="keep-current-weight-btn"
-              onClick={() => setPendingRestorePrompt(null)}
+              onClick={() => {
+                setFormSuccess(
+                  `Đã giữ nguyên cân nặng hiện tại ${pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg trong Hồ sơ.`
+                );
+                setPendingRestorePrompt(null);
+              }}
               className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50"
             >
               Giữ nguyên {pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg
             </button>
+          </div>
+
+          <div className="pt-2 border-t border-[#E5AD52]/35 flex flex-wrap items-center gap-2">
+            <label
+              htmlFor="custom-restore-weight-input"
+              className="text-[11px] font-semibold text-[#8c5d12]"
+            >
+              Hoặc nhập cân nặng mới (kg):
+            </label>
+            <input
+              id="custom-restore-weight-input"
+              type="number"
+              step="0.1"
+              min={10}
+              max={250}
+              data-testid="custom-restore-weight-input"
+              value={customRestoreWeight}
+              onChange={(e) => {
+                setCustomRestoreWeight(e.target.value);
+                setCustomRestoreError(null);
+              }}
+              placeholder="VD: 62"
+              className="w-24 rounded-lg border border-[#E5AD52]/60 bg-white px-2.5 py-1 text-xs text-slate-900"
+            />
+            <button
+              type="button"
+              data-testid="apply-custom-restore-weight-btn"
+              onClick={handleApplyCustomRestoreWeight}
+              className="px-3 py-1 rounded-lg bg-[#8c5d12] hover:bg-[#70490d] text-white text-xs font-semibold transition-colors"
+            >
+              Cập nhật cân nặng mới
+            </button>
+            {customRestoreError && (
+              <span className="text-[11px] font-medium text-[#9a4635] w-full">
+                {customRestoreError}
+              </span>
+            )}
           </div>
         </div>
       )}

@@ -9,6 +9,8 @@ export interface WeightLogEntry {
   note?: string;
   /** True when this entry was explicitly synced into UserProfile.weightKg at save time */
   syncedToProfile?: boolean;
+  /** UserProfile.weightKg right before this entry synced into Profile (for restoring when sole synced entry is deleted) */
+  previousProfileWeightKg?: number;
   createdAt: string;
 }
 

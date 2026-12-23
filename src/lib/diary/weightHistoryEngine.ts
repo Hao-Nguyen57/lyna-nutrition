@@ -63,6 +63,14 @@ export function normalizeWeightLogEntry(
       ? r.createdAt
       : new Date().toISOString();
   const note = typeof r.note === 'string' && r.note.trim() ? r.note.trim() : undefined;
+  const prevWeight =
+    r.previousProfileWeightKg !== undefined && r.previousProfileWeightKg !== null
+      ? Number(r.previousProfileWeightKg)
+      : NaN;
+  const validPrevWeight =
+    Number.isFinite(prevWeight) && prevWeight >= 10 && prevWeight <= 250
+      ? round2(prevWeight)
+      : undefined;
   return {
     id,
     date: r.date,
@@ -70,6 +78,7 @@ export function normalizeWeightLogEntry(
     weightKg: round2(weightKg),
     ...(note ? { note } : {}),
     ...(typeof r.syncedToProfile === 'boolean' ? { syncedToProfile: r.syncedToProfile } : {}),
+    ...(validPrevWeight !== undefined ? { previousProfileWeightKg: validPrevWeight } : {}),
     createdAt,
   };
 }
@@ -156,6 +165,21 @@ export function validateWeightLogsForImport(
       };
     }
 
+    if (
+      r.previousProfileWeightKg !== undefined &&
+      r.previousProfileWeightKg !== null &&
+      (typeof r.previousProfileWeightKg === 'boolean' ||
+        r.previousProfileWeightKg === '' ||
+        !Number.isFinite(Number(r.previousProfileWeightKg)) ||
+        Number(r.previousProfileWeightKg) < 10 ||
+        Number(r.previousProfileWeightKg) > 250)
+    ) {
+      return {
+        ok: false,
+        error: `Mốc cân nặng #${i + 1} có cân nặng trước đồng bộ không hợp lệ (cần trong khoảng 10–250 kg). Dữ liệu hiện tại được giữ nguyên.`,
+      };
+    }
+
     const normalized = normalizeWeightLogEntry(item, todayStr);
     if (!normalized) {
       return {
@@ -178,6 +202,7 @@ export function createWeightLogEntry(params: {
   weightKg: number;
   note?: string;
   syncedToProfile?: boolean;
+  previousProfileWeightKg?: number;
   todayStr?: string;
   timezone?: string;
 }): { ok: boolean; error?: string; entry?: WeightLogEntry } {
@@ -200,6 +225,15 @@ export function createWeightLogEntry(params: {
   if (!Number.isFinite(weightKg) || weightKg < 10 || weightKg > 250) {
     return { ok: false, error: 'Cân nặng cần nằm trong khoảng 10 – 250 kg.' };
   }
+  const prevRaw =
+    params.previousProfileWeightKg !== undefined ? Number(params.previousProfileWeightKg) : NaN;
+  const previousProfileWeightKg =
+    params.syncedToProfile &&
+    Number.isFinite(prevRaw) &&
+    prevRaw >= 10 &&
+    prevRaw <= 250
+      ? round2(prevRaw)
+      : undefined;
   const nowIso = new Date().toISOString();
   const note = params.note?.trim();
   return {
@@ -213,18 +247,27 @@ export function createWeightLogEntry(params: {
       ...(typeof params.syncedToProfile === 'boolean'
         ? { syncedToProfile: params.syncedToProfile }
         : {}),
+      ...(previousProfileWeightKg !== undefined ? { previousProfileWeightKg } : {}),
       createdAt: nowIso,
     },
   };
 }
 
+export type WeightDeletionRestoreSource =
+  | 'previous_synced_entry'
+  | 'pre_sync_profile_weight'
+  | 'manual_only'
+  | null;
+
 /**
- * Determines whether deleting a weight log entry should offer restoring UserProfile.weightKg
- * to the previous latest synced weight entry:
+ * Determines whether deleting a weight log entry should prompt the user to choose a replacement Profile weight:
  * - Only triggers if `deletedEntry.syncedToProfile === true`
  * - Only triggers if `currentProfileWeightKg` still matches `deletedEntry.weightKg` (respects manual edits in Profile)
  * - Only triggers if `deletedEntry` was the chronologically latest synced entry
- * - Suggests the latest remaining entry with `syncedToProfile === true` (respects unsynced entries)
+ * - Priority for suggested replacement:
+ *   1. Latest remaining entry with `syncedToProfile === true` ('previous_synced_entry')
+ *   2. Stored `deletedEntry.previousProfileWeightKg` when no synced entries remain ('pre_sync_profile_weight')
+ *   3. Otherwise 'manual_only' (user can keep current weight or type a new weight; never fabricates a previous weight)
  */
 export function evaluateWeightDeletionProfileSync(params: {
   deletedEntry: WeightLogEntry;
@@ -232,12 +275,18 @@ export function evaluateWeightDeletionProfileSync(params: {
   currentProfileWeightKg?: number | null;
 }): {
   shouldPromptRestore: boolean;
+  restoreSource: WeightDeletionRestoreSource;
   suggestedWeightKg: number | null;
   suggestedEntry: WeightLogEntry | null;
 } {
   const { deletedEntry, remainingEntries, currentProfileWeightKg } = params;
   if (!deletedEntry.syncedToProfile) {
-    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+    return {
+      shouldPromptRestore: false,
+      restoreSource: null,
+      suggestedWeightKg: null,
+      suggestedEntry: null,
+    };
   }
   if (
     currentProfileWeightKg === undefined ||
@@ -245,7 +294,12 @@ export function evaluateWeightDeletionProfileSync(params: {
     !Number.isFinite(currentProfileWeightKg) ||
     Math.abs(currentProfileWeightKg - deletedEntry.weightKg) >= 0.05
   ) {
-    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+    return {
+      shouldPromptRestore: false,
+      restoreSource: null,
+      suggestedWeightKg: null,
+      suggestedEntry: null,
+    };
   }
 
   const deletedKey = `${deletedEntry.date}T${deletedEntry.time}`;
@@ -256,19 +310,48 @@ export function evaluateWeightDeletionProfileSync(params: {
   // If a newer synced entry still exists, the deleted entry was NOT the active synced weight
   const hasNewerSynced = remainingSynced.some((e) => `${e.date}T${e.time}` > deletedKey);
   if (hasNewerSynced) {
-    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+    return {
+      shouldPromptRestore: false,
+      restoreSource: null,
+      suggestedWeightKg: null,
+      suggestedEntry: null,
+    };
   }
 
   const fallbackEntry =
     remainingSynced.length > 0 ? remainingSynced[remainingSynced.length - 1] : null;
-  if (!fallbackEntry) {
-    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+  if (fallbackEntry) {
+    return {
+      shouldPromptRestore: true,
+      restoreSource: 'previous_synced_entry',
+      suggestedWeightKg: fallbackEntry.weightKg,
+      suggestedEntry: fallbackEntry,
+    };
   }
 
+  // Sole / last synced entry deleted: offer pre-sync profile weight if validly stored and distinct
+  const preSync = deletedEntry.previousProfileWeightKg;
+  if (
+    typeof preSync === 'number' &&
+    Number.isFinite(preSync) &&
+    preSync >= 10 &&
+    preSync <= 250 &&
+    Math.abs(preSync - deletedEntry.weightKg) >= 0.05
+  ) {
+    return {
+      shouldPromptRestore: true,
+      restoreSource: 'pre_sync_profile_weight',
+      suggestedWeightKg: round2(preSync),
+      suggestedEntry: null,
+    };
+  }
+
+  // Legacy synced entry without stored previousProfileWeightKg (or unchanged weight): prompt manual/keep only
   return {
     shouldPromptRestore: true,
-    suggestedWeightKg: fallbackEntry.weightKg,
-    suggestedEntry: fallbackEntry,
+    restoreSource: 'manual_only',
+    suggestedWeightKg: null,
+    suggestedEntry: null,
   };
 }
 

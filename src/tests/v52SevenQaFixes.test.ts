@@ -517,6 +517,109 @@ describe('v0.5.2 – Regression suite for 7 QA fixes (commit 668ed75)', () => {
     expect(outdatedCheck.reasons.join(' ')).toContain('2523');
   });
 
+  it('Bug #6b: deleting the sole/last synced weight entry (60 -> 64 kg -> delete 64 kg) prompts restore to pre-sync 60 kg, keep 64 kg, or enter new weight (62 kg), and stays backward-compatible with legacy entries', () => {
+    // 1. Sole synced entry WITH previousProfileWeightKg = 60
+    const createdSole = createWeightLogEntry({
+      date: '2026-12-23',
+      time: '09:00',
+      weightKg: 64,
+      syncedToProfile: true,
+      previousProfileWeightKg: 60,
+      todayStr: '2026-12-23',
+    });
+    expect(createdSole.ok).toBe(true);
+    expect(createdSole.entry?.previousProfileWeightKg).toBe(60);
+
+    const soleEval = evaluateWeightDeletionProfileSync({
+      deletedEntry: createdSole.entry!,
+      remainingEntries: [],
+      currentProfileWeightKg: 64,
+    });
+    expect(soleEval.shouldPromptRestore).toBe(true);
+    expect(soleEval.restoreSource).toBe('pre_sync_profile_weight');
+    expect(soleEval.suggestedWeightKg).toBe(60);
+    expect(soleEval.suggestedEntry).toBeNull();
+
+    // 2. Legacy sole synced entry WITHOUT previousProfileWeightKg -> manual_only (no fabricated previous weight!)
+    const legacySole: WeightLogEntry = {
+      id: 'legacy_sole_64',
+      date: '2026-12-23',
+      time: '09:00',
+      weightKg: 64,
+      syncedToProfile: true,
+      createdAt: '2026-12-23T02:00:00Z',
+    };
+    const legacySoleEval = evaluateWeightDeletionProfileSync({
+      deletedEntry: legacySole,
+      remainingEntries: [],
+      currentProfileWeightKg: 64,
+    });
+    expect(legacySoleEval.shouldPromptRestore).toBe(true);
+    expect(legacySoleEval.restoreSource).toBe('manual_only');
+    expect(legacySoleEval.suggestedWeightKg).toBeNull();
+
+    // 3. Unsynced sole entry -> no prompt
+    const unsyncedSoleEval = evaluateWeightDeletionProfileSync({
+      deletedEntry: { ...createdSole.entry!, syncedToProfile: false },
+      remainingEntries: [],
+      currentProfileWeightKg: 64,
+    });
+    expect(unsyncedSoleEval.shouldPromptRestore).toBe(false);
+
+    // 4. Manual profile override (64 -> 63 kg) before deleting 64 kg -> no prompt
+    const manualOverrideEval = evaluateWeightDeletionProfileSync({
+      deletedEntry: createdSole.entry!,
+      remainingEntries: [],
+      currentProfileWeightKg: 63,
+    });
+    expect(manualOverrideEval.shouldPromptRestore).toBe(false);
+
+    // 5. Legacy JSON entries lacking syncedToProfile & previousProfileWeightKg still import cleanly
+    const legacyImport = validateWeightLogsForImport(
+      [{ id: 'old1', date: '2026-12-10', time: '07:30', weightKg: 60 }],
+      'Asia/Ho_Chi_Minh',
+      '2026-12-23'
+    );
+    expect(legacyImport.ok).toBe(true);
+    expect(legacyImport.entries).toHaveLength(1);
+    expect(legacyImport.entries![0].previousProfileWeightKg).toBeUndefined();
+
+    // Invalid previousProfileWeightKg in JSON is rejected
+    const badPrevImport = validateWeightLogsForImport(
+      [{ id: 'badp', date: '2026-12-10', time: '07:30', weightKg: 64, syncedToProfile: true, previousProfileWeightKg: 5 }],
+      'Asia/Ho_Chi_Minh',
+      '2026-12-23'
+    );
+    expect(badPrevImport.ok).toBe(false);
+
+    // 6. Changing weight 64 -> 60 kg or 64 -> 62 kg recomputes BMI, REE, TDEE, targetKcal & triggers MealPlan outdated check
+    const plan64 = computeNutritionPlan({ ...MALE_28_PROFILE, weightKg: 64, targetWeightKg: 64 });
+    const plan60 = computeNutritionPlan({ ...MALE_28_PROFILE, weightKg: 60, targetWeightKg: 60 });
+    const plan62 = computeNutritionPlan({ ...MALE_28_PROFILE, weightKg: 62, targetWeightKg: 62 });
+    expect(plan60.bmi.value).not.toBe(plan64.bmi.value);
+    expect(plan60.energy.targetKcal).toBeLessThan(plan62.energy.targetKcal);
+    expect(plan62.energy.targetKcal).toBeLessThan(plan64.energy.targetKcal);
+
+    const mp64 = generateSevenDayMealPlan({
+      profile: { ...MALE_28_PROFILE, weightKg: 64, targetWeightKg: 64 },
+      planSummary: plan64,
+      startDate: '2026-12-23',
+      durationDays: 7,
+      allFoods: FOOD_DATABASE_V2,
+      customRecipes: [],
+      preferences: DEFAULT_FOOD_PREFERENCES,
+      repetitionMode: 'variety',
+    });
+    expect(mp64.ok).toBe(true);
+    const outdated62 = isMealPlanOutdatedVsProfile(
+      mp64.mealPlan!,
+      plan62,
+      { ...MALE_28_PROFILE, weightKg: 62, targetWeightKg: 62 },
+      DEFAULT_FOOD_PREFERENCES
+    );
+    expect(outdated62.isOutdated).toBe(true);
+  });
+
   it('Bug #7: rejects invalid calendar dates (2026-02-31), invalid times (29:99), future dates, and non-array weightLogs without overwriting existing data', () => {
     expect(isValidCalendarDate('2026-02-31')).toBe(false);
     expect(isValidCalendarDate('2025-02-29')).toBe(false);

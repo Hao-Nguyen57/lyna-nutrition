@@ -1536,6 +1536,7 @@ export function useFoodDiary(
       weightKg: number;
       note?: string;
       syncedToProfile?: boolean;
+      previousProfileWeightKg?: number;
     }) => {
       const created = createWeightLogEntry({
         ...params,

@@ -31,6 +31,7 @@ interface HistoryPageProps {
     weightKg: number;
     note?: string;
     syncedToProfile?: boolean;
+    previousProfileWeightKg?: number;
   }) => { ok: boolean; error?: string; entry?: WeightLogEntry };
   onRemoveWeightEntry?: (id: string) => void;
   onSyncProfileWeight?: (weightKg: number) => void;
