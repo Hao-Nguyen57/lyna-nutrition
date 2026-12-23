@@ -34,10 +34,10 @@ function toHexByte(n: number): string {
 }
 
 /**
- * Linearly interpolates green color from #25b694 (at 30%) to #156955 (at 100%).
+ * Linearly interpolates green color from #25b694 (at 30%) to #156955 (at 200%).
  */
 export function interpolateGreenHex(percent: number): string {
-  const t = Math.max(0, Math.min(1, (percent - 30) / 70));
+  const t = Math.max(0, Math.min(1, (percent - 30) / 170));
   const r = GREEN_START_RGB[0] + (GREEN_END_RGB[0] - GREEN_START_RGB[0]) * t;
   const g = GREEN_START_RGB[1] + (GREEN_END_RGB[1] - GREEN_START_RGB[1]) * t;
   const b = GREEN_START_RGB[2] + (GREEN_END_RGB[2] - GREEN_START_RGB[2]) * t;
@@ -85,7 +85,7 @@ const EXCEEDED_RED_STYLE: DailyIntakeVisualStyle = {
 
 function buildGreenStyle(percent: number): DailyIntakeVisualStyle {
   const greenHex = interpolateGreenHex(percent);
-  const t = Math.max(0, Math.min(1, (percent - 30) / 70));
+  const t = Math.max(0, Math.min(1, (percent - 30) / 170));
   const r = Math.round(GREEN_START_RGB[0] + (GREEN_END_RGB[0] - GREEN_START_RGB[0]) * t);
   const g = Math.round(GREEN_START_RGB[1] + (GREEN_END_RGB[1] - GREEN_START_RGB[1]) * t);
   const b = Math.round(GREEN_START_RGB[2] + (GREEN_END_RGB[2] - GREEN_START_RGB[2]) * t);
@@ -106,8 +106,9 @@ function buildGreenStyle(percent: number): DailyIntakeVisualStyle {
 /**
  * Resolves the unified v0.5.2 visual color scale for daily vitamin, mineral & essential fatty acid intake:
  * - < 30%: Yellow warning (#faefdc)
- * - 30% to recommended threshold (<= 100%): Green progression (#25b694 -> #156955)
- * - Above recommended threshold (> 100% or UL / limit exceeded): Red alert (#C76C58 / #9a4635)
+ * - 30% to 200%: Green progression (#25b694 -> #156955)
+ * - Above 200% (or UL / Sodium limit exceeded): Red alert (#C76C58 / #9a4635)
+ * - When `suppressOverThresholdAlert` is true (e.g. DHA + EPA): never shows red alert; >= 30% stays green.
  * - Missing / no entries / reference disabled: Neutral slate (never coerced to 0%)
  *
  * For upper-limit nutrients (Sodium): <= limit is green (safe), at limit is yellow, > limit is red.
@@ -116,6 +117,7 @@ export function resolveDailyIntakeVisualStyle(params: {
   percentOfTarget: number | null;
   status: MicronutrientDayStatus;
   isLimitNutrient?: boolean;
+  suppressOverThresholdAlert?: boolean;
   totalKnown?: number | null;
   targetValue?: number | null;
 }): DailyIntakeVisualStyle {
@@ -123,6 +125,7 @@ export function resolveDailyIntakeVisualStyle(params: {
     percentOfTarget,
     status,
     isLimitNutrient = false,
+    suppressOverThresholdAlert = false,
     totalKnown = null,
     targetValue = null,
   } = params;
@@ -149,13 +152,16 @@ export function resolveDailyIntakeVisualStyle(params: {
       return LOW_YELLOW_STYLE;
     }
     if (totalKnown !== null && targetValue !== null && targetValue > 0) {
-      const pct = Math.min(100, Math.max(30, (totalKnown / targetValue) * 100));
+      const pct = Math.min(200, Math.max(30, (totalKnown / targetValue) * 100));
       return buildGreenStyle(pct);
     }
     return NEUTRAL_STYLE;
   }
 
-  if (status === 'above_ul_logged' || status === 'above_guideline_limit') {
+  if (
+    !suppressOverThresholdAlert &&
+    (status === 'above_ul_logged' || status === 'above_guideline_limit')
+  ) {
     return EXCEEDED_RED_STYLE;
   }
 
@@ -163,7 +169,7 @@ export function resolveDailyIntakeVisualStyle(params: {
     return NEUTRAL_STYLE;
   }
 
-  if (percentOfTarget > 100) {
+  if (!suppressOverThresholdAlert && percentOfTarget > 200) {
     return EXCEEDED_RED_STYLE;
   }
 
@@ -186,6 +192,7 @@ export function formatDailyIntakeAlertLabel(params: {
   totalItemCount: number;
   standardLabel: string;
   isLimitNutrient?: boolean;
+  suppressOverThresholdAlert?: boolean;
 }): string {
   const {
     percentOfTarget,
@@ -195,6 +202,7 @@ export function formatDailyIntakeAlertLabel(params: {
     totalItemCount,
     standardLabel,
     isLimitNutrient = false,
+    suppressOverThresholdAlert = false,
   } = params;
 
   if (
@@ -213,8 +221,8 @@ export function formatDailyIntakeAlertLabel(params: {
   const pctRounded = Math.round(percentOfTarget);
   const partialSuffix = isPartial ? ` · ${coveredItemCount}/${totalItemCount} món có DL` : '';
 
-  if (percentOfTarget > 100) {
-    return `Vượt ngưỡng khuyến cáo (${pctRounded}% mốc ${standardLabel}${partialSuffix})`;
+  if (!suppressOverThresholdAlert && percentOfTarget > 200) {
+    return `Vượt ngưỡng trên 200% (${pctRounded}% mốc ${standardLabel}${partialSuffix})`;
   }
 
   if (percentOfTarget < 30) {
@@ -223,8 +231,8 @@ export function formatDailyIntakeAlertLabel(params: {
 
   if (percentOfTarget >= 100 || status === 'meets_reference_logged') {
     return isPartial
-      ? `Đạt mốc ${standardLabel} (DL đã biết · ${pctRounded}% · ${coveredItemCount}/${totalItemCount} món)`
-      : `Đạt ngưỡng khuyến cáo (${pctRounded}% mốc ${standardLabel})`;
+      ? `Đạt mốc ${standardLabel} (${pctRounded}% · ${coveredItemCount}/${totalItemCount} món có DL)`
+      : `Đạt mốc ${standardLabel} (${pctRounded}%)`;
   }
 
   return isPartial
@@ -518,13 +526,14 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
   const hasMissingRegular = coveredCount < totalItemsCount;
   const partialTag = hasMissingRegular ? ` · ${coveredCount}/${totalItemsCount} mục có DL` : '';
 
+  const suppressRedAlert = efa.id === 'dha_epa';
   const hasRange = efa.targetMin != null && efa.targetMax != null;
   let attainmentState: FattyAcidAttainmentState;
   let isMet: boolean;
   let mappedMicroStatus: MicronutrientDayStatus;
 
   if (hasRange) {
-    if (totalKnown > efa.targetMax!) {
+    if (!suppressRedAlert && percentOfTarget !== null && percentOfTarget > 200) {
       attainmentState = 'exceeded_target';
       isMet = true;
       mappedMicroStatus = 'meets_reference_logged';
@@ -537,7 +546,7 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
       isMet = false;
       mappedMicroStatus = hasMissingRegular ? 'partial_data' : 'below_ai_logged';
     }
-  } else if (percentOfTarget !== null && percentOfTarget > 100) {
+  } else if (!suppressRedAlert && percentOfTarget !== null && percentOfTarget > 200) {
     attainmentState = 'exceeded_target';
     isMet = true;
     mappedMicroStatus = 'meets_reference_logged';
@@ -555,6 +564,7 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
     percentOfTarget,
     status: mappedMicroStatus,
     isLimitNutrient: false,
+    suppressOverThresholdAlert: suppressRedAlert,
     totalKnown,
     targetValue: targetVal,
   });
@@ -563,8 +573,8 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
   let statusDetail: string;
 
   if (attainmentState === 'exceeded_target') {
-    statusLabel = `Đã đạt · Vượt ngưỡng khuyến cáo (${percentOfTarget ?? 0}%${partialTag})`;
-    statusDetail = `Lượng ${efa.shortLabel} đã ghi nhận (${totalDisplay}) đã đạt và vượt mốc tham khảo ${stdLabel} (${efa.targetDisplay})${
+    statusLabel = `Đã đạt · Vượt ngưỡng trên 200% (${percentOfTarget ?? 0}%${partialTag})`;
+    statusDetail = `Lượng ${efa.shortLabel} đã ghi nhận (${totalDisplay}) vượt 200% mốc tham khảo ${stdLabel} (${efa.targetDisplay})${
       hasMissingRegular
         ? `; lưu ý ${totalItemsCount - coveredCount} món ăn thường chưa có dữ liệu axit béo.`
         : '.'

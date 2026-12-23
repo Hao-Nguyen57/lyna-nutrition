@@ -1478,14 +1478,14 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                 className="inline-block w-6 h-3 rounded-full"
                 style={{ background: 'linear-gradient(90deg, #25b694 0%, #156955 100%)' }}
               />
-              <span>30% – 100% ngưỡng khuyến cáo</span>
+              <span>30% – 200% ngưỡng khuyến cáo</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span
                 className="inline-block w-3 h-3 rounded-full"
                 style={{ backgroundColor: '#C76C58' }}
               />
-              <span>Trên ngưỡng khuyến cáo / Vượt giới hạn</span>
+              <span>Trên 200% / Vượt giới hạn (trừ DHA + EPA)</span>
             </span>
           </div>
 

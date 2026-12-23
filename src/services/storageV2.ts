@@ -4,6 +4,8 @@ import { DailyHydrationLog, HydrationEntry, HydrationGoalSettings } from '../typ
 import { MealPlan } from '../types/mealPlan';
 import { MicronutrientId } from '../types/micronutrients';
 import { UserProfile } from '../types/user';
+import { WeightLogEntry } from '../types/weightLog';
+import { normalizeWeightLogs } from '../lib/diary/weightHistoryEngine';
 import {
   normalizeFoodIdList,
   resolveCanonicalFoodId,
@@ -38,6 +40,7 @@ export const STORAGE_KEYS_V2 = {
   HYDRATION_LOGS: 'lyna_nutrition_hydration_v3',
   HYDRATION_SETTINGS: 'lyna_nutrition_hydration_settings_v3',
   MEAL_PLAN: 'lyna_nutrition_meal_plan_v4',
+  WEIGHT_LOGS: 'lyna_nutrition_weight_logs_v5',
 };
 
 export const DEFAULT_HYDRATION_SETTINGS: HydrationGoalSettings = {
@@ -585,6 +588,15 @@ export function saveAppSettingsV2(settings: AppSettingsV2) {
   return safeSetJson(STORAGE_KEYS_V2.APP_SETTINGS, settings);
 }
 
+export function loadWeightLogs(): WeightLogEntry[] {
+  const raw = safeGetJson<unknown>(STORAGE_KEYS_V2.WEIGHT_LOGS, []);
+  return normalizeWeightLogs(raw);
+}
+
+export function saveWeightLogs(entries: WeightLogEntry[]) {
+  return safeSetJson(STORAGE_KEYS_V2.WEIGHT_LOGS, normalizeWeightLogs(entries));
+}
+
 export interface FullExportPayloadV2 {
   schemaVersion: string;
   exportedAt: string;
@@ -600,6 +612,8 @@ export interface FullExportPayloadV2 {
   hydrationSettings?: HydrationGoalSettings;
   /** v0.4 7-day smart meal plan (optional when importing v0.1–v0.3 backups) */
   mealPlan?: MealPlan | null;
+  /** v0.5.2 timestamped weight history entries (optional for older backups) */
+  weightLogs?: WeightLogEntry[];
 }
 
 export function exportAllDataJson(): string {
@@ -615,6 +629,7 @@ export function exportAllDataJson(): string {
     hydrationLogs: loadHydrationLogs(),
     hydrationSettings: loadHydrationSettings(),
     mealPlan: loadMealPlan(),
+    weightLogs: loadWeightLogs(),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -729,6 +744,7 @@ export function validateAndImportDataJson(rawJson: string): {
       hydrationLogs: sanitized.hydrationLogs,
       hydrationSettings: normalizedHydrationSettings,
       mealPlan: reconciledMealPlan,
+      weightLogs: normalizeWeightLogs(parsed.weightLogs),
     };
 
     // Write only after all validations passed!
@@ -741,6 +757,7 @@ export function validateAndImportDataJson(rawJson: string): {
     saveHydrationLogs(normalized.hydrationLogs ?? {});
     saveHydrationSettings(normalized.hydrationSettings ?? DEFAULT_HYDRATION_SETTINGS);
     saveMealPlan(normalized.mealPlan ?? null);
+    saveWeightLogs(normalized.weightLogs ?? []);
     window.localStorage.setItem(STORAGE_KEYS_V2.SCHEMA_VERSION, SCHEMA_VERSION);
 
     return { ok: true, imported: normalized };

@@ -950,24 +950,6 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         </div>
       </div>
 
-      {/* v0.3 Hydration Diary & Drink Linking (same selectedDate) */}
-      <HydrationTrackerCard
-        log={activeHydrationLog}
-        summary={activeHydrationSummary}
-        diary={activeDiary}
-        allFoods={allFoods}
-        hydrationLogs={hydrationLogs}
-        settings={hydrationSettings}
-        isLocked={isDayLocked}
-        isToday={selectedDate === todayStr}
-        timezone={timezone}
-        onUpdateSettings={onUpdateHydrationSettings}
-        onAddEntry={onAddHydrationEntry}
-        onUpdateEntry={onUpdateHydrationEntry}
-        onRemoveEntry={onRemoveHydrationEntry}
-        onLinkExistingMealItem={onLinkExistingMealItemToHydration}
-      />
-
       {/* Smart Meal Redistribution Summary & Per-Meal Smart Recommendations */}
       <MealRedistributionSummary
         diary={activeDiary}
@@ -1000,6 +982,24 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         onHideLynaProduct={onHideLynaProduct}
         onToggleHideLynaSuggestions={onToggleHideLynaSuggestions}
         onResetHiddenLynaProducts={onResetHiddenLynaProducts}
+      />
+
+      {/* v0.3 Hydration Diary & Drink Linking (moved to bottom below Food Recommendations) */}
+      <HydrationTrackerCard
+        log={activeHydrationLog}
+        summary={activeHydrationSummary}
+        diary={activeDiary}
+        allFoods={allFoods}
+        hydrationLogs={hydrationLogs}
+        settings={hydrationSettings}
+        isLocked={isDayLocked}
+        isToday={selectedDate === todayStr}
+        timezone={timezone}
+        onUpdateSettings={onUpdateHydrationSettings}
+        onAddEntry={onAddHydrationEntry}
+        onUpdateEntry={onUpdateHydrationEntry}
+        onRemoveEntry={onRemoveHydrationEntry}
+        onLinkExistingMealItem={onLinkExistingMealItemToHydration}
       />
 
       {/* Mobile Floating Quick-Add Button */}

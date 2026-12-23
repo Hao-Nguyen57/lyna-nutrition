@@ -332,6 +332,12 @@ export function App() {
         <HistoryPage
           todayStr={diaryState.todayStr}
           diaries={diaryState.diaries}
+          weightLogs={diaryState.weightLogs}
+          currentWeightKg={profile.weightKg}
+          targetWeightKg={profile.targetWeightKg}
+          onAddWeightEntry={diaryState.addWeightLogEntry}
+          onRemoveWeightEntry={diaryState.removeWeightLogEntry}
+          onSyncProfileWeight={(weightKg) => updateProfile({ weightKg })}
           onExportJson={diaryState.exportJsonBackup}
           onExportCsv={diaryState.exportCsvBackup}
           onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}

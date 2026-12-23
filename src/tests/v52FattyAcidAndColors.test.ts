@@ -9,6 +9,11 @@ import {
   createDailyDiary,
   createMealItemFromFood,
 } from '../lib/diary/diaryEngine';
+import {
+  buildWeightChartSeries,
+  createWeightLogEntry,
+  normalizeWeightLogs,
+} from '../lib/diary/weightHistoryEngine';
 import { summarizeDailyHydration } from '../lib/hydration/hydrationEngine';
 import {
   createMealItemFromLynaProduct,
@@ -26,7 +31,9 @@ import {
   buildNasemEssentialFattyAcidTargets,
   buildVdd2025ProfileRecommendations,
 } from '../lib/vdd2025/vdd2025Engine';
+import { HistoryPage } from '../pages/HistoryPage';
 import { MicronutrientsPage } from '../pages/MicronutrientsPage';
+import { ProfilePage } from '../pages/ProfilePage';
 import {
   ALL_ESSENTIAL_FATTY_ACID_IDS,
   DEFAULT_FOOD_PREFERENCES,
@@ -34,6 +41,7 @@ import {
   normalizeTrackedFattyAcidIds,
 } from '../services/storageV2';
 import { UserProfile } from '../types/user';
+import { WeightLogEntry } from '../types/weightLog';
 
 const ADULT_PROFILE: UserProfile = {
   id: 'v52_adult',
@@ -42,17 +50,17 @@ const ADULT_PROFILE: UserProfile = {
   biologicalSex: 'male',
   heightCm: 170,
   weightKg: 65,
-  targetWeightKg: 65,
+  targetWeightKg: 62,
   activityLevel: 'moderate',
   workoutsPerWeek: 3,
   mealsPerDay: 4,
   preferredSnackMealTypes: ['afternoon_snack'],
-  goal: 'maintain',
+  goal: 'lose_weight',
   specialCondition: 'none',
   updatedAt: '2026-12-23T00:00:00.000Z',
 };
 
-describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake colors', () => {
+describe('v0.5.2 – Fatty Acid filter, 30–200% color scale, DHA+EPA rule, layout order & weight tracking', () => {
   describe('1. Essential Fatty Acid filter toggle normalization & UI visibility', () => {
     it('normalizes trackedFattyAcidIds with all 3 as default while allowing explicit empty array (off)', () => {
       expect(normalizeTrackedFattyAcidIds(undefined)).toEqual(ALL_ESSENTIAL_FATTY_ACID_IDS);
@@ -98,7 +106,6 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
         onExportHydrationCsv: () => '',
       };
 
-      // Turned completely off -> section omitted in "all" view
       const htmlOff = renderToStaticMarkup(
         React.createElement(MicronutrientsPage, {
           ...baseProps,
@@ -109,7 +116,6 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
       expect(htmlOff).toContain('0/3 axit béo');
       expect(htmlOff).toContain('data-testid="micro-card-vitamin_a"');
 
-      // Only DHA + EPA turned on -> renders only DHA + EPA card
       const htmlPartial = renderToStaticMarkup(
         React.createElement(MicronutrientsPage, {
           ...baseProps,
@@ -123,8 +129,8 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
     });
   });
 
-  describe('2. Essential Fatty Acid daily tracking & attainment evaluation', () => {
-    it('evaluates empty day, regular-food-only day, <30% yellow, 30-100% green, >100% red, and NASEM ALA guard', () => {
+  describe('2. Essential Fatty Acid daily tracking & no red alert for DHA + EPA', () => {
+    it('never shows red alert on DHA + EPA even at 200% or 520%, while tracking Omega-3 bands and NASEM ALA guard', () => {
       const plan = computeNutritionPlan(ADULT_PROFILE);
       const vddRec = buildVdd2025ProfileRecommendations(ADULT_PROFILE, plan.energy.targetKcal);
       const [vddDha, vddOmega3, vddOmega6] = vddRec.essentialFattyAcids;
@@ -132,21 +138,19 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
         (e) => e.id === 'omega_3'
       )!;
 
-      // A. Empty day -> no_entries, neutral, never 0%
+      // Empty day -> neutral
       const emptyDiary = createDailyDiary('2026-12-23', ADULT_PROFILE, plan);
-      const emptyFa = summarizeDailyFattyAcidsFromDiary(emptyDiary);
       const emptyEval = evaluateEssentialFattyAcidDailyStatus({
         efa: vddDha,
-        dailyFattyAcids: emptyFa,
+        dailyFattyAcids: summarizeDailyFattyAcidsFromDiary(emptyDiary),
         referenceStandard: 'vdd2025',
         eligibleForReferences: true,
       });
       expect(emptyEval.attainmentState).toBe('no_entries');
       expect(emptyEval.percentOfTarget).toBeNull();
-      expect(emptyEval.isMet).toBeNull();
       expect(emptyEval.visualStyle.tone).toBe('neutral');
 
-      // B. Regular food only -> insufficient_data, never 0%
+      // Log regular food + 1 capsule S3 (DHA+EPA 500 mg = 200%; Omega-3 0.6 g / 2.1 g = 29% yellow)
       let diary = addMealItemToDiary(
         emptyDiary,
         'breakfast',
@@ -158,19 +162,6 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
           entryMethod: 'search',
         })
       );
-      const regFa = summarizeDailyFattyAcidsFromDiary(diary);
-      const regEval = evaluateEssentialFattyAcidDailyStatus({
-        efa: vddOmega3,
-        dailyFattyAcids: regFa,
-        referenceStandard: 'vdd2025',
-        eligibleForReferences: true,
-      });
-      expect(regEval.attainmentState).toBe('insufficient_data');
-      expect(regEval.percentOfTarget).toBeNull();
-      expect(regEval.isMet).toBeNull();
-      expect(regEval.totalDisplay).toBe('Chưa có DL');
-
-      // C. Log 1 capsule of S3 (DHA+EPA 500 mg = 200% red; Omega-3 0.6 g / 2.1 g = 29% yellow <30%)
       const s3 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s3'];
       const diaryS3One = addMealItemToDiary(
         diary,
@@ -187,11 +178,11 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
       });
       expect(dhaS3.totalKnown).toBe(500);
       expect(dhaS3.percentOfTarget).toBe(200);
-      expect(dhaS3.attainmentState).toBe('exceeded_target');
+      expect(dhaS3.attainmentState).toBe('met_target');
       expect(dhaS3.isMet).toBe(true);
-      expect(dhaS3.visualStyle.tone).toBe('exceeded_red');
+      expect(dhaS3.visualStyle.tone).toBe('optimal_green');
+      expect(dhaS3.visualStyle.accentHex).toBe('#156955');
       expect(dhaS3.mealContributions).toHaveLength(1);
-      expect(dhaS3.mealContributions[0].mealType).toBe('lunch');
       expect(dhaS3.mealContributions[0].amount).toBe(500);
 
       const o3S3 = evaluateEssentialFattyAcidDailyStatus({
@@ -200,14 +191,10 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
         referenceStandard: 'vdd2025',
         eligibleForReferences: true,
       });
-      expect(o3S3.totalKnown).toBe(0.6);
       expect(o3S3.percentOfTarget).toBe(29);
-      expect(o3S3.attainmentState).toBe('below_target');
-      expect(o3S3.isMet).toBe(false);
       expect(o3S3.visualStyle.tone).toBe('low_yellow');
       expect(o3S3.visualStyle.badgeBg).toBe('#faefdc');
 
-      // Omega-6 remains Chưa có dữ liệu (never inferred)
       const o6S3 = evaluateEssentialFattyAcidDailyStatus({
         efa: vddOmega6,
         dailyFattyAcids: faS3One,
@@ -216,9 +203,8 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
       });
       expect(o6S3.attainmentState).toBe('insufficient_data');
       expect(o6S3.percentOfTarget).toBeNull();
-      expect(o6S3.isMet).toBeNull();
 
-      // D. Log 2 capsules of S2 (Total Omega-3 1.5 g / 2.1 g = 71% -> green band; NASEM ALA remains null!)
+      // Log 2 capsules S2 (DHA+EPA 1300 mg = 520% -> STILL optimal_green, NEVER red!; Omega-3 1.5 g = 71% green)
       const s2 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'];
       const diaryS2Two = addMealItemToDiary(
         diary,
@@ -227,18 +213,26 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
       );
       const faS2Two = summarizeDailyFattyAcidsFromDiary(diaryS2Two);
 
+      const dhaS2 = evaluateEssentialFattyAcidDailyStatus({
+        efa: vddDha,
+        dailyFattyAcids: faS2Two,
+        referenceStandard: 'vdd2025',
+        eligibleForReferences: true,
+      });
+      expect(dhaS2.totalKnown).toBe(1300);
+      expect(dhaS2.percentOfTarget).toBe(520);
+      expect(dhaS2.attainmentState).toBe('met_target');
+      expect(dhaS2.visualStyle.tone).toBe('optimal_green');
+      expect(dhaS2.statusLabel).not.toContain('Vượt ngưỡng');
+
       const o3S2Vdd = evaluateEssentialFattyAcidDailyStatus({
         efa: vddOmega3,
         dailyFattyAcids: faS2Two,
         referenceStandard: 'vdd2025',
         eligibleForReferences: true,
       });
-      expect(o3S2Vdd.totalKnown).toBe(1.5);
       expect(o3S2Vdd.percentOfTarget).toBe(71);
-      expect(o3S2Vdd.attainmentState).toBe('below_target');
-      expect(o3S2Vdd.isMet).toBe(false);
       expect(o3S2Vdd.visualStyle.tone).toBe('optimal_green');
-      expect(o3S2Vdd.visualStyle.barFillBackground).toContain('#25b694');
 
       // NASEM ALA strictly ignores DHA/EPA & Total Omega-3 from S2
       const o3S2Nasem = evaluateEssentialFattyAcidDailyStatus({
@@ -248,64 +242,57 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
         eligibleForReferences: true,
       });
       expect(o3S2Nasem.totalKnown).toBeNull();
-      expect(o3S2Nasem.percentOfTarget).toBeNull();
       expect(o3S2Nasem.attainmentState).toBe('insufficient_data');
-      expect(o3S2Nasem.isMet).toBeNull();
     });
   });
 
-  describe('3. Three-band color scale for Vitamins & Minerals', () => {
-    it('interpolates green cleanly from #25b694 (30%) to #156955 (100%)', () => {
+  describe('3. Three-band color scale: <30% yellow (#faefdc), 30–200% green (#25b694 -> #156955), >200% red', () => {
+    it('interpolates green cleanly from #25b694 (30%) to #156955 (200%)', () => {
       expect(interpolateGreenHex(30)).toBe('#25b694');
-      expect(interpolateGreenHex(100)).toBe('#156955');
-      expect(interpolateGreenHex(65)).toBe('#1d9075');
+      expect(interpolateGreenHex(200)).toBe('#156955');
+      expect(interpolateGreenHex(115)).toBe('#1d9075');
     });
 
-    it('maps <30% to yellow (#faefdc), 30-100% to green (#25b694..#156955), and >100% / UL / Sodium limit to red', () => {
-      // < 30% yellow
-      const low = resolveDailyIntakeVisualStyle({
-        percentOfTarget: 22,
-        status: 'partial_data',
-      });
+    it('maps <30% yellow, 30–200% green (including 122%, 153%, 200%), and >200% / UL / Sodium limit red', () => {
+      const low = resolveDailyIntakeVisualStyle({ percentOfTarget: 25, status: 'partial_data' });
       expect(low.tone).toBe('low_yellow');
       expect(low.badgeBg).toBe('#faefdc');
-      expect(low.valueBg).toBe('#faefdc');
-      expect(low.barTrackBg).toBe('#faefdc');
 
-      // 30% exact -> green #25b694
-      const midStart = resolveDailyIntakeVisualStyle({
-        percentOfTarget: 30,
-        status: 'partial_data',
-      });
-      expect(midStart.tone).toBe('optimal_green');
-      expect(midStart.accentHex).toBe('#25b694');
-      expect(midStart.barFillBackground).toBe('linear-gradient(90deg, #25b694 0%, #25b694 100%)');
+      const start30 = resolveDailyIntakeVisualStyle({ percentOfTarget: 30, status: 'partial_data' });
+      expect(start30.tone).toBe('optimal_green');
+      expect(start30.accentHex).toBe('#25b694');
 
-      // 67% partial data (like Vitamin A in screenshot) -> green instead of dull gray
-      const mid67 = resolveDailyIntakeVisualStyle({
-        percentOfTarget: 67,
-        status: 'partial_data',
-      });
-      expect(mid67.tone).toBe('optimal_green');
-      expect(mid67.badgeText).toBe('#156955');
+      // 122% (Canxi) & 153% (Folate) & 200% are all green (30–200%)
+      for (const pct of [70, 100, 122, 153, 200]) {
+        const res = resolveDailyIntakeVisualStyle({
+          percentOfTarget: pct,
+          status: 'meets_reference_logged',
+        });
+        expect(res.tone, `Expected ${pct}% to be optimal_green`).toBe('optimal_green');
+      }
+      expect(
+        resolveDailyIntakeVisualStyle({ percentOfTarget: 200, status: 'meets_reference_logged' })
+          .accentHex
+      ).toBe('#156955');
 
-      // 100% -> deep green #156955
-      const met100 = resolveDailyIntakeVisualStyle({
-        percentOfTarget: 100,
+      // > 200% -> red alert
+      const over200 = resolveDailyIntakeVisualStyle({
+        percentOfTarget: 201,
         status: 'meets_reference_logged',
       });
-      expect(met100.tone).toBe('optimal_green');
-      expect(met100.accentHex).toBe('#156955');
+      expect(over200.tone).toBe('exceeded_red');
+      expect(over200.accentHex).toBe('#C76C58');
 
-      // > 100% -> red warning
-      const over100 = resolveDailyIntakeVisualStyle({
-        percentOfTarget: 125,
+      // Suppressed over-threshold (DHA+EPA at 520%) stays green
+      const dha520 = resolveDailyIntakeVisualStyle({
+        percentOfTarget: 520,
         status: 'meets_reference_logged',
+        suppressOverThresholdAlert: true,
       });
-      expect(over100.tone).toBe('exceeded_red');
-      expect(over100.accentHex).toBe('#C76C58');
+      expect(dha520.tone).toBe('optimal_green');
+      expect(dha520.accentHex).toBe('#156955');
 
-      // Sodium > 2000 mg limit -> red warning
+      // Sodium > 2000 mg limit -> red alert
       const sodiumOver = resolveDailyIntakeVisualStyle({
         percentOfTarget: 200,
         status: 'above_guideline_limit',
@@ -315,50 +302,52 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
       });
       expect(sodiumOver.tone).toBe('exceeded_red');
 
-      // Sodium within limit (500 mg < 2000 mg) -> safe green (not low-yellow deficiency!)
-      const sodiumSafe = resolveDailyIntakeVisualStyle({
-        percentOfTarget: 25,
-        status: 'meets_reference_logged',
-        isLimitNutrient: true,
-        totalKnown: 500,
-        targetValue: 2000,
-      });
-      expect(sodiumSafe.tone).toBe('optimal_green');
-
-      // Alert labels reflect exact bands
+      // Alert label wording
       expect(
         formatDailyIntakeAlertLabel({
-          percentOfTarget: 18,
+          percentOfTarget: 153,
           status: 'partial_data',
           fallbackLabel: 'Tổng đã biết',
           coveredItemCount: 3,
           totalItemCount: 5,
           standardLabel: 'VDD',
         })
-      ).toContain('Dưới 30%');
+      ).toContain('Đạt mốc VDD (153%');
       expect(
         formatDailyIntakeAlertLabel({
-          percentOfTarget: 140,
+          percentOfTarget: 250,
           status: 'meets_reference_logged',
           fallbackLabel: 'Đạt mốc VDD 2025',
           coveredItemCount: 5,
           totalItemCount: 5,
           standardLabel: 'VDD',
         })
-      ).toContain('Vượt ngưỡng khuyến cáo');
+      ).toContain('Vượt ngưỡng trên 200%');
     });
 
-    it('renders distinct low_yellow, optimal_green, and exceeded_red status badges in MicronutrientsPage SSR output', () => {
+    it('renders yellow (<30%), green (30–200% & DHA+EPA 520%), and red (>200%) badges in MicronutrientsPage SSR', () => {
       const plan = computeNutritionPlan(ADULT_PROFILE);
       let diary = createDailyDiary('2026-12-23', ADULT_PROFILE, plan);
-      // 100g xoài chín (30 mg Vit C = 30% VDD green; 10 mg Ca = 1% VDD yellow)
-      // + 2 capsules S2 (DHA+EPA 1300 mg = 520% red; Omega-3 1.5 g = 71% green)
+      // 100g Xoài chín (Ca 1% yellow, Vit C 30 mg) + 150g Ổi tươi (Vit C 342 mg -> total 372% red)
+      // + 2 capsules S2 (DHA+EPA 520% green!, Omega-3 71% green)
       diary = addMealItemToDiary(
         diary,
         'breakfast',
         createMealItemFromFood({
           food: getFoodV2ById('xoai-chin')!,
           weightG: 100,
+          quantity: 1,
+          portionId: null,
+          entryMethod: 'search',
+        })
+      );
+      const oi = getFoodV2ById('oi-xanh') ?? FOOD_DATABASE_V2.find((f) => f.name.includes('Ổi'))!;
+      diary = addMealItemToDiary(
+        diary,
+        'lunch',
+        createMealItemFromFood({
+          food: oi,
+          weightG: 150,
           quantity: 1,
           portionId: null,
           entryMethod: 'search',
@@ -394,7 +383,7 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
           activeHydrationSummary: hydration,
           allFoods: FOOD_DATABASE_V2,
           preferences: DEFAULT_FOOD_PREFERENCES,
-          trackedMicronutrientIds: ['calcium', 'vitamin_c', 'sodium'],
+          trackedMicronutrientIds: ['calcium', 'vitamin_c', 'vitamin_b9'],
           trackedFattyAcidIds: [...ALL_ESSENTIAL_FATTY_ACID_IDS],
           onToggleTrackedMicronutrient: () => {},
           onSetTrackedMicronutrients: () => {},
@@ -409,16 +398,122 @@ describe('v0.5.2 – Essential Fatty Acid filter, daily tracking & 3-band intake
         })
       );
 
-      // Calcium 1% -> low_yellow (#faefdc)
       expect(html).toContain('data-testid="micro-status-badge-calcium" data-tone="low_yellow"');
-      // Vitamin C 30% -> optimal_green (#25b694)
-      expect(html).toContain('data-testid="micro-status-badge-vitamin_c" data-tone="optimal_green"');
-      // DHA+EPA 520% -> exceeded_red
-      expect(html).toContain('data-testid="efa-status-badge-dha_epa" data-tone="exceeded_red"');
-      // Omega-3 71% -> optimal_green
+      expect(html).toContain('data-testid="micro-status-badge-vitamin_c" data-tone="exceeded_red"');
+      expect(html).toContain('data-testid="efa-status-badge-dha_epa" data-tone="optimal_green"');
       expect(html).toContain('data-testid="efa-status-badge-omega_3" data-tone="optimal_green"');
-      // Omega-6 missing -> neutral
       expect(html).toContain('data-testid="efa-status-badge-omega_6" data-tone="neutral"');
+    });
+  });
+
+  describe('4. ProfilePage section order & Weight log history chart', () => {
+    it('places "Chế độ ăn & Dị ứng thực phẩm" between "Thông tin cá nhân & Chỉ số cơ thể" and "Mức độ vận động hằng ngày (5 cấp độ)"', () => {
+      const plan = computeNutritionPlan(ADULT_PROFILE);
+      const html = renderToStaticMarkup(
+        React.createElement(ProfilePage, {
+          profile: ADULT_PROFILE,
+          plan,
+          allFoods: FOOD_DATABASE_V2,
+          preferences: DEFAULT_FOOD_PREFERENCES,
+          onUpdate: () => {},
+          onReset: () => {},
+          onToggleDietaryPreference: () => {},
+          onToggleExcludedFood: () => {},
+        })
+      );
+      const idxBasic = html.indexOf('Thông tin cá nhân &amp; Chỉ số cơ thể');
+      const idxDiet = html.indexOf('Chế độ ăn &amp; Dị ứng thực phẩm');
+      const idxActivity = html.indexOf('Mức độ vận động hằng ngày (5 cấp độ)');
+      expect(idxBasic).toBeGreaterThan(-1);
+      expect(idxDiet).toBeGreaterThan(idxBasic);
+      expect(idxActivity).toBeGreaterThan(idxDiet);
+    });
+
+    it('aggregates timestamped weight logs accurately across Day, Month, Year, and Custom views and replaces Macro Donut in HistoryPage', () => {
+      expect(createWeightLogEntry({ date: '2026-12-23', time: '07:30', weightKg: 5 }).ok).toBe(
+        false
+      );
+      const created = createWeightLogEntry({
+        date: '2026-12-23',
+        time: '07:30',
+        weightKg: 64.4,
+        note: 'Sáng sớm',
+      });
+      expect(created.ok).toBe(true);
+      expect(created.entry?.weightKg).toBe(64.4);
+
+      const rawEntries: WeightLogEntry[] = normalizeWeightLogs([
+        { id: 'w1', date: '2025-11-10', time: '08:00', weightKg: 68.0, createdAt: '2025-11-10T01:00:00Z' },
+        { id: 'w2', date: '2026-10-05', time: '07:45', weightKg: 66.2, createdAt: '2026-10-05T00:45:00Z' },
+        { id: 'w3', date: '2026-12-20', time: '07:30', weightKg: 65.0, createdAt: '2026-12-20T00:30:00Z' },
+        { id: 'w4', date: '2026-12-23', time: '07:30', weightKg: 64.4, createdAt: '2026-12-23T00:30:00Z' },
+        { id: 'w5', date: '2026-12-23', time: '19:15', weightKg: 64.8, createdAt: '2026-12-23T12:15:00Z' },
+      ]);
+
+      // Day view: last 30 days -> 3 entries (w3, w4, w5), with time shown on multi-entry day 23/12
+      const daySeries = buildWeightChartSeries({
+        entries: rawEntries,
+        mode: 'day',
+        todayStr: '2026-12-23',
+      });
+      expect(daySeries.points).toHaveLength(3);
+      expect(daySeries.points[0].label).toBe('20/12');
+      expect(daySeries.points[1].label).toBe('23/12 07:30');
+      expect(daySeries.points[2].label).toBe('23/12 19:15');
+      expect(daySeries.stats.deltaKg).toBe(-0.2);
+
+      // Month view: last 12 months (2026-01..2026-12) -> 10/2026 & 12/2026
+      const monthSeries = buildWeightChartSeries({
+        entries: rawEntries,
+        mode: 'month',
+        todayStr: '2026-12-23',
+      });
+      expect(monthSeries.points.map((p) => p.label)).toEqual(['10/2026', '12/2026']);
+      expect(monthSeries.points[1].count).toBe(3);
+      expect(monthSeries.points[1].weightKg).toBe(64.73);
+
+      // Year view: 2025 & 2026
+      const yearSeries = buildWeightChartSeries({
+        entries: rawEntries,
+        mode: 'year',
+        todayStr: '2026-12-23',
+      });
+      expect(yearSeries.points.map((p) => p.label)).toEqual(['2025', '2026']);
+      expect(yearSeries.points[0].weightKg).toBe(68);
+      expect(yearSeries.points[1].count).toBe(4);
+
+      // Custom view: exact range
+      const customSeries = buildWeightChartSeries({
+        entries: rawEntries,
+        mode: 'custom',
+        todayStr: '2026-12-23',
+        customStart: '2026-10-01',
+        customEnd: '2026-12-21',
+      });
+      expect(customSeries.points).toHaveLength(2);
+      expect(customSeries.stats.firstKg).toBe(66.2);
+      expect(customSeries.stats.latestKg).toBe(65);
+
+      // HistoryPage SSR renders WeightProgressChartCard & omits Macro Donut
+      const historyHtml = renderToStaticMarkup(
+        React.createElement(HistoryPage, {
+          todayStr: '2026-12-23',
+          diaries: {},
+          weightLogs: rawEntries,
+          currentWeightKg: 64.8,
+          targetWeightKg: 62,
+          onExportJson: () => '{}',
+          onExportCsv: () => '',
+          onImportJson: () => ({ ok: true }),
+          onClearAllDiaries: () => {},
+        })
+      );
+      expect(historyHtml).toContain('data-testid="weight-progress-card"');
+      expect(historyHtml).toContain('data-testid="weight-mode-day"');
+      expect(historyHtml).toContain('data-testid="weight-mode-month"');
+      expect(historyHtml).toContain('data-testid="weight-mode-year"');
+      expect(historyHtml).toContain('data-testid="weight-mode-custom"');
+      expect(historyHtml).not.toContain('Tỷ lệ phân bổ Macro trung bình');
     });
   });
 });

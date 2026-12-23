@@ -15,6 +15,7 @@ import { WeightChangeRateSelector } from '../nutrition/WeightChangeRateSelector'
 interface ProfileFormProps {
   profile: UserProfile;
   plan?: NutritionPlanSummary;
+  betweenBasicAndActivity?: React.ReactNode;
   onChange: (patch: Partial<UserProfile>) => void;
   onReset: () => void;
 }
@@ -22,6 +23,7 @@ interface ProfileFormProps {
 export const ProfileForm: React.FC<ProfileFormProps> = ({
   profile,
   plan,
+  betweenBasicAndActivity,
   onChange,
   onReset,
 }) => {
@@ -330,6 +332,8 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
           </div>
         </div>
       </div>
+
+      {betweenBasicAndActivity}
 
       {/* Section 2: 5 Activity Levels */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6">
