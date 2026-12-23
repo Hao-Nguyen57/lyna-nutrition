@@ -40,7 +40,9 @@ import {
 import {
   evaluateEssentialFattyAcidDailyStatus,
   formatDailyIntakeAlertLabel,
+  formatExactDisplayPercent,
   resolveDailyIntakeVisualStyle,
+  shouldShowOmegaLynaRecommendations,
 } from '../lib/micronutrients/intakeColorScale';
 import { ALL_ESSENTIAL_FATTY_ACID_IDS } from '../services/storageV2';
 import {
@@ -1584,8 +1586,39 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   </div>
                 )}
 
-                {/* Prioritized Omega-3 S2 & S3 Lyna Supplement Section */}
-                {renderOmegaLynaPanel()}
+                {/* Prioritized Omega-3 S2 & S3 Lyna Supplement Section — strictly scoped to eligible tracked EFAs & clinical restrictions */}
+                {!activeReferenceEligible ? (
+                  <div
+                    data-testid="efa-restriction-notice"
+                    className="rounded-xl border border-[#E5AD52]/60 bg-[#faefdc] px-3.5 py-2.5 flex items-start gap-2 text-xs text-[#8c5d12]"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-[#8c5d12] shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">
+                      <strong>Đã tắt mốc đối chiếu và gợi ý bổ sung tự động:</strong>{' '}
+                      {activeReferenceIneligibleReason ??
+                        'Hồ sơ đang bật chỉ định y tế hạn chế nước hoặc điện giải. Hệ thống vẫn hiển thị lượng axit béo thực tế đã ghi nhận theo ngày và theo bữa, nhưng tắt đối chiếu %, chênh lệch và gợi ý bổ sung.'}
+                    </span>
+                  </div>
+                ) : shouldShowOmegaLynaRecommendations({
+                    visibleFattyAcidIds: visibleEssentialFattyAcids.map((e) => e.id),
+                    referenceStandard,
+                    eligibleForReferences: activeReferenceEligible,
+                  }) ? (
+                  renderOmegaLynaPanel()
+                ) : (
+                  <div
+                    data-testid="efa-lyna-ineligible-notice"
+                    className="rounded-xl border border-slate-200 bg-[#F3F6F5] px-3.5 py-2.5 flex items-start gap-2 text-xs text-slate-600"
+                  >
+                    <Info className="w-4 h-4 text-[#176B57] shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">
+                      {referenceStandard === 'nasem_v3' &&
+                      visibleEssentialFattyAcids.some((e) => e.id === 'omega_3')
+                        ? 'Sản phẩm Lyna (Nordic Seal Omega-3 S2 & S3) hiện chưa công bố hàm lượng ALA (NASEM) và Omega-6 nên không đề xuất bổ sung cho các chỉ tiêu đang lọc; hãy ưu tiên thực phẩm phù hợp bên dưới.'
+                        : 'Sản phẩm Lyna (Ultra Colostrum, Nordic Seal Omega-3 S2 & S3) hiện chưa công bố hàm lượng Omega-6 trên nhãn nên không đề xuất bổ sung cho chỉ tiêu này; hãy ưu tiên các thực phẩm giàu Omega-6 bên dưới.'}
+                    </span>
+                  </div>
+                )}
 
                 {/* Upfront data-coverage notice (honest about regular foods lacking fatty acid data) */}
                 <div className="rounded-xl border border-slate-200 bg-[#F3F6F5] px-3.5 py-2.5 flex items-start gap-2 text-xs text-slate-700">
@@ -1647,13 +1680,10 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                       efa,
                       dailyFattyAcids,
                       referenceStandard,
-                      eligibleForReferences:
-                        referenceStandard === 'vdd2025'
-                          ? vddComparison.eligibleForReferences
-                          : activeSummary.eligibleForReferences,
+                      eligibleForReferences: activeReferenceEligible,
                     });
                     const vs = efaEval.visualStyle;
-                    const stdTag = referenceStandard === 'vdd2025' ? 'VDD' : 'NASEM';
+                    const srcTag = efaEval.sourceShortTag;
 
                     return (
                       <div
@@ -1672,11 +1702,11 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                 </span>
                                 {efa.isFallbackSource ? (
                                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#faefdc] text-[#8c5d12]">
-                                    Nguồn thay thế
+                                    {srcTag} (nguồn thay thế)
                                   </span>
                                 ) : (
                                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#176B57]/10 text-[#176B57]">
-                                    {referenceStandard === 'vdd2025' ? 'VDD' : 'NASEM AI'}
+                                    {srcTag}
                                   </span>
                                 )}
                               </div>
@@ -1684,7 +1714,9 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                 {efaEval.totalItemsCount > 0
                                   ? `${efaEval.coveredCount}/${efaEval.totalItemsCount} mục có DL · `
                                   : ''}
-                                Mốc {stdTag} ({efa.kind}): {efa.targetDisplay}
+                                {!activeReferenceEligible
+                                  ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
+                                  : `Mốc ${srcTag} (${efa.kind}): ${efa.targetDisplay}`}
                               </p>
                             </div>
 
@@ -1698,19 +1730,19 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                               >
                                 {efaEval.totalDisplay}
                               </strong>
-                              {efaEval.percentOfTarget !== null && (
+                              {activeReferenceEligible && efaEval.displayPercentText !== null && (
                                 <span
                                   className="text-[11px] font-semibold block mt-0.5"
                                   style={{ color: vs.percentText }}
                                 >
-                                  {efaEval.percentOfTarget}% mốc {stdTag}
+                                  {efaEval.displayPercentText}% mốc {srcTag}
                                 </span>
                               )}
                             </div>
                           </div>
 
-                          {/* Progress bar + delta/source row (identical pattern to Vitamins & Minerals) */}
-                          {efaEval.percentOfTarget !== null ? (
+                          {/* Progress bar + delta/source row (hidden when reference_disabled) */}
+                          {activeReferenceEligible && efaEval.exactPercentOfTarget !== null ? (
                             <div className="space-y-1">
                               <div
                                 className="h-2.5 rounded-full overflow-hidden"
@@ -1721,8 +1753,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                   style={{
                                     background: vs.barFillBackground,
                                     width: `${
-                                      efaEval.percentOfTarget > 0
-                                        ? Math.max(4, Math.min(100, efaEval.percentOfTarget))
+                                      efaEval.exactPercentOfTarget > 0
+                                        ? Math.max(4, Math.min(100, efaEval.exactPercentOfTarget))
                                         : 0
                                     }%`,
                                   }}
@@ -1748,7 +1780,11 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           ) : (
                             <div className="flex items-center justify-between text-[10px] text-slate-500">
                               <span>
-                                {efaEval.attainmentState === 'no_entries'
+                                {efaEval.attainmentState === 'reference_disabled'
+                                  ? efaEval.totalKnown !== null
+                                    ? 'Chỉ hiển thị lượng đã ghi (tắt đối chiếu tự động)'
+                                    : 'Chưa có dữ liệu công bố · Đã tắt đối chiếu tự động'
+                                  : efaEval.attainmentState === 'no_entries'
                                   ? 'Chưa ghi nhận bữa ăn'
                                   : efa.id === 'omega_3' && referenceStandard === 'nasem_v3'
                                   ? 'Không cộng DHA/EPA vào mốc ALA'
@@ -1791,65 +1827,67 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             </div>
                           )}
 
-                          {/* Allergy-filtered individual food sources with quick add */}
-                          <div className="space-y-1.5 pt-0.5">
-                            {allowedFoods.length > 0 ? (
-                              <>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {allowedFoods.map((src) => {
-                                    const linkedFood = resolveLinkedEfaFood(src.linkedFoodId);
-                                    if (linkedFood) {
-                                      const weightG = resolveDefaultEfaWeightG(linkedFood);
-                                      const calc = calculateNutrientsForWeight(
-                                        linkedFood.nutrientsPer100g,
-                                        weightG
-                                      );
+                          {/* Allergy-filtered individual food sources with quick add (hidden when automatic suggestions are disabled) */}
+                          {activeReferenceEligible && (
+                            <div className="space-y-1.5 pt-0.5">
+                              {allowedFoods.length > 0 ? (
+                                <>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {allowedFoods.map((src) => {
+                                      const linkedFood = resolveLinkedEfaFood(src.linkedFoodId);
+                                      if (linkedFood) {
+                                        const weightG = resolveDefaultEfaWeightG(linkedFood);
+                                        const calc = calculateNutrientsForWeight(
+                                          linkedFood.nutrientsPer100g,
+                                          weightG
+                                        );
+                                        return (
+                                          <button
+                                            key={src.id}
+                                            type="button"
+                                            disabled={isDayLocked || !targetMealType}
+                                            onClick={() => handleQuickAddEfaFood(linkedFood, src.label)}
+                                            title={`Thêm ${linkedFood.name} (${weightG} g · ${Math.round(calc.energyKcal)} kcal) vào ${targetMeal?.label ?? 'bữa ăn'}`}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F9FBFA] hover:bg-[#176B57] text-slate-800 hover:text-white border border-[#176B57]/35 text-[10px] font-medium transition-colors disabled:opacity-40"
+                                          >
+                                            <span>{src.label}</span>
+                                            <Plus className="w-2.5 h-2.5" />
+                                          </button>
+                                        );
+                                      }
                                       return (
-                                        <button
+                                        <span
                                           key={src.id}
-                                          type="button"
-                                          disabled={isDayLocked || !targetMealType}
-                                          onClick={() => handleQuickAddEfaFood(linkedFood, src.label)}
-                                          title={`Thêm ${linkedFood.name} (${weightG} g · ${Math.round(calc.energyKcal)} kcal) vào ${targetMeal?.label ?? 'bữa ăn'}`}
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F9FBFA] hover:bg-[#176B57] text-slate-800 hover:text-white border border-[#176B57]/35 text-[10px] font-medium transition-colors disabled:opacity-40"
+                                          className="px-2 py-0.5 rounded-md bg-[#F9FBFA] border border-slate-200/70 text-[10px] text-slate-600"
                                         >
-                                          <span>{src.label}</span>
-                                          <Plus className="w-2.5 h-2.5" />
-                                        </button>
+                                          {src.label}
+                                        </span>
                                       );
-                                    }
-                                    return (
-                                      <span
-                                        key={src.id}
-                                        className="px-2 py-0.5 rounded-md bg-[#F9FBFA] border border-slate-200/70 text-[10px] text-slate-600"
-                                      >
-                                        {src.label}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                                {allowedFoods.some((src) =>
-                                  Boolean(resolveLinkedEfaFood(src.linkedFoodId))
-                                ) && (
-                                  <p className="text-[10px] text-[#176B57]">
-                                    Bấm thực phẩm có dấu + để thêm nhanh vào{' '}
-                                    {targetMeal?.label ?? 'bữa đang chọn'}.
-                                  </p>
-                                )}
-                              </>
-                            ) : (
-                              <p className="text-[10px] text-[#8c5d12] bg-[#faefdc] rounded-lg px-2 py-1">
-                                Các thực phẩm gợi ý mặc định đã bị ẩn do bộ lọc dị ứng/chế độ ăn hiện
-                                tại.
-                              </p>
-                            )}
-                            {excludedFoods.length > 0 && (
-                              <p className="text-[10px] text-slate-500">
-                                Đã ẩn {excludedFoods.length} thực phẩm theo bộ lọc dị ứng/chế độ ăn
-                                trong Hồ sơ.
-                              </p>
-                            )}
-                          </div>
+                                    })}
+                                  </div>
+                                  {allowedFoods.some((src) =>
+                                    Boolean(resolveLinkedEfaFood(src.linkedFoodId))
+                                  ) && (
+                                    <p className="text-[10px] text-[#176B57]">
+                                      Bấm thực phẩm có dấu + để thêm nhanh vào{' '}
+                                      {targetMeal?.label ?? 'bữa đang chọn'}.
+                                    </p>
+                                  )}
+                                </>
+                              ) : (
+                                <p className="text-[10px] text-[#8c5d12] bg-[#faefdc] rounded-lg px-2 py-1">
+                                  Các thực phẩm gợi ý mặc định đã bị ẩn do bộ lọc dị ứng/chế độ ăn hiện
+                                  tại.
+                                </p>
+                              )}
+                              {excludedFoods.length > 0 && (
+                                <p className="text-[10px] text-slate-500">
+                                  Đã ẩn {excludedFoods.length} thực phẩm theo bộ lọc dị ứng/chế độ ăn
+                                  trong Hồ sơ.
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Bottom status pill (matching Vitamin & Mineral / Image 2 alert style) + actions */}
@@ -1869,13 +1907,15 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             </span>
 
                             <div className="flex items-center gap-2 no-print shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => openFattyAcidFoodSuggestions(efa.id)}
-                                className="text-[11px] font-semibold text-[#176B57] hover:underline"
-                              >
-                                Gợi ý món
-                              </button>
+                              {activeReferenceEligible && (
+                                <button
+                                  type="button"
+                                  onClick={() => openFattyAcidFoodSuggestions(efa.id)}
+                                  className="text-[11px] font-semibold text-[#176B57] hover:underline"
+                                >
+                                  Gợi ý món
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setExpandedFattyAcid(isExpanded ? null : efa.id)}
@@ -2002,21 +2042,34 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   const isExpanded = expandedNutrient === cmp.nutrientId;
                   const isSodium = cmp.nutrientId === 'sodium';
 
+                  const exactVddPct =
+                    vddComparison.eligibleForReferences &&
+                    cmp.totalKnown !== null &&
+                    target.targetValue > 0
+                      ? cmp.exactPercentOfVdd ?? (cmp.totalKnown / target.targetValue) * 100
+                      : null;
+                  const displayVddPctText =
+                    exactVddPct !== null ? formatExactDisplayPercent(exactVddPct) : null;
+
                   const vs = resolveDailyIntakeVisualStyle({
-                    percentOfTarget: vddComparison.eligibleForReferences ? cmp.percentOfVdd : null,
+                    percentOfTarget: exactVddPct,
                     status: cmp.status,
                     isLimitNutrient: isSodium,
                     totalKnown: cmp.totalKnown,
                     targetValue: vddComparison.eligibleForReferences ? target.targetValue : null,
                   });
                   const alertStatusLabel = formatDailyIntakeAlertLabel({
-                    percentOfTarget: vddComparison.eligibleForReferences ? cmp.percentOfVdd : null,
+                    percentOfTarget: exactVddPct,
                     status: cmp.status,
                     fallbackLabel: cmp.statusLabel,
                     coveredItemCount: cmp.coveredItemCount,
                     totalItemCount: cmp.totalItemCount,
                     standardLabel: 'VDD',
                     isLimitNutrient: isSodium,
+                    totalKnown: cmp.totalKnown,
+                    targetValue: vddComparison.eligibleForReferences ? target.targetValue : null,
+                    unit: target.unit,
+                    isDayComplete: activeDiary.isComplete,
                   });
 
                   return (
@@ -2075,13 +2128,13 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                               : 'Chưa có DL'}
                           </strong>
                           {vddComparison.eligibleForReferences &&
-                            cmp.percentOfVdd !== null &&
+                            displayVddPctText !== null &&
                             !isSodium && (
                               <span
                                 className="text-[11px] font-semibold block mt-0.5"
                                 style={{ color: vs.percentText }}
                               >
-                                {cmp.percentOfVdd}% mốc VDD
+                                {displayVddPctText}% mốc VDD
                               </span>
                             )}
                         </div>
@@ -2111,7 +2164,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             </span>
                           </div>
                         </div>
-                      ) : cmp.percentOfVdd !== null ? (
+                      ) : exactVddPct !== null ? (
                         <div className="space-y-1">
                           <div
                             className="h-2.5 rounded-full overflow-hidden"
@@ -2122,8 +2175,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                               style={{
                                 background: vs.barFillBackground,
                                 width: `${
-                                  cmp.percentOfVdd > 0
-                                    ? Math.max(4, Math.min(100, cmp.percentOfVdd))
+                                  exactVddPct > 0
+                                    ? Math.max(4, Math.min(100, exactVddPct))
                                     : 0
                                 }%`,
                               }}
@@ -2300,31 +2353,36 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   ? DATA_SOURCE_MAP_V3[item.targetRef.sourceId]
                   : null;
 
-                const nasemPct =
-                  item.percentOfRef !== null
-                    ? item.percentOfRef
-                    : !isSodium &&
-                      item.totalKnown !== null &&
-                      item.targetRef &&
-                      item.targetRef.value > 0
-                    ? Math.round((item.totalKnown / item.targetRef.value) * 100)
+                const exactNasemPct =
+                  !isSodium &&
+                  activeSummary.eligibleForReferences &&
+                  item.totalKnown !== null &&
+                  item.targetRef &&
+                  item.targetRef.value > 0
+                    ? (item.totalKnown / item.targetRef.value) * 100
                     : null;
+                const displayNasemPctText =
+                  exactNasemPct !== null ? formatExactDisplayPercent(exactNasemPct) : null;
 
                 const vs = resolveDailyIntakeVisualStyle({
-                  percentOfTarget: nasemPct,
+                  percentOfTarget: exactNasemPct,
                   status: item.status,
                   isLimitNutrient: isSodium,
                   totalKnown: item.totalKnown,
                   targetValue: item.targetRef?.value ?? null,
                 });
                 const alertStatusLabel = formatDailyIntakeAlertLabel({
-                  percentOfTarget: nasemPct,
+                  percentOfTarget: exactNasemPct,
                   status: item.status,
                   fallbackLabel: item.statusLabel,
                   coveredItemCount: item.coveredItemCount,
                   totalItemCount: item.totalItemCount,
                   standardLabel: 'NASEM',
                   isLimitNutrient: isSodium,
+                  totalKnown: item.totalKnown,
+                  targetValue: item.targetRef?.value ?? null,
+                  unit: item.nutrient.unit,
+                  isDayComplete: activeDiary.isComplete,
                 });
 
                 return (
@@ -2377,12 +2435,12 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             ? formatMicronutrientAmount(item.totalKnown, item.nutrient.unit)
                             : 'Chưa có DL'}
                         </strong>
-                        {nasemPct !== null && !isSodium && (
+                        {displayNasemPctText !== null && !isSodium && (
                           <span
                             className="text-[11px] font-semibold block mt-0.5"
                             style={{ color: vs.percentText }}
                           >
-                            {Math.round(nasemPct)}% mốc
+                            {displayNasemPctText}% mốc
                           </span>
                         )}
                       </div>
@@ -2408,7 +2466,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           <span>Giới hạn trên WHO (&lt; 2.000 mg — không phải mục tiêu cần đạt)</span>
                         </div>
                       </div>
-                    ) : nasemPct !== null ? (
+                    ) : exactNasemPct !== null ? (
                       <div
                         className="h-2.5 rounded-full overflow-hidden"
                         style={{ backgroundColor: vs.barTrackBg }}
@@ -2418,7 +2476,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                           style={{
                             background: vs.barFillBackground,
                             width: `${
-                              nasemPct > 0 ? Math.max(4, Math.min(100, nasemPct)) : 0
+                              exactNasemPct > 0 ? Math.max(4, Math.min(100, exactNasemPct)) : 0
                             }%`,
                           }}
                         />

@@ -219,6 +219,8 @@ export interface Vdd2025NutrientIntakeComparison {
   coveredItemCount: number;
   totalItemCount: number;
   percentOfVdd: number | null;
+  /** Exact unrounded percentage (totalKnown / targetValue * 100) for threshold & color checks */
+  exactPercentOfVdd?: number | null;
   /** Positive = vượt mốc; Negative = còn thiếu so với mốc */
   deltaToTarget: number | null;
   status: MicronutrientDayStatus;
@@ -2533,6 +2535,7 @@ export function compareDailyIntakeWithVdd2025(
     }
 
     let percentOfVdd: number | null = null;
+    let exactPercentOfVdd: number | null = null;
     let deltaToTarget: number | null = null;
     let status: MicronutrientDayStatus = 'no_entries';
     let statusLabel = 'Chưa có ghi chép';
@@ -2558,8 +2561,16 @@ export function compareDailyIntakeWithVdd2025(
         ineligibleReason ??
         'Mốc tham chiếu tự động đang tạm tắt theo chỉ định y tế hạn chế dịch hoặc điện giải; chỉ hiển thị lượng thực tế đã ghi.';
     } else {
+      exactPercentOfVdd =
+        vddTarget.targetValue > 0 ? (totalKnown / vddTarget.targetValue) * 100 : null;
       percentOfVdd =
-        vddTarget.targetValue > 0 ? Math.round((totalKnown / vddTarget.targetValue) * 100) : null;
+        exactPercentOfVdd !== null
+          ? exactPercentOfVdd < 100 && Math.round(exactPercentOfVdd) >= 100
+            ? Math.min(99.9, Math.floor(exactPercentOfVdd * 10) / 10)
+            : exactPercentOfVdd > 200 && Math.round(exactPercentOfVdd) <= 200
+            ? Math.max(200.1, Math.ceil(exactPercentOfVdd * 10) / 10)
+            : Math.round(exactPercentOfVdd)
+          : null;
       deltaToTarget = Math.round((totalKnown - vddTarget.targetValue) * 100) / 100;
 
       if (isSodium) {
@@ -2636,6 +2647,7 @@ export function compareDailyIntakeWithVdd2025(
       coveredItemCount: base.coveredItemCount,
       totalItemCount: base.totalItemCount,
       percentOfVdd,
+      exactPercentOfVdd,
       deltaToTarget,
       status,
       statusLabel,

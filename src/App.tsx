@@ -147,6 +147,7 @@ export function App() {
           todayHydrationSummary={diaryState.todayHydrationSummary}
           todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          trackedFattyAcidIds={diaryState.trackedFattyAcidIds}
           referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
           ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
           zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}

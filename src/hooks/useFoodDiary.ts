@@ -196,7 +196,9 @@ export function useFoodDiary(
   const [hydrationSettings, setHydrationSettings] = useState<HydrationGoalSettings>(() =>
     loadHydrationSettings()
   );
-  const [weightLogs, setWeightLogs] = useState<WeightLogEntry[]>(() => loadWeightLogs());
+  const [weightLogs, setWeightLogs] = useState<WeightLogEntry[]>(() =>
+    loadWeightLogs(loadAppSettingsV2().timezone)
+  );
   const [mealPlan, setMealPlan] = useState<MealPlan | null>(() =>
     reconcileMealPlanWithDiaries(loadMealPlan(), loadDiaries())
   );
@@ -233,8 +235,8 @@ export function useFoodDiary(
   }, [hydrationLogs]);
 
   useEffect(() => {
-    saveWeightLogs(weightLogs);
-  }, [weightLogs]);
+    saveWeightLogs(weightLogs, appSettings.timezone);
+  }, [weightLogs, appSettings.timezone]);
 
   useEffect(() => {
     saveHydrationSettings(hydrationSettings);
@@ -1528,13 +1530,23 @@ export function useFoodDiary(
   }, []);
 
   const addWeightLogEntry = useCallback(
-    (params: { date: string; time?: string; weightKg: number; note?: string }) => {
-      const created = createWeightLogEntry(params);
+    (params: {
+      date: string;
+      time?: string;
+      weightKg: number;
+      note?: string;
+      syncedToProfile?: boolean;
+    }) => {
+      const created = createWeightLogEntry({
+        ...params,
+        todayStr,
+        timezone: appSettings.timezone,
+      });
       if (!created.ok || !created.entry) return created;
       setWeightLogs((prev) => sortWeightLogs([...prev, created.entry!]));
       return created;
     },
-    []
+    [todayStr, appSettings.timezone]
   );
 
   const removeWeightLogEntry = useCallback((id: string) => {

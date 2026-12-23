@@ -1,4 +1,4 @@
-import { shiftDateString } from './dateUtils';
+import { DEFAULT_TIMEZONE, getTodayDateString, shiftDateString } from './dateUtils';
 import { WeightChartViewMode, WeightLogEntry } from '../../types/weightLog';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -6,6 +6,31 @@ const TIME_RE = /^\d{2}:\d{2}$/;
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+/**
+ * Validates that a YYYY-MM-DD string represents an actual calendar date
+ * (rejects non-existent dates like 2026-02-31, 2025-02-29, 2026-04-31, 2026-13-01).
+ */
+export function isValidCalendarDate(dateStr: string): boolean {
+  if (typeof dateStr !== 'string' || !DATE_RE.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+/**
+ * Validates that a HH:mm string represents a real 24-hour clock time (00:00..23:59).
+ */
+export function isValidTimeHHMM(timeStr: string): boolean {
+  if (typeof timeStr !== 'string' || !TIME_RE.test(timeStr)) return false;
+  const [h, m] = timeStr.split(':').map(Number);
+  return h >= 0 && h <= 23 && m >= 0 && m <= 59;
 }
 
 export function sortWeightLogs(entries: WeightLogEntry[]): WeightLogEntry[] {
@@ -17,13 +42,18 @@ export function sortWeightLogs(entries: WeightLogEntry[]): WeightLogEntry[] {
   });
 }
 
-export function normalizeWeightLogEntry(raw: unknown): WeightLogEntry | null {
-  if (!raw || typeof raw !== 'object') return null;
+export function normalizeWeightLogEntry(
+  raw: unknown,
+  maxDateStr?: string
+): WeightLogEntry | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Partial<WeightLogEntry>;
-  if (typeof r.date !== 'string' || !DATE_RE.test(r.date)) return null;
+  if (typeof r.date !== 'string' || !isValidCalendarDate(r.date)) return null;
+  if (maxDateStr && r.date > maxDateStr) return null;
   const weightKg = Number(r.weightKg);
   if (!Number.isFinite(weightKg) || weightKg < 10 || weightKg > 250) return null;
-  const time = typeof r.time === 'string' && TIME_RE.test(r.time) ? r.time : '08:00';
+  const time = r.time === undefined ? '08:00' : r.time;
+  if (typeof time !== 'string' || !isValidTimeHHMM(time)) return null;
   const id =
     typeof r.id === 'string' && r.id.trim()
       ? r.id.trim()
@@ -39,16 +69,17 @@ export function normalizeWeightLogEntry(raw: unknown): WeightLogEntry | null {
     time,
     weightKg: round2(weightKg),
     ...(note ? { note } : {}),
+    ...(typeof r.syncedToProfile === 'boolean' ? { syncedToProfile: r.syncedToProfile } : {}),
     createdAt,
   };
 }
 
-export function normalizeWeightLogs(raw: unknown): WeightLogEntry[] {
+export function normalizeWeightLogs(raw: unknown, maxDateStr?: string): WeightLogEntry[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: WeightLogEntry[] = [];
   for (const item of raw) {
-    const entry = normalizeWeightLogEntry(item);
+    const entry = normalizeWeightLogEntry(item, maxDateStr);
     if (entry && !seen.has(entry.id)) {
       seen.add(entry.id);
       out.push(entry);
@@ -57,19 +88,113 @@ export function normalizeWeightLogs(raw: unknown): WeightLogEntry[] {
   return sortWeightLogs(out);
 }
 
+/**
+ * Strictly validates `weightLogs` during JSON backup import:
+ * - `undefined` is allowed for backward compatibility with older backups (returns empty list)
+ * - Non-array values (e.g. "invalid", null, {}) are REJECTED with a clear error
+ * - Any entry with invalid calendar date (e.g. 2026-02-31), future date (relative to app timezone),
+ *   invalid clock time (e.g. 29:99), or invalid weight (< 10 or > 250 kg) is REJECTED so existing data is never overwritten.
+ */
+export function validateWeightLogsForImport(
+  raw: unknown,
+  timezone = DEFAULT_TIMEZONE,
+  todayOverride?: string
+): { ok: boolean; error?: string; entries?: WeightLogEntry[] } {
+  if (raw === undefined) {
+    return { ok: true, entries: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return {
+      ok: false,
+      error:
+        'Cấu trúc dữ liệu cân nặng (weightLogs) không hợp lệ (phải là danh sách mảng). Dữ liệu hiện tại được giữ nguyên.',
+    };
+  }
+  const todayStr = todayOverride ?? getTodayDateString(timezone);
+  const seen = new Set<string>();
+  const valid: WeightLogEntry[] = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return {
+        ok: false,
+        error: `Mốc cân nặng #${i + 1} không đúng định dạng đối tượng. Dữ liệu hiện tại được giữ nguyên.`,
+      };
+    }
+    const r = item as Record<string, unknown>;
+    if (typeof r.date !== 'string' || !isValidCalendarDate(r.date)) {
+      return {
+        ok: false,
+        error: `Mốc cân nặng #${i + 1} có ngày không tồn tại trên lịch (${String(r.date ?? '')}). Dữ liệu hiện tại được giữ nguyên.`,
+      };
+    }
+    if (r.date > todayStr) {
+      return {
+        ok: false,
+        error: `Mốc cân nặng #${i + 1} có ngày trong tương lai (${r.date} > ${todayStr}). Dữ liệu hiện tại được giữ nguyên.`,
+      };
+    }
+    if (r.time !== undefined && (typeof r.time !== 'string' || !isValidTimeHHMM(r.time))) {
+      return {
+        ok: false,
+        error: `Mốc cân nặng #${i + 1} có giờ không hợp lệ (${String(r.time)}). Dữ liệu hiện tại được giữ nguyên.`,
+      };
+    }
+    const weightKg = typeof r.weightKg === 'number' ? r.weightKg : Number(r.weightKg);
+    if (
+      r.weightKg === null ||
+      r.weightKg === '' ||
+      typeof r.weightKg === 'boolean' ||
+      !Number.isFinite(weightKg) ||
+      weightKg < 10 ||
+      weightKg > 250
+    ) {
+      return {
+        ok: false,
+        error: `Mốc cân nặng #${i + 1} có cân nặng không hợp lệ (cần trong khoảng 10–250 kg). Dữ liệu hiện tại được giữ nguyên.`,
+      };
+    }
+
+    const normalized = normalizeWeightLogEntry(item, todayStr);
+    if (!normalized) {
+      return {
+        ok: false,
+        error: `Mốc cân nặng #${i + 1} không hợp lệ. Dữ liệu hiện tại được giữ nguyên.`,
+      };
+    }
+    if (!seen.has(normalized.id)) {
+      seen.add(normalized.id);
+      valid.push(normalized);
+    }
+  }
+
+  return { ok: true, entries: sortWeightLogs(valid) };
+}
+
 export function createWeightLogEntry(params: {
   date: string;
   time?: string;
   weightKg: number;
   note?: string;
+  syncedToProfile?: boolean;
+  todayStr?: string;
+  timezone?: string;
 }): { ok: boolean; error?: string; entry?: WeightLogEntry } {
   const date = (params.date ?? '').trim();
-  if (!DATE_RE.test(date)) {
-    return { ok: false, error: 'Ngày ghi nhận không hợp lệ (cần định dạng YYYY-MM-DD).' };
+  if (!isValidCalendarDate(date)) {
+    return { ok: false, error: 'Ngày ghi nhận không hợp lệ hoặc không tồn tại trên lịch (YYYY-MM-DD).' };
+  }
+  const maxDate = params.todayStr ?? getTodayDateString(params.timezone ?? DEFAULT_TIMEZONE);
+  if (date > maxDate) {
+    return {
+      ok: false,
+      error: `Không thể ghi mốc cân nặng cho ngày trong tương lai (${date} > ${maxDate}).`,
+    };
   }
   const time = (params.time ?? '08:00').trim();
-  if (!TIME_RE.test(time)) {
-    return { ok: false, error: 'Giờ ghi nhận không hợp lệ (cần định dạng HH:mm).' };
+  if (!isValidTimeHHMM(time)) {
+    return { ok: false, error: 'Giờ ghi nhận không hợp lệ (cần từ 00:00 đến 23:59).' };
   }
   const weightKg = Number(params.weightKg);
   if (!Number.isFinite(weightKg) || weightKg < 10 || weightKg > 250) {
@@ -85,8 +210,65 @@ export function createWeightLogEntry(params: {
       time,
       weightKg: round2(weightKg),
       ...(note ? { note } : {}),
+      ...(typeof params.syncedToProfile === 'boolean'
+        ? { syncedToProfile: params.syncedToProfile }
+        : {}),
       createdAt: nowIso,
     },
+  };
+}
+
+/**
+ * Determines whether deleting a weight log entry should offer restoring UserProfile.weightKg
+ * to the previous latest synced weight entry:
+ * - Only triggers if `deletedEntry.syncedToProfile === true`
+ * - Only triggers if `currentProfileWeightKg` still matches `deletedEntry.weightKg` (respects manual edits in Profile)
+ * - Only triggers if `deletedEntry` was the chronologically latest synced entry
+ * - Suggests the latest remaining entry with `syncedToProfile === true` (respects unsynced entries)
+ */
+export function evaluateWeightDeletionProfileSync(params: {
+  deletedEntry: WeightLogEntry;
+  remainingEntries: WeightLogEntry[];
+  currentProfileWeightKg?: number | null;
+}): {
+  shouldPromptRestore: boolean;
+  suggestedWeightKg: number | null;
+  suggestedEntry: WeightLogEntry | null;
+} {
+  const { deletedEntry, remainingEntries, currentProfileWeightKg } = params;
+  if (!deletedEntry.syncedToProfile) {
+    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+  }
+  if (
+    currentProfileWeightKg === undefined ||
+    currentProfileWeightKg === null ||
+    !Number.isFinite(currentProfileWeightKg) ||
+    Math.abs(currentProfileWeightKg - deletedEntry.weightKg) >= 0.05
+  ) {
+    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+  }
+
+  const deletedKey = `${deletedEntry.date}T${deletedEntry.time}`;
+  const remainingSynced = sortWeightLogs(
+    remainingEntries.filter((e) => e.syncedToProfile === true)
+  );
+
+  // If a newer synced entry still exists, the deleted entry was NOT the active synced weight
+  const hasNewerSynced = remainingSynced.some((e) => `${e.date}T${e.time}` > deletedKey);
+  if (hasNewerSynced) {
+    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+  }
+
+  const fallbackEntry =
+    remainingSynced.length > 0 ? remainingSynced[remainingSynced.length - 1] : null;
+  if (!fallbackEntry) {
+    return { shouldPromptRestore: false, suggestedWeightKg: null, suggestedEntry: null };
+  }
+
+  return {
+    shouldPromptRestore: true,
+    suggestedWeightKg: fallbackEntry.weightKg,
+    suggestedEntry: fallbackEntry,
   };
 }
 
@@ -129,7 +311,7 @@ function shiftMonthKey(yearMonth: string, deltaMonths: number): string {
   const [yStr, mStr] = yearMonth.split('-');
   const total = Number(yStr) * 12 + (Number(mStr) - 1) + deltaMonths;
   const ny = Math.floor(total / 12);
-  const nm = ((total % 12) + 12) % 12 + 1;
+  const nm = (((total % 12) + 12) % 12) + 1;
   return `${ny}-${String(nm).padStart(2, '0')}`;
 }
 
@@ -141,7 +323,18 @@ export function buildWeightChartSeries(params: {
   customEnd?: string;
 }): WeightChartSeriesResult {
   const { mode, todayStr } = params;
-  const sorted = sortWeightLogs(params.entries);
+  // Apply uniform strict validation across all 4 views (reject invalid calendar dates, invalid times, and future dates)
+  const sorted = sortWeightLogs(
+    params.entries.filter(
+      (e) =>
+        isValidCalendarDate(e.date) &&
+        e.date <= todayStr &&
+        isValidTimeHHMM(e.time) &&
+        Number.isFinite(e.weightKg) &&
+        e.weightKg >= 10 &&
+        e.weightKg <= 250
+    )
+  );
 
   let filteredEntries: WeightLogEntry[] = [];
   let rangeLabel = '';
@@ -227,12 +420,13 @@ export function buildWeightChartSeries(params: {
       };
     });
   } else {
-    const rawStart = params.customStart && DATE_RE.test(params.customStart)
-      ? params.customStart
-      : shiftDateString(todayStr, -29);
-    const rawEnd = params.customEnd && DATE_RE.test(params.customEnd)
-      ? params.customEnd
-      : todayStr;
+    const rawStart =
+      params.customStart && isValidCalendarDate(params.customStart)
+        ? params.customStart
+        : shiftDateString(todayStr, -29);
+    const rawEndRaw =
+      params.customEnd && isValidCalendarDate(params.customEnd) ? params.customEnd : todayStr;
+    const rawEnd = rawEndRaw > todayStr ? todayStr : rawEndRaw;
     const start = rawStart <= rawEnd ? rawStart : rawEnd;
     const end = rawEnd >= rawStart ? rawEnd : rawStart;
     filteredEntries = sorted.filter((e) => e.date >= start && e.date <= end);

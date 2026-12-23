@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CartesianGrid,
   Line,
@@ -9,10 +9,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Plus, Scale, Trash2 } from 'lucide-react';
+import { Plus, RotateCcw, Scale, Trash2 } from 'lucide-react';
 import { shiftDateString } from '../../lib/diary/dateUtils';
 import {
   buildWeightChartSeries,
+  evaluateWeightDeletionProfileSync,
   WeightChartPoint,
 } from '../../lib/diary/weightHistoryEngine';
 import { WeightChartViewMode, WeightLogEntry } from '../../types/weightLog';
@@ -27,6 +28,7 @@ interface WeightProgressChartCardProps {
     time: string;
     weightKg: number;
     note?: string;
+    syncedToProfile?: boolean;
   }) => { ok: boolean; error?: string; entry?: WeightLogEntry };
   onRemoveWeightEntry: (id: string) => void;
   onSyncProfileWeight?: (weightKg: number) => void;
@@ -61,6 +63,18 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [showAllLogs, setShowAllLogs] = useState<boolean>(false);
+  const [pendingRestorePrompt, setPendingRestorePrompt] = useState<{
+    deletedWeightKg: number;
+    suggestedWeightKg: number;
+    suggestedDate: string;
+    suggestedTime: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (currentWeightKg && Number.isFinite(currentWeightKg)) {
+      setWeightInput(String(currentWeightKg));
+    }
+  }, [currentWeightKg]);
 
   const series = useMemo(
     () =>
@@ -90,34 +104,66 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
     e.preventDefault();
     setFormError(null);
     setFormSuccess(null);
+    setPendingRestorePrompt(null);
     const parsedWeight = Number(weightInput);
+
+    // Determine whether this entry will actually become the latest synced profile weight
+    const newKey = `${dateInput}T${timeInput}`;
+    const latestExisting = weightLogs.reduce<string | null>((acc, item) => {
+      const k = `${item.date}T${item.time}`;
+      return !acc || k > acc ? k : acc;
+    }, null);
+    const willSyncProfile = Boolean(
+      syncToProfile && onSyncProfileWeight && (!latestExisting || newKey >= latestExisting)
+    );
+
     const res = onAddWeightEntry({
       date: dateInput,
       time: timeInput,
       weightKg: parsedWeight,
       note: noteInput,
+      syncedToProfile: willSyncProfile,
     });
     if (!res.ok) {
       setFormError(res.error ?? 'Không thể lưu mốc cân nặng.');
       return;
     }
 
-    // Sync to Profile ONLY when checked and the new entry is at or after the latest existing timestamp
-    if (syncToProfile && onSyncProfileWeight && res.entry) {
-      const newKey = `${res.entry.date}T${res.entry.time}`;
-      const latestExisting = weightLogs.reduce<string | null>((acc, item) => {
-        const k = `${item.date}T${item.time}`;
-        return !acc || k > acc ? k : acc;
-      }, null);
-      if (!latestExisting || newKey >= latestExisting) {
-        onSyncProfileWeight(res.entry.weightKg);
-      }
+    if (willSyncProfile && onSyncProfileWeight && res.entry) {
+      onSyncProfileWeight(res.entry.weightKg);
     }
 
     setNoteInput('');
     setFormSuccess(
-      `Đã ghi ${res.entry?.weightKg.toLocaleString('vi-VN')} kg (${dateInput} ${timeInput}).`
+      `Đã ghi ${res.entry?.weightKg.toLocaleString('vi-VN')} kg (${dateInput} ${timeInput})${
+        willSyncProfile ? ' và cập nhật vào Hồ sơ.' : '.'
+      }`
     );
+  };
+
+  const handleDeleteEntry = (entry: WeightLogEntry) => {
+    const remaining = weightLogs.filter((x) => x.id !== entry.id);
+    onRemoveWeightEntry(entry.id);
+    setFormError(null);
+    setFormSuccess(null);
+
+    if (onSyncProfileWeight) {
+      const syncEval = evaluateWeightDeletionProfileSync({
+        deletedEntry: entry,
+        remainingEntries: remaining,
+        currentProfileWeightKg: currentWeightKg,
+      });
+      if (syncEval.shouldPromptRestore && syncEval.suggestedEntry && syncEval.suggestedWeightKg !== null) {
+        setPendingRestorePrompt({
+          deletedWeightKg: entry.weightKg,
+          suggestedWeightKg: syncEval.suggestedWeightKg,
+          suggestedDate: syncEval.suggestedEntry.date,
+          suggestedTime: syncEval.suggestedEntry.time,
+        });
+        return;
+      }
+    }
+    setPendingRestorePrompt(null);
   };
 
   const recentEntries = useMemo(
@@ -324,8 +370,59 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
           </div>
 
           {formError && <p className="text-[11px] font-medium text-[#9a4635]">{formError}</p>}
-          {formSuccess && <p className="text-[11px] font-medium text-[#156955]">{formSuccess}</p>}
         </form>
+      )}
+
+      {formSuccess && (
+        <p
+          data-testid="weight-action-feedback"
+          className="rounded-lg bg-[#25b694]/15 px-3 py-1.5 text-[11px] font-medium text-[#156955]"
+        >
+          {formSuccess}
+        </p>
+      )}
+
+      {/* Sync-back confirmation banner when deleting a weight entry that synced to Profile */}
+      {pendingRestorePrompt && onSyncProfileWeight && (
+        <div
+          data-testid="weight-delete-sync-prompt"
+          className="rounded-xl border border-[#E5AD52]/60 bg-[#faefdc] p-3 space-y-2 text-xs text-[#8c5d12]"
+        >
+          <p className="leading-relaxed">
+            Mốc <strong>{pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg</strong>{' '}
+            vừa xóa đang đồng bộ với Hồ sơ cá nhân. Bạn có muốn khôi phục cân nặng Hồ sơ về mốc gần
+            nhất{' '}
+            <strong>
+              {pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg
+            </strong>{' '}
+            ({pendingRestorePrompt.suggestedDate} · {pendingRestorePrompt.suggestedTime}) không?
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="confirm-restore-weight-btn"
+              onClick={() => {
+                onSyncProfileWeight(pendingRestorePrompt.suggestedWeightKg);
+                setFormSuccess(
+                  `Đã khôi phục cân nặng Hồ sơ về ${pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg và đồng bộ mục tiêu dinh dưỡng.`
+                );
+                setPendingRestorePrompt(null);
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Khôi phục {pendingRestorePrompt.suggestedWeightKg.toLocaleString('vi-VN')} kg vào Hồ sơ
+            </button>
+            <button
+              type="button"
+              data-testid="keep-current-weight-btn"
+              onClick={() => setPendingRestorePrompt(null)}
+              className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50"
+            >
+              Giữ nguyên {pendingRestorePrompt.deletedWeightKg.toLocaleString('vi-VN')} kg
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Weight Line Chart */}
@@ -432,7 +529,8 @@ export const WeightProgressChartCard: React.FC<WeightProgressChartCardProps> = (
                   </strong>
                   <button
                     type="button"
-                    onClick={() => onRemoveWeightEntry(item.id)}
+                    data-testid={`delete-weight-entry-${item.id}`}
+                    onClick={() => handleDeleteEntry(item)}
                     className="p-1 rounded-md text-slate-400 hover:text-[#9a4635] hover:bg-[#C76C58]/10 transition-colors"
                     aria-label={`Xóa mốc cân nặng ${item.date} ${item.time}`}
                     title="Xóa mốc này"

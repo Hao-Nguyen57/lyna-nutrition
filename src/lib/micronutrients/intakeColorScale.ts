@@ -2,7 +2,11 @@ import { formatMicronutrientAmount } from './micronutrientEngine';
 import { DailyFattyAcidsSummary } from '../../types/lynaProduct';
 import { MealTypeId } from '../../types/diary';
 import { MicronutrientDayStatus } from '../../types/micronutrients';
-import { Vdd2025EssentialFattyAcidTarget } from '../vdd2025/vdd2025Engine';
+import {
+  Vdd2025EssentialFattyAcidId,
+  Vdd2025EssentialFattyAcidTarget,
+} from '../vdd2025/vdd2025Engine';
+import { formatShortSourceCitation } from '../../utils/sourceCitation';
 
 export type DailyIntakeTone = 'neutral' | 'low_yellow' | 'optimal_green' | 'exceeded_red';
 
@@ -25,7 +29,7 @@ export interface DailyIntakeVisualStyle {
 }
 
 const GREEN_START_RGB: [number, number, number] = [0x25, 0xb6, 0x94]; // #25b694 (30%)
-const GREEN_END_RGB: [number, number, number] = [0x15, 0x69, 0x55]; // #156955 (100%)
+const GREEN_END_RGB: [number, number, number] = [0x15, 0x69, 0x55]; // #156955 (200%)
 
 function toHexByte(n: number): string {
   return Math.max(0, Math.min(255, Math.round(n)))
@@ -42,6 +46,69 @@ export function interpolateGreenHex(percent: number): string {
   const g = GREEN_START_RGB[1] + (GREEN_END_RGB[1] - GREEN_START_RGB[1]) * t;
   const b = GREEN_START_RGB[2] + (GREEN_END_RGB[2] - GREEN_START_RGB[2]) * t;
   return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
+}
+
+/**
+ * Formats an exact unrounded percentage for display without crossing critical thresholds:
+ * - 29.6% stays "29,6" (never rounded up to 30%)
+ * - 99.6% stays "99,6" (never rounded up to 100%)
+ * - 200.4% stays "200,4" (never rounded down to 200%)
+ */
+export function formatExactDisplayPercent(exactPercent: number): string {
+  if (!Number.isFinite(exactPercent)) return '0';
+  if (exactPercent < 30 && Math.round(exactPercent) >= 30) {
+    const floored = Math.min(29.9, Math.floor(exactPercent * 10) / 10);
+    return floored.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  }
+  if (exactPercent < 100 && Math.round(exactPercent) >= 100) {
+    const floored = Math.min(99.9, Math.floor(exactPercent * 10) / 10);
+    return floored.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  }
+  if (exactPercent > 200 && Math.round(exactPercent) <= 200) {
+    const ceiled = Math.max(200.1, Math.ceil(exactPercent * 10) / 10);
+    return ceiled.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  }
+  return Math.round(exactPercent).toLocaleString('vi-VN');
+}
+
+/**
+ * Resolves the accurate short source tag for an essential fatty acid target
+ * so badge, subtitle, %, status pill, and detail panel always agree with the actual source
+ * (including fallback sources such as FAO/WHO 2010 or EFSA/FAO-WHO 2010).
+ */
+export function resolveEfaShortSourceTag(
+  efa: Pick<Vdd2025EssentialFattyAcidTarget, 'sourceLabel' | 'isFallbackSource'>,
+  referenceStandard: 'vdd2025' | 'nasem_v3'
+): string {
+  const s = (efa.sourceLabel ?? '').toLowerCase();
+  if (s.includes('efsa') && s.includes('fao')) return 'EFSA/FAO-WHO 2010';
+  if (s.includes('fao/who') || s.includes('fao-who')) return 'FAO/WHO 2010';
+  if (s.includes('efsa')) return 'EFSA 2010';
+  if (s.includes('nasem') || s.includes('iom')) return 'NASEM';
+  if (s.includes('2026')) return 'VDD 2026';
+  if (s.includes('viện dinh dưỡng') || s.includes('vdd')) return 'VDD 2025';
+  const short = formatShortSourceCitation(efa.sourceLabel);
+  if (short) return short;
+  return referenceStandard === 'vdd2025' ? 'VDD 2025' : 'NASEM';
+}
+
+/**
+ * Determines whether the Omega-3 S2/S3 Lyna supplement panel should be displayed
+ * for the currently tracked/selected fatty acids and clinical eligibility:
+ * - Suppressed when automatic references/suggestions are disabled (e.g. fluid/electrolyte restriction)
+ * - Shown ONLY when at least one tracked fatty acid has verified S2/S3 label data:
+ *   DHA + EPA (both VDD & NASEM), or Total Omega-3 under VDD (never Omega-6 or NASEM ALA).
+ */
+export function shouldShowOmegaLynaRecommendations(params: {
+  visibleFattyAcidIds: Vdd2025EssentialFattyAcidId[];
+  referenceStandard: 'vdd2025' | 'nasem_v3';
+  eligibleForReferences: boolean;
+}): boolean {
+  const { visibleFattyAcidIds, referenceStandard, eligibleForReferences } = params;
+  if (!eligibleForReferences) return false;
+  if (visibleFattyAcidIds.includes('dha_epa')) return true;
+  if (referenceStandard === 'vdd2025' && visibleFattyAcidIds.includes('omega_3')) return true;
+  return false;
 }
 
 const NEUTRAL_STYLE: DailyIntakeVisualStyle = {
@@ -104,14 +171,12 @@ function buildGreenStyle(percent: number): DailyIntakeVisualStyle {
 }
 
 /**
- * Resolves the unified v0.5.2 visual color scale for daily vitamin, mineral & essential fatty acid intake:
+ * Resolves the unified v0.5.2 visual color scale using EXACT unrounded values:
  * - < 30%: Yellow warning (#faefdc)
- * - 30% to 200%: Green progression (#25b694 -> #156955)
- * - Above 200% (or UL / Sodium limit exceeded): Red alert (#C76C58 / #9a4635)
- * - When `suppressOverThresholdAlert` is true (e.g. DHA + EPA): never shows red alert; >= 30% stays green.
+ * - 30% to 200% (inclusive): Green progression (#25b694 -> #156955)
+ * - Strictly > 200% (or UL / Sodium limit exceeded): Red alert (#C76C58 / #9a4635)
+ * - When `suppressOverThresholdAlert` is true (DHA + EPA): never shows red alert; >= 30% stays green.
  * - Missing / no entries / reference disabled: Neutral slate (never coerced to 0%)
- *
- * For upper-limit nutrients (Sodium): <= limit is green (safe), at limit is yellow, > limit is red.
  */
 export function resolveDailyIntakeVisualStyle(params: {
   percentOfTarget: number | null;
@@ -165,24 +230,34 @@ export function resolveDailyIntakeVisualStyle(params: {
     return EXCEEDED_RED_STYLE;
   }
 
-  if (percentOfTarget === null || !Number.isFinite(percentOfTarget)) {
+  // Prefer exact ratio from totalKnown/targetValue when available so rounding never flips boundaries
+  const exactPercent =
+    totalKnown !== null && targetValue !== null && targetValue > 0
+      ? (totalKnown / targetValue) * 100
+      : percentOfTarget;
+
+  if (exactPercent === null || !Number.isFinite(exactPercent)) {
     return NEUTRAL_STYLE;
   }
 
-  if (!suppressOverThresholdAlert && percentOfTarget > 200) {
+  if (!suppressOverThresholdAlert && exactPercent > 200) {
     return EXCEEDED_RED_STYLE;
   }
 
-  if (percentOfTarget < 30) {
+  if (exactPercent < 30) {
     return LOW_YELLOW_STYLE;
   }
 
-  return buildGreenStyle(percentOfTarget);
+  return buildGreenStyle(exactPercent);
 }
 
 /**
- * Produces a concise, prominent Vietnamese warning/status label matching the 3 color bands
- * while preserving exact UL/Sodium limit warnings and partial-data honesty.
+ * Produces an accurate, honest Vietnamese warning/status label using EXACT unrounded thresholds:
+ * - Strictly honors UL & Sodium limit warnings first
+ * - < 30%: yellow warning with remaining deficit
+ * - 30% to < 100%: green progress/tracking label explicitly showing remaining deficit (NEVER claims reached or "Trong ngưỡng khuyến cáo")
+ * - 100% to 200% (or >= 100% when suppressOverThresholdAlert): reached target label
+ * - > 200% (unless suppressOverThresholdAlert): red alert
  */
 export function formatDailyIntakeAlertLabel(params: {
   percentOfTarget: number | null;
@@ -193,6 +268,10 @@ export function formatDailyIntakeAlertLabel(params: {
   standardLabel: string;
   isLimitNutrient?: boolean;
   suppressOverThresholdAlert?: boolean;
+  totalKnown?: number | null;
+  targetValue?: number | null;
+  unit?: string;
+  isDayComplete?: boolean;
 }): string {
   const {
     percentOfTarget,
@@ -203,6 +282,10 @@ export function formatDailyIntakeAlertLabel(params: {
     standardLabel,
     isLimitNutrient = false,
     suppressOverThresholdAlert = false,
+    totalKnown = null,
+    targetValue = null,
+    unit,
+    isDayComplete,
   } = params;
 
   if (
@@ -211,33 +294,69 @@ export function formatDailyIntakeAlertLabel(params: {
     status === 'insufficient_data' ||
     status === 'reference_disabled' ||
     status === 'above_ul_logged' ||
-    status === 'above_guideline_limit' ||
-    percentOfTarget === null
+    status === 'above_guideline_limit'
   ) {
     return fallbackLabel;
   }
 
+  const exactPercent =
+    totalKnown !== null && targetValue !== null && targetValue > 0
+      ? (totalKnown / targetValue) * 100
+      : percentOfTarget;
+
+  if (exactPercent === null || !Number.isFinite(exactPercent)) {
+    return fallbackLabel;
+  }
+
   const isPartial = totalItemCount > 0 && coveredItemCount < totalItemCount;
-  const pctRounded = Math.round(percentOfTarget);
+  const pctStr = formatExactDisplayPercent(exactPercent);
   const partialSuffix = isPartial ? ` · ${coveredItemCount}/${totalItemCount} món có DL` : '';
 
-  if (!suppressOverThresholdAlert && percentOfTarget > 200) {
-    return `Vượt ngưỡng trên 200% (${pctRounded}% mốc ${standardLabel}${partialSuffix})`;
+  const deficitAmt =
+    totalKnown !== null && targetValue !== null && totalKnown < targetValue
+      ? Math.round((targetValue - totalKnown) * 100) / 100
+      : null;
+  const deficitText =
+    deficitAmt !== null && deficitAmt > 0 && unit
+      ? `còn thiếu ${formatMicronutrientAmount(deficitAmt, unit)}`
+      : null;
+
+  if (!suppressOverThresholdAlert && exactPercent > 200) {
+    return `Vượt ngưỡng trên 200% (${pctStr}% mốc ${standardLabel}${partialSuffix})`;
   }
 
-  if (percentOfTarget < 30) {
-    return `Dưới 30% mốc ${standardLabel} (${pctRounded}%${partialSuffix})`;
+  if (exactPercent < 30) {
+    if (deficitText) {
+      return isPartial
+        ? `Dưới 30% (${pctStr}% · ${deficitText} · ${coveredItemCount}/${totalItemCount} món có DL)`
+        : isDayComplete === false
+        ? `Đang ghi nhận · Dưới 30% (${pctStr}% · ${deficitText})`
+        : `Dưới 30% mốc ${standardLabel} (${pctStr}% · ${deficitText})`;
+    }
+    return `Dưới 30% mốc ${standardLabel} (${pctStr}%${partialSuffix})`;
   }
 
-  if (percentOfTarget >= 100 || status === 'meets_reference_logged') {
-    return isPartial
-      ? `Đạt mốc ${standardLabel} (${pctRounded}% · ${coveredItemCount}/${totalItemCount} món có DL)`
-      : `Đạt mốc ${standardLabel} (${pctRounded}%)`;
+  // Strictly below 100% (e.g. 36% or 99.6%) -> NEVER report as met!
+  if (exactPercent < 100) {
+    if (isPartial) {
+      return deficitText
+        ? `Tổng đã biết (${pctStr}%) · ${deficitText} · ${coveredItemCount}/${totalItemCount} món có DL`
+        : `Tổng đã biết (${pctStr}% mốc ${standardLabel} · ${coveredItemCount}/${totalItemCount} món có DL)`;
+    }
+    if (isDayComplete === false || status === 'tracking_today') {
+      return deficitText
+        ? `Đang ghi nhận (${pctStr}%) · ${deficitText}`
+        : `Đang ghi nhận (${pctStr}% mốc ${standardLabel})`;
+    }
+    return deficitText
+      ? `Chưa đạt mốc ${standardLabel} (${pctStr}%) · ${deficitText}`
+      : `Chưa đạt mốc ${standardLabel} (${pctStr}%)`;
   }
 
+  // Exact >= 100% (and <= 200%, or >= 100% when suppressOverThresholdAlert)
   return isPartial
-    ? `Trong ngưỡng khuyến cáo (${pctRounded}% · ${coveredItemCount}/${totalItemCount} món có DL)`
-    : `Trong ngưỡng khuyến cáo (${pctRounded}% mốc ${standardLabel})`;
+    ? `Đạt mốc ${standardLabel} (${pctStr}% · ${coveredItemCount}/${totalItemCount} món có DL)`
+    : `Đạt mốc ${standardLabel} (${pctStr}%)`;
 }
 
 export type FattyAcidAttainmentState =
@@ -259,14 +378,21 @@ export interface FattyAcidMealContributionItem {
 export interface EssentialFattyAcidDailyEvaluation {
   id: Vdd2025EssentialFattyAcidTarget['id'];
   unitShort: 'mg' | 'g';
+  /** Accurate short label of the actual reference source (e.g. "VDD 2025", "VDD 2026", "FAO/WHO 2010", "EFSA/FAO-WHO 2010", "NASEM") */
+  sourceShortTag: string;
   totalKnown: number | null;
   totalDisplay: string;
   coveredCount: number;
   totalItemsCount: number;
+  /** Exact unrounded percentage vs target (null when missing/disabled) */
+  exactPercentOfTarget: number | null;
+  /** Boundary-safe numeric percentage (null when missing/disabled) */
   percentOfTarget: number | null;
+  /** Boundary-safe formatted percentage string (e.g. "99,6", "200,4", "520") */
+  displayPercentText: string | null;
   deltaToTarget: number | null;
   attainmentState: FattyAcidAttainmentState;
-  /** true = đã đạt (hoặc vượt), false = chưa đạt (trên DL đã biết), null = chưa đủ DL để kết luận */
+  /** true = đã đạt (hoặc vượt), false = chưa đạt (trên DL đã biết), null = chưa đủ DL hoặc tắt mốc */
   isMet: boolean | null;
   statusLabel: string;
   statusDetail: string;
@@ -289,12 +415,14 @@ function r2(n: number): number {
 
 /**
  * Evaluates daily Essential Fatty Acid intake against the active profile's reference standard
- * with strict v0.5 rules:
- * - DHA+EPA strictly uses verified dhaPlusEpaMg
+ * with strict v0.5/v0.5.2 rules:
+ * - DHA+EPA strictly uses verified dhaPlusEpaMg (no red alert above 200%)
  * - VDD Omega-3 uses declared Total Omega-3 (never defaults to DHA+EPA)
  * - NASEM Omega-3 (ALA) strictly uses declared ALA (never adds DHA/EPA or Total Omega-3)
  * - Omega-6 strictly uses declared Omega-6 (never inferred)
  * - Missing data stays null (never coerced to 0 or 0%)
+ * - When `eligibleForReferences` is false, hides % / target delta / attainment and sets `reference_disabled`
+ * - Uses accurate `sourceShortTag` matching fallback sources (FAO/WHO 2010, EFSA/FAO-WHO 2010)
  */
 export function evaluateEssentialFattyAcidDailyStatus(params: {
   efa: Vdd2025EssentialFattyAcidTarget;
@@ -303,7 +431,7 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
   eligibleForReferences: boolean;
 }): EssentialFattyAcidDailyEvaluation {
   const { efa, dailyFattyAcids, referenceStandard, eligibleForReferences } = params;
-  const stdLabel = referenceStandard === 'vdd2025' ? 'VDD' : 'NASEM';
+  const sourceShortTag = resolveEfaShortSourceTag(efa, referenceStandard);
   const unitShort: 'mg' | 'g' = efa.id === 'dha_epa' ? 'mg' : 'g';
   const totalItemsCount = dailyFattyAcids.totalItemsCount;
 
@@ -351,7 +479,6 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
     }
   } else if (efa.id === 'omega_3') {
     if (referenceStandard === 'nasem_v3') {
-      // Strictly ALA only — NEVER add DHA/EPA or Total Omega-3
       totalKnown = dailyFattyAcids.alaMg !== null ? r2(dailyFattyAcids.alaMg / 1000) : null;
       coveredCount = dailyFattyAcids.alaCoveredCount;
       for (const m of dailyFattyAcids.byMeal ?? []) {
@@ -377,7 +504,6 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
         }
       }
     } else {
-      // VDD Total Omega-3 strictly from declared Total Omega-3
       totalKnown =
         dailyFattyAcids.totalOmega3Mg !== null ? r2(dailyFattyAcids.totalOmega3Mg / 1000) : null;
       coveredCount = dailyFattyAcids.totalOmega3CoveredCount;
@@ -408,7 +534,6 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
       }
     }
   } else {
-    // Omega-6 strictly from declared Omega-6 (never inferred)
     totalKnown = dailyFattyAcids.omega6Mg !== null ? r2(dailyFattyAcids.omega6Mg / 1000) : null;
     coveredCount = dailyFattyAcids.omega6CoveredCount;
     for (const m of dailyFattyAcids.byMeal ?? []) {
@@ -453,19 +578,55 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
     return {
       id: efa.id,
       unitShort,
+      sourceShortTag,
       totalKnown: null,
       totalDisplay: '—',
       coveredCount: 0,
       totalItemsCount: 0,
+      exactPercentOfTarget: null,
       percentOfTarget: null,
+      displayPercentText: null,
       deltaToTarget: null,
-      attainmentState: 'no_entries',
+      attainmentState: eligibleForReferences ? 'no_entries' : 'reference_disabled',
       isMet: null,
-      statusLabel: 'Chưa có ghi chép',
-      statusDetail: 'Ngày này chưa ghi nhận món ăn hoặc sản phẩm nào (không quy đổi thành 0).',
+      statusLabel: eligibleForReferences
+        ? 'Chưa có ghi chép'
+        : 'Chưa có ghi chép (tắt mốc tự động)',
+      statusDetail: eligibleForReferences
+        ? 'Ngày này chưa ghi nhận món ăn hoặc sản phẩm nào (không quy đổi thành 0).'
+        : 'Mốc đối chiếu tự động đang tắt theo chỉ định y tế hạn chế nước/điện giải trong Hồ sơ; ngày này chưa ghi nhận món ăn nào.',
       subBreakdownText: null,
       mealContributions: [],
       contributors: [],
+      visualStyle: NEUTRAL_STYLE,
+    };
+  }
+
+  if (!eligibleForReferences) {
+    const hasData = coveredCount > 0 && totalKnown !== null;
+    return {
+      id: efa.id,
+      unitShort,
+      sourceShortTag,
+      totalKnown,
+      totalDisplay,
+      coveredCount,
+      totalItemsCount,
+      exactPercentOfTarget: null,
+      percentOfTarget: null,
+      displayPercentText: null,
+      deltaToTarget: null,
+      attainmentState: 'reference_disabled',
+      isMet: null,
+      statusLabel: hasData
+        ? 'Đã ghi nhận (tắt mốc tự động)'
+        : 'Chưa có dữ liệu (tắt mốc tự động)',
+      statusDetail: hasData
+        ? 'Mốc đối chiếu tự động và gợi ý bổ sung đang tắt theo chỉ định y tế hạn chế nước hoặc điện giải trong Hồ sơ; chỉ hiển thị lượng thực tế đã ghi nhận theo ngày và theo bữa.'
+        : 'Mốc đối chiếu tự động đang tắt theo chỉ định hạn chế nước/điện giải; các mục đã ghi hiện chưa công bố dữ liệu cho chỉ tiêu này.',
+      subBreakdownText,
+      mealContributions,
+      contributors,
       visualStyle: NEUTRAL_STYLE,
     };
   }
@@ -481,11 +642,14 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
     return {
       id: efa.id,
       unitShort,
+      sourceShortTag,
       totalKnown: null,
       totalDisplay: 'Chưa có DL',
       coveredCount: 0,
       totalItemsCount,
+      exactPercentOfTarget: null,
       percentOfTarget: null,
+      displayPercentText: null,
       deltaToTarget: null,
       attainmentState: 'insufficient_data',
       isMet: null,
@@ -498,30 +662,18 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
     };
   }
 
-  if (!eligibleForReferences) {
-    return {
-      id: efa.id,
-      unitShort,
-      totalKnown,
-      totalDisplay,
-      coveredCount,
-      totalItemsCount,
-      percentOfTarget: null,
-      deltaToTarget: null,
-      attainmentState: 'reference_disabled',
-      isMet: null,
-      statusLabel: 'Đã ghi nhận (tắt mốc tự động)',
-      statusDetail:
-        'Mốc đối chiếu tự động đang tắt theo chỉ định hạn chế dịch/điện giải trong hồ sơ; chỉ hiển thị lượng đã ghi.',
-      subBreakdownText,
-      mealContributions,
-      contributors,
-      visualStyle: NEUTRAL_STYLE,
-    };
-  }
-
   const targetVal = efa.targetValue;
-  const percentOfTarget = targetVal > 0 ? Math.round((totalKnown / targetVal) * 100) : null;
+  const exactPercent = targetVal > 0 ? (totalKnown / targetVal) * 100 : null;
+  const displayPercentText =
+    exactPercent !== null ? formatExactDisplayPercent(exactPercent) : null;
+  const percentOfTarget =
+    exactPercent !== null
+      ? exactPercent < 100 && Math.round(exactPercent) >= 100
+        ? Math.min(99.9, Math.floor(exactPercent * 10) / 10)
+        : exactPercent > 200 && Math.round(exactPercent) <= 200
+        ? Math.max(200.1, Math.ceil(exactPercent * 10) / 10)
+        : Math.round(exactPercent)
+      : null;
   const deltaToTarget = r2(totalKnown - targetVal);
   const hasMissingRegular = coveredCount < totalItemsCount;
   const partialTag = hasMissingRegular ? ` · ${coveredCount}/${totalItemsCount} mục có DL` : '';
@@ -533,7 +685,7 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
   let mappedMicroStatus: MicronutrientDayStatus;
 
   if (hasRange) {
-    if (!suppressRedAlert && percentOfTarget !== null && percentOfTarget > 200) {
+    if (!suppressRedAlert && exactPercent !== null && exactPercent > 200) {
       attainmentState = 'exceeded_target';
       isMet = true;
       mappedMicroStatus = 'meets_reference_logged';
@@ -546,7 +698,7 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
       isMet = false;
       mappedMicroStatus = hasMissingRegular ? 'partial_data' : 'below_ai_logged';
     }
-  } else if (!suppressRedAlert && percentOfTarget !== null && percentOfTarget > 200) {
+  } else if (!suppressRedAlert && exactPercent !== null && exactPercent > 200) {
     attainmentState = 'exceeded_target';
     isMet = true;
     mappedMicroStatus = 'meets_reference_logged';
@@ -561,7 +713,7 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
   }
 
   const visualStyle = resolveDailyIntakeVisualStyle({
-    percentOfTarget,
+    percentOfTarget: exactPercent,
     status: mappedMicroStatus,
     isLimitNutrient: false,
     suppressOverThresholdAlert: suppressRedAlert,
@@ -569,33 +721,38 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
     targetValue: targetVal,
   });
 
+  const pctDisplay = displayPercentText ?? '0';
   let statusLabel: string;
   let statusDetail: string;
 
   if (attainmentState === 'exceeded_target') {
-    statusLabel = `Đã đạt · Vượt ngưỡng trên 200% (${percentOfTarget ?? 0}%${partialTag})`;
-    statusDetail = `Lượng ${efa.shortLabel} đã ghi nhận (${totalDisplay}) vượt 200% mốc tham khảo ${stdLabel} (${efa.targetDisplay})${
+    statusLabel = `Đã đạt · Vượt ngưỡng trên 200% (${pctDisplay}% mốc ${sourceShortTag}${partialTag})`;
+    statusDetail = `Lượng ${efa.shortLabel} đã ghi nhận (${totalDisplay}) vượt 200% mốc tham khảo ${sourceShortTag} (${efa.targetDisplay})${
       hasMissingRegular
         ? `; lưu ý ${totalItemsCount - coveredCount} món ăn thường chưa có dữ liệu axit béo.`
         : '.'
     }`;
   } else if (attainmentState === 'met_target') {
-    statusLabel = `Đã đạt mốc ${stdLabel} (${percentOfTarget ?? 100}%${partialTag})`;
-    statusDetail = `Lượng ${efa.shortLabel} đã ghi nhận (${totalDisplay}) đạt mốc khuyến nghị ${stdLabel} (${efa.targetDisplay})${
+    statusLabel = `Đã đạt mốc ${sourceShortTag} (${pctDisplay}%${partialTag})`;
+    statusDetail = `Lượng ${efa.shortLabel} đã ghi nhận (${totalDisplay}) đạt mốc khuyến nghị ${sourceShortTag} (${efa.targetDisplay})${
       hasMissingRegular
         ? ` (dựa trên ${coveredCount}/${totalItemsCount} mục có dữ liệu).`
         : '.'
     }`;
-  } else if (percentOfTarget !== null && percentOfTarget < 30) {
-    statusLabel = `Chưa đạt · Dưới 30% mốc (${percentOfTarget}%${partialTag})`;
-    statusDetail = `Lượng ${efa.shortLabel} hiện biết (${totalDisplay}) đạt ${percentOfTarget}% mốc ${efa.targetDisplay}${
+  } else if (exactPercent !== null && exactPercent < 30) {
+    statusLabel = `Chưa đạt · Dưới 30% mốc ${sourceShortTag} (${pctDisplay}%${partialTag})`;
+    statusDetail = `Lượng ${efa.shortLabel} hiện biết (${totalDisplay}) đạt ${pctDisplay}% mốc ${sourceShortTag} (${efa.targetDisplay})${
       hasMissingRegular
         ? `. Còn ${totalItemsCount - coveredCount} món ăn thường chưa có dữ liệu axit béo nên không quy đổi món thiếu thành 0.`
         : '.'
     }`;
   } else {
-    statusLabel = `Chưa đạt mốc (${percentOfTarget ?? 0}%${partialTag})`;
-    statusDetail = `Lượng ${efa.shortLabel} hiện biết (${totalDisplay}) đạt ${percentOfTarget ?? 0}% mốc ${efa.targetDisplay}${
+    const missingStr =
+      deltaToTarget < 0
+        ? ` · còn thiếu ${formatMicronutrientAmount(Math.abs(deltaToTarget), unitShort)}`
+        : '';
+    statusLabel = `Chưa đạt mốc ${sourceShortTag} (${pctDisplay}%${missingStr}${partialTag})`;
+    statusDetail = `Lượng ${efa.shortLabel} hiện biết (${totalDisplay}) đạt ${pctDisplay}% mốc ${sourceShortTag} (${efa.targetDisplay})${
       hasMissingRegular
         ? `. Còn ${totalItemsCount - coveredCount} món ăn thường chưa có dữ liệu axit béo nên không quy đổi món thiếu thành 0.`
         : '.'
@@ -605,11 +762,14 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
   return {
     id: efa.id,
     unitShort,
+    sourceShortTag,
     totalKnown,
     totalDisplay,
     coveredCount,
     totalItemsCount,
+    exactPercentOfTarget: exactPercent,
     percentOfTarget,
+    displayPercentText,
     deltaToTarget,
     attainmentState,
     isMet,

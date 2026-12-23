@@ -4,11 +4,16 @@ import { NUTRITION_GOALS } from '../data/goals';
 import { DailyDiarySummary } from '../lib/diary/diaryEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
 import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEngine';
+import { summarizeDailyFattyAcidsFromDiary } from '../lib/lyna/lynaProductEngine';
+import { evaluateEssentialFattyAcidDailyStatus } from '../lib/micronutrients/intakeColorScale';
 import {
+  buildNasemEssentialFattyAcidTargets,
   buildVdd2025ProfileRecommendations,
+  Vdd2025EssentialFattyAcidId,
   Vdd2025IronBioavailability,
   Vdd2025ZincAbsorption,
 } from '../lib/vdd2025/vdd2025Engine';
+import { ALL_ESSENTIAL_FATTY_ACID_IDS } from '../services/storageV2';
 import { DailyDiary } from '../types/diary';
 import { DailyPortionPlan } from '../types/food';
 import { DailyHydrationSummary } from '../types/hydration';
@@ -39,6 +44,7 @@ interface OverviewPageProps {
   todayHydrationSummary?: DailyHydrationSummary;
   todayMicronutrientSummary?: DailyMicronutrientSummary;
   trackedMicronutrientIds?: MicronutrientId[];
+  trackedFattyAcidIds?: Vdd2025EssentialFattyAcidId[];
   referenceStandard?: 'vdd2025' | 'nasem_v3';
   ironBioavailability?: Vdd2025IronBioavailability;
   zincAbsorption?: Vdd2025ZincAbsorption;
@@ -56,6 +62,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   todayHydrationSummary,
   todayMicronutrientSummary,
   trackedMicronutrientIds,
+  trackedFattyAcidIds,
   referenceStandard = 'vdd2025',
   ironBioavailability = '10',
   zincAbsorption = 'medium',
@@ -76,6 +83,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     trackedMicronutrientIds !== undefined
       ? trackedMicronutrientIds
       : ['calcium', 'iron', 'vitamin_c', 'sodium'];
+  const overviewTrackedFattyAcidIds: Vdd2025EssentialFattyAcidId[] =
+    trackedFattyAcidIds !== undefined ? trackedFattyAcidIds : ALL_ESSENTIAL_FATTY_ACID_IDS;
+  const overviewEssentialFattyAcids = React.useMemo(() => {
+    const allTargets =
+      referenceStandard === 'vdd2025'
+        ? overviewVddRec.essentialFattyAcids
+        : buildNasemEssentialFattyAcidTargets(profile);
+    const activeSet = new Set(overviewTrackedFattyAcidIds);
+    return allTargets.filter((e) => activeSet.has(e.id));
+  }, [referenceStandard, overviewVddRec.essentialFattyAcids, profile, overviewTrackedFattyAcidIds]);
+  const todayFattyAcids = React.useMemo(
+    () => summarizeDailyFattyAcidsFromDiary(todayDiary),
+    [todayDiary]
+  );
+  const overviewTotalFilteredCount =
+    overviewTrackedIds.length + overviewEssentialFattyAcids.length;
   const visibleOverviewMicroIds = overviewTrackedIds.slice(0, MAX_OVERVIEW_MICRONUTRIENTS);
   const overflowOverviewMicroCount = Math.max(
     0,
@@ -291,8 +314,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-[#176B57]" />
-                      <h4 className="text-sm font-semibold text-slate-900">
-                        Vi chất hôm nay ({overviewTrackedIds.length} đang lọc)
+                      <h4 className="text-sm font-semibold text-slate-900" data-testid="overview-micro-heading">
+                        Vi chất hôm nay (
+                        {overviewTrackedIds.length > 0 && overviewEssentialFattyAcids.length > 0
+                          ? `${overviewTrackedIds.length} vi chất · ${overviewEssentialFattyAcids.length} axit béo`
+                          : overviewEssentialFattyAcids.length > 0
+                          ? `${overviewEssentialFattyAcids.length} axit béo đang lọc`
+                          : `${overviewTrackedIds.length} đang lọc`}
+                        )
                       </h4>
                     </div>
                     <button
@@ -303,10 +332,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       Chỉnh bộ lọc & Chi tiết →
                     </button>
                   </div>
-                  {overviewTrackedIds.length === 0 ? (
+                  {overviewTotalFilteredCount === 0 ? (
                     <div className="py-2 space-y-1.5">
                       <p className="text-xs text-slate-500">
-                        Chưa chọn vi chất nào trong bộ lọc ưu tiên (dữ liệu vẫn được ghi nhận đầy đủ trong nền).
+                        Chưa chọn vi chất hoặc axit béo nào trong bộ lọc ưu tiên (dữ liệu vẫn được ghi nhận đầy đủ trong nền).
                       </p>
                       <button
                         type="button"
@@ -316,41 +345,103 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         Chọn nhóm vi chất ưu tiên →
                       </button>
                     </div>
-                  ) : todayMicronutrientSummary.totalFoodItems === 0 ? (
-                    <p className="text-xs text-slate-500 py-2">
-                      Chưa có ghi chép món ăn hôm nay.
-                    </p>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      {visibleOverviewMicroIds.map((nid) => {
-                        const it = todayMicronutrientSummary.items.find(
-                          (x) => x.nutrient.id === nid
-                        );
-                        if (!it) return null;
-                        const refVal = profile.fluidOrElectrolyteRestriction
-                          ? null
-                          : referenceStandard === 'vdd2025'
-                          ? overviewVddRec.trackedMicronutrients[nid]?.targetValue
-                          : it.targetRef?.value ?? null;
-                        return (
-                          <div key={nid} className="rounded-xl bg-[#F3F6F5] p-2">
-                            <span className="text-[10px] text-slate-500 block truncate">
-                              {it.nutrient.shortLabel} ({it.coveredItemCount}/{it.totalItemCount})
-                            </span>
-                            <strong className="text-xs text-slate-900 block">
-                              {it.totalKnown !== null
-                                ? formatMicronutrientAmount(it.totalKnown, it.nutrient.unit)
-                                : 'Chưa có DL'}
-                            </strong>
-                            {refVal !== null && (
-                              <span className="text-[10px] text-[#176B57] block">
-                                {nid === 'sodium' ? '< ' : '/ '}
-                                {refVal.toLocaleString('vi-VN')} {it.nutrient.unit}
-                              </span>
-                            )}
+                    <div className="space-y-2.5">
+                      {overviewEssentialFattyAcids.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                          {overviewEssentialFattyAcids.map((efa) => {
+                            const eligible =
+                              !profile.fluidOrElectrolyteRestriction &&
+                              (referenceStandard === 'vdd2025'
+                                ? true
+                                : todayMicronutrientSummary.eligibleForReferences);
+                            const efaEval = evaluateEssentialFattyAcidDailyStatus({
+                              efa,
+                              dailyFattyAcids: todayFattyAcids,
+                              referenceStandard,
+                              eligibleForReferences: eligible,
+                            });
+                            return (
+                              <div
+                                key={`overview-efa-${efa.id}`}
+                                data-testid={`overview-efa-card-${efa.id}`}
+                                className="rounded-xl bg-[#F3F6F5] p-2.5 space-y-1 border border-slate-200/60"
+                              >
+                                <span className="text-[10px] text-slate-600 font-medium block truncate">
+                                  {efa.shortLabel}
+                                  {efaEval.totalItemsCount > 0
+                                    ? ` (${efaEval.coveredCount}/${efaEval.totalItemsCount})`
+                                    : ''}
+                                </span>
+                                <strong
+                                  className="text-xs font-bold block"
+                                  style={{ color: efaEval.visualStyle.valueText }}
+                                >
+                                  {efaEval.totalDisplay}
+                                </strong>
+                                {eligible ? (
+                                  <span className="text-[10px] text-[#176B57] block">
+                                    / {efa.targetDisplay} ({efaEval.sourceShortTag})
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-slate-500 block">
+                                    Tắt mốc tự động
+                                  </span>
+                                )}
+                                <span
+                                  className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-semibold border"
+                                  style={{
+                                    backgroundColor: efaEval.visualStyle.badgeBg,
+                                    color: efaEval.visualStyle.badgeText,
+                                    borderColor: efaEval.visualStyle.badgeBorder,
+                                  }}
+                                >
+                                  {efaEval.statusLabel}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {overviewTrackedIds.length > 0 &&
+                        (todayMicronutrientSummary.totalFoodItems === 0 ? (
+                          <p className="text-xs text-slate-500 py-1">
+                            Chưa có ghi chép món ăn hôm nay.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                            {visibleOverviewMicroIds.map((nid) => {
+                              const it = todayMicronutrientSummary.items.find(
+                                (x) => x.nutrient.id === nid
+                              );
+                              if (!it) return null;
+                              const refVal = profile.fluidOrElectrolyteRestriction
+                                ? null
+                                : referenceStandard === 'vdd2025'
+                                ? overviewVddRec.trackedMicronutrients[nid]?.targetValue
+                                : it.targetRef?.value ?? null;
+                              return (
+                                <div key={nid} className="rounded-xl bg-[#F3F6F5] p-2">
+                                  <span className="text-[10px] text-slate-500 block truncate">
+                                    {it.nutrient.shortLabel} ({it.coveredItemCount}/{it.totalItemCount})
+                                  </span>
+                                  <strong className="text-xs text-slate-900 block">
+                                    {it.totalKnown !== null
+                                      ? formatMicronutrientAmount(it.totalKnown, it.nutrient.unit)
+                                      : 'Chưa có DL'}
+                                  </strong>
+                                  {refVal !== null && (
+                                    <span className="text-[10px] text-[#176B57] block">
+                                      {nid === 'sodium' ? '< ' : '/ '}
+                                      {refVal.toLocaleString('vi-VN')} {it.nutrient.unit}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
+                        ))}
                     </div>
                   )}
                   <p className="text-[11px] text-slate-500">

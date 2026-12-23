@@ -5,7 +5,11 @@ import { MealPlan } from '../types/mealPlan';
 import { MicronutrientId } from '../types/micronutrients';
 import { UserProfile } from '../types/user';
 import { WeightLogEntry } from '../types/weightLog';
-import { normalizeWeightLogs } from '../lib/diary/weightHistoryEngine';
+import { getTodayDateString } from '../lib/diary/dateUtils';
+import {
+  normalizeWeightLogs,
+  validateWeightLogsForImport,
+} from '../lib/diary/weightHistoryEngine';
 import {
   normalizeFoodIdList,
   resolveCanonicalFoodId,
@@ -588,13 +592,16 @@ export function saveAppSettingsV2(settings: AppSettingsV2) {
   return safeSetJson(STORAGE_KEYS_V2.APP_SETTINGS, settings);
 }
 
-export function loadWeightLogs(): WeightLogEntry[] {
+export function loadWeightLogs(timezone = DEFAULT_APP_SETTINGS_V2.timezone): WeightLogEntry[] {
   const raw = safeGetJson<unknown>(STORAGE_KEYS_V2.WEIGHT_LOGS, []);
-  return normalizeWeightLogs(raw);
+  return normalizeWeightLogs(raw, getTodayDateString(timezone));
 }
 
-export function saveWeightLogs(entries: WeightLogEntry[]) {
-  return safeSetJson(STORAGE_KEYS_V2.WEIGHT_LOGS, normalizeWeightLogs(entries));
+export function saveWeightLogs(entries: WeightLogEntry[], timezone = DEFAULT_APP_SETTINGS_V2.timezone) {
+  return safeSetJson(
+    STORAGE_KEYS_V2.WEIGHT_LOGS,
+    normalizeWeightLogs(entries, getTodayDateString(timezone))
+  );
 }
 
 export interface FullExportPayloadV2 {
@@ -680,6 +687,18 @@ export function validateAndImportDataJson(rawJson: string): {
       };
     }
 
+    const effectiveTimezone =
+      typeof parsed.appSettings?.timezone === 'string' && parsed.appSettings.timezone.trim()
+        ? parsed.appSettings.timezone
+        : DEFAULT_APP_SETTINGS_V2.timezone;
+    const weightCheck = validateWeightLogsForImport(parsed.weightLogs, effectiveTimezone);
+    if (!weightCheck.ok) {
+      return {
+        ok: false,
+        error: weightCheck.error,
+      };
+    }
+
     const normalizedDiaries: Record<string, DailyDiary> = {};
     for (const [dateKey, diary] of Object.entries(parsed.diaries ?? {})) {
       if (diary && typeof diary === 'object') {
@@ -744,7 +763,7 @@ export function validateAndImportDataJson(rawJson: string): {
       hydrationLogs: sanitized.hydrationLogs,
       hydrationSettings: normalizedHydrationSettings,
       mealPlan: reconciledMealPlan,
-      weightLogs: normalizeWeightLogs(parsed.weightLogs),
+      weightLogs: weightCheck.entries ?? [],
     };
 
     // Write only after all validations passed!

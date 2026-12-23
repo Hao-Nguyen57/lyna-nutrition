@@ -1,12 +1,14 @@
 export interface WeightLogEntry {
   id: string;
-  /** Local date YYYY-MM-DD */
+  /** Local date YYYY-MM-DD (validated calendar date, never future) */
   date: string;
-  /** Local time HH:mm (24h, e.g. "07:30") */
+  /** Local time HH:mm (24h, 00:00..23:59) */
   time: string;
   /** Weight in kg (10..250) */
   weightKg: number;
   note?: string;
+  /** True when this entry was explicitly synced into UserProfile.weightKg at save time */
+  syncedToProfile?: boolean;
   createdAt: string;
 }
 
