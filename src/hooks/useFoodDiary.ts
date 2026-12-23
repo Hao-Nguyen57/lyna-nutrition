@@ -31,6 +31,7 @@ import {
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
 import { getLynaProductById } from '../data/lynaProducts';
+import { Vdd2025EssentialFattyAcidId } from '../lib/vdd2025/vdd2025Engine';
 import {
   calculateLynaMixingWaterMl,
   calculateLynaProductForServings,
@@ -86,6 +87,7 @@ import {
 } from '../lib/planner/mealPlannerEngine';
 import { customRecipeToPlannerFood } from '../lib/planner/allergySafety';
 import {
+  ALL_ESSENTIAL_FATTY_ACID_IDS,
   AppSettingsV2,
   ensureV2StorageMigration,
   exportAllDataJson,
@@ -100,6 +102,7 @@ import {
   loadHydrationLogs,
   loadHydrationSettings,
   loadMealPlan,
+  normalizeTrackedFattyAcidIds,
   normalizeTrackedMicronutrientIds,
   saveAppSettingsV2,
   saveCustomFoods,
@@ -1371,6 +1374,11 @@ export function useFoodDiary(
     [appSettings.trackedMicronutrientIds]
   );
 
+  const trackedFattyAcidIds = useMemo(
+    () => normalizeTrackedFattyAcidIds(appSettings.trackedFattyAcidIds),
+    [appSettings.trackedFattyAcidIds]
+  );
+
   const toggleTrackedMicronutrient = useCallback((id: MicronutrientId) => {
     setAppSettings((prev) => {
       const current = normalizeTrackedMicronutrientIds(prev.trackedMicronutrientIds);
@@ -1391,10 +1399,29 @@ export function useFoodDiary(
     }));
   }, []);
 
+  const toggleTrackedFattyAcid = useCallback((id: Vdd2025EssentialFattyAcidId) => {
+    setAppSettings((prev) => {
+      const current = normalizeTrackedFattyAcidIds(prev.trackedFattyAcidIds);
+      const exists = current.includes(id);
+      const next = exists
+        ? current.filter((x) => x !== id)
+        : ALL_ESSENTIAL_FATTY_ACID_IDS.filter((x) => x === id || current.includes(x));
+      return { ...prev, trackedFattyAcidIds: next };
+    });
+  }, []);
+
+  const setTrackedFattyAcidIds = useCallback((ids: Vdd2025EssentialFattyAcidId[]) => {
+    setAppSettings((prev) => ({
+      ...prev,
+      trackedFattyAcidIds: normalizeTrackedFattyAcidIds(ids),
+    }));
+  }, []);
+
   const resetTrackedMicronutrients = useCallback(() => {
     setAppSettings((prev) => ({
       ...prev,
       trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
+      trackedFattyAcidIds: [...ALL_ESSENTIAL_FATTY_ACID_IDS],
     }));
   }, []);
 
@@ -2306,6 +2333,9 @@ export function useFoodDiary(
     trackedMicronutrientIds,
     toggleTrackedMicronutrient,
     setTrackedMicronutrientIds,
+    trackedFattyAcidIds,
+    toggleTrackedFattyAcid,
+    setTrackedFattyAcidIds,
     resetTrackedMicronutrients,
     storageWarning,
     activeDiary,

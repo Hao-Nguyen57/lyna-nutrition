@@ -19,6 +19,7 @@ import { reconcileMealPlanWithDiaries } from '../lib/planner/mealPlannerEngine';
 import {
   buildVdd2025ProfileRecommendations,
   buildVdd2025ReferenceSnapshotForProfile,
+  Vdd2025EssentialFattyAcidId,
   Vdd2025IronBioavailability,
   Vdd2025ResolutionOptions,
   Vdd2025ZincAbsorption,
@@ -44,11 +45,19 @@ export const DEFAULT_HYDRATION_SETTINGS: HydrationGoalSettings = {
   customBeverageGoalMl: null,
 };
 
+export const ALL_ESSENTIAL_FATTY_ACID_IDS: Vdd2025EssentialFattyAcidId[] = [
+  'dha_epa',
+  'omega_3',
+  'omega_6',
+];
+
 export interface AppSettingsV2 {
   timezone: string;
   macroDisplayMode: 'grams' | 'kcal' | 'percent';
   /** User-selected micronutrients to display in UI (all 24 are ALWAYS recorded in background) */
   trackedMicronutrientIds?: MicronutrientId[];
+  /** User-selected essential fatty acids to display in UI (defaults to all 3; [] hides section) */
+  trackedFattyAcidIds?: Vdd2025EssentialFattyAcidId[];
   /** Shared reference standard across Daily, Period 7/30d, Overview, Needs, Profile & CSV (defaults to VDD 2025) */
   micronutrientReferenceStandard?: 'vdd2025' | 'nasem_v3';
   /** Shared VDD 2025 iron bioavailability assumption (10% medium / 15% high) */
@@ -61,6 +70,7 @@ export const DEFAULT_APP_SETTINGS_V2: AppSettingsV2 = {
   timezone: 'Asia/Ho_Chi_Minh',
   macroDisplayMode: 'grams',
   trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
+  trackedFattyAcidIds: [...ALL_ESSENTIAL_FATTY_ACID_IDS],
   micronutrientReferenceStandard: 'vdd2025',
   vddIronBioavailability: '10',
   vddZincAbsorption: 'medium',
@@ -80,6 +90,27 @@ export function normalizeTrackedMicronutrientIds(
       Object.prototype.hasOwnProperty.call(MICRONUTRIENT_DEFINITION_MAP, item)
     ) {
       const id = item as MicronutrientId;
+      if (!seen.has(id)) {
+        seen.add(id);
+        valid.push(id);
+      }
+    }
+  }
+  return valid;
+}
+
+export function normalizeTrackedFattyAcidIds(
+  raw?: unknown
+): Vdd2025EssentialFattyAcidId[] {
+  if (!Array.isArray(raw)) {
+    return [...ALL_ESSENTIAL_FATTY_ACID_IDS];
+  }
+  const allowed = new Set<string>(ALL_ESSENTIAL_FATTY_ACID_IDS);
+  const seen = new Set<Vdd2025EssentialFattyAcidId>();
+  const valid: Vdd2025EssentialFattyAcidId[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && allowed.has(item)) {
+      const id = item as Vdd2025EssentialFattyAcidId;
       if (!seen.has(id)) {
         seen.add(id);
         valid.push(id);
@@ -539,6 +570,7 @@ export function loadAppSettingsV2(): AppSettingsV2 {
         ? raw.macroDisplayMode
         : DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
     trackedMicronutrientIds: normalizeTrackedMicronutrientIds(raw.trackedMicronutrientIds),
+    trackedFattyAcidIds: normalizeTrackedFattyAcidIds(raw.trackedFattyAcidIds),
     micronutrientReferenceStandard:
       raw.micronutrientReferenceStandard === 'nasem_v3' ? 'nasem_v3' : 'vdd2025',
     vddIronBioavailability: raw.vddIronBioavailability === '15' ? '15' : '10',
@@ -678,6 +710,9 @@ export function validateAndImportDataJson(rawJson: string): {
           parsed.appSettings?.macroDisplayMode ?? DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
         trackedMicronutrientIds: normalizeTrackedMicronutrientIds(
           parsed.appSettings?.trackedMicronutrientIds
+        ),
+        trackedFattyAcidIds: normalizeTrackedFattyAcidIds(
+          parsed.appSettings?.trackedFattyAcidIds
         ),
         micronutrientReferenceStandard:
           parsed.appSettings?.micronutrientReferenceStandard === 'nasem_v3'

@@ -1017,6 +1017,7 @@ export function summarizeFattyAcidsFromEntries(
   entries: Array<{
     id: string;
     name: string;
+    mealType?: MealTypeId;
     mealLabel: string;
     servingLabel: string;
     fattyAcids?: FattyAcidsSnapshot | null;
@@ -1036,8 +1037,45 @@ export function summarizeFattyAcidsFromEntries(
   let omega6Covered = 0;
 
   const contributors: DailyFattyAcidsSummary['contributors'] = [];
+  const mealMap = new Map<
+    MealTypeId,
+    {
+      mealType: MealTypeId;
+      mealLabel: string;
+      totalItemsCount: number;
+      dhaPlusEpaSum: number;
+      dhaPlusEpaCoveredCount: number;
+      totalOmega3Sum: number;
+      totalOmega3CoveredCount: number;
+      alaSum: number;
+      alaCoveredCount: number;
+      omega6Sum: number;
+      omega6CoveredCount: number;
+    }
+  >();
 
   for (const entry of entries) {
+    let mealBucket = entry.mealType ? mealMap.get(entry.mealType) : undefined;
+    if (entry.mealType) {
+      if (!mealBucket) {
+        mealBucket = {
+          mealType: entry.mealType,
+          mealLabel: entry.mealLabel,
+          totalItemsCount: 0,
+          dhaPlusEpaSum: 0,
+          dhaPlusEpaCoveredCount: 0,
+          totalOmega3Sum: 0,
+          totalOmega3CoveredCount: 0,
+          alaSum: 0,
+          alaCoveredCount: 0,
+          omega6Sum: 0,
+          omega6CoveredCount: 0,
+        };
+        mealMap.set(entry.mealType, mealBucket);
+      }
+      mealBucket.totalItemsCount++;
+    }
+
     const fa = entry.fattyAcids;
     if (!fa) continue;
 
@@ -1055,21 +1093,37 @@ export function summarizeFattyAcidsFromEntries(
     if (fa.dhaPlusEpaMg !== null && Number.isFinite(fa.dhaPlusEpaMg)) {
       dhaPlusEpaSum += fa.dhaPlusEpaMg;
       dhaPlusEpaCovered++;
+      if (mealBucket) {
+        mealBucket.dhaPlusEpaSum += fa.dhaPlusEpaMg;
+        mealBucket.dhaPlusEpaCoveredCount++;
+      }
       hasAny = true;
     }
     if (fa.totalOmega3Mg !== null && Number.isFinite(fa.totalOmega3Mg)) {
       omega3Sum += fa.totalOmega3Mg;
       omega3Covered++;
+      if (mealBucket) {
+        mealBucket.totalOmega3Sum += fa.totalOmega3Mg;
+        mealBucket.totalOmega3CoveredCount++;
+      }
       hasAny = true;
     }
     if (fa.alaMg !== null && Number.isFinite(fa.alaMg)) {
       alaSum += fa.alaMg;
       alaCovered++;
+      if (mealBucket) {
+        mealBucket.alaSum += fa.alaMg;
+        mealBucket.alaCoveredCount++;
+      }
       hasAny = true;
     }
     if (fa.omega6Mg !== null && Number.isFinite(fa.omega6Mg)) {
       omega6Sum += fa.omega6Mg;
       omega6Covered++;
+      if (mealBucket) {
+        mealBucket.omega6Sum += fa.omega6Mg;
+        mealBucket.omega6CoveredCount++;
+      }
       hasAny = true;
     }
 
@@ -1077,12 +1131,15 @@ export function summarizeFattyAcidsFromEntries(
       contributors.push({
         itemId: entry.id,
         name: entry.name,
+        mealType: entry.mealType,
         mealLabel: entry.mealLabel,
         servingLabel: entry.servingLabel,
         dhaMg: fa.dhaMg,
         epaMg: fa.epaMg,
         dhaPlusEpaMg: fa.dhaPlusEpaMg,
         totalOmega3Mg: fa.totalOmega3Mg,
+        alaMg: fa.alaMg,
+        omega6Mg: fa.omega6Mg,
       });
     }
   }
@@ -1093,6 +1150,20 @@ export function summarizeFattyAcidsFromEntries(
     (dhaPlusEpaCovered < totalItemsCount ||
       omega3Covered < totalItemsCount ||
       omega6Covered < totalItemsCount);
+
+  const byMeal = Array.from(mealMap.values()).map((b) => ({
+    mealType: b.mealType,
+    mealLabel: b.mealLabel,
+    totalItemsCount: b.totalItemsCount,
+    dhaPlusEpaMg: b.dhaPlusEpaCoveredCount > 0 ? r1(b.dhaPlusEpaSum) : null,
+    dhaPlusEpaCoveredCount: b.dhaPlusEpaCoveredCount,
+    totalOmega3Mg: b.totalOmega3CoveredCount > 0 ? r1(b.totalOmega3Sum) : null,
+    totalOmega3CoveredCount: b.totalOmega3CoveredCount,
+    alaMg: b.alaCoveredCount > 0 ? r1(b.alaSum) : null,
+    alaCoveredCount: b.alaCoveredCount,
+    omega6Mg: b.omega6CoveredCount > 0 ? r1(b.omega6Sum) : null,
+    omega6CoveredCount: b.omega6CoveredCount,
+  }));
 
   return {
     totalItemsCount,
@@ -1109,6 +1180,7 @@ export function summarizeFattyAcidsFromEntries(
     omega6Mg: omega6Covered > 0 ? r1(omega6Sum) : null,
     omega6CoveredCount: omega6Covered,
     hasMissingRegularFoodData,
+    byMeal,
     contributors,
   };
 }
@@ -1120,6 +1192,7 @@ export function summarizeDailyFattyAcidsFromDiary(
   const entries: Array<{
     id: string;
     name: string;
+    mealType: MealTypeId;
     mealLabel: string;
     servingLabel: string;
     fattyAcids?: FattyAcidsSnapshot | null;
@@ -1129,6 +1202,7 @@ export function summarizeDailyFattyAcidsFromDiary(
       entries.push({
         id: item.id,
         name: item.foodNameSnapshot,
+        mealType: meal.mealType,
         mealLabel: meal.label,
         servingLabel:
           item.lynaProductSnapshot?.servingDisplayLabel ??
@@ -1148,6 +1222,7 @@ export function summarizeDailyFattyAcidsFromPlanDay(
   const entries: Array<{
     id: string;
     name: string;
+    mealType: MealTypeId;
     mealLabel: string;
     servingLabel: string;
     fattyAcids?: FattyAcidsSnapshot | null;
@@ -1158,6 +1233,7 @@ export function summarizeDailyFattyAcidsFromPlanDay(
       entries.push({
         id: item.stableItemId,
         name: item.foodSnapshot.name,
+        mealType: meal.mealType,
         mealLabel: meal.label,
         servingLabel:
           item.lynaProductSnapshot?.servingDisplayLabel ??

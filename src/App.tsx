@@ -296,6 +296,7 @@ export function App() {
           allFoods={diaryState.allFoods}
           preferences={diaryState.preferences}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          trackedFattyAcidIds={diaryState.trackedFattyAcidIds}
           referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
           ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
           zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
@@ -310,6 +311,8 @@ export function App() {
           }
           onToggleTrackedMicronutrient={diaryState.toggleTrackedMicronutrient}
           onSetTrackedMicronutrients={diaryState.setTrackedMicronutrientIds}
+          onToggleTrackedFattyAcid={diaryState.toggleTrackedFattyAcid}
+          onSetTrackedFattyAcids={diaryState.setTrackedFattyAcidIds}
           onResetTrackedMicronutrients={diaryState.resetTrackedMicronutrients}
           onSelectDate={diaryState.setSelectedDate}
           onToggleComplete={diaryState.toggleDayComplete}
