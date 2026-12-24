@@ -210,22 +210,6 @@ function formatSpecialConditionText(
   return base;
 }
 
-function formatReferenceSourceForPercentTag(sourceCitation: string): string {
-  if (sourceCitation.includes('Viện Dinh dưỡng')) {
-    return 'mốc Viện Dinh dưỡng';
-  }
-  if (sourceCitation.includes('FAO/WHO') && sourceCitation.includes('EFSA')) {
-    return 'mốc EFSA/FAO-WHO';
-  }
-  if (sourceCitation.includes('FAO/WHO')) {
-    return 'mốc FAO/WHO';
-  }
-  if (sourceCitation.includes('NASEM')) {
-    return 'mốc NASEM';
-  }
-  return `mốc ${sourceCitation}`;
-}
-
 export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdfModel {
   const {
     profile,
@@ -334,18 +318,15 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       referenceStandard,
       eligibleForReferences,
     });
+    const isDhaEpa = efa.id === 'dha_epa';
     const sourceCitation = formatShortSourceCitation(efa.sourceLabel);
-    const coveragePrefix =
-      evalRes.totalItemsCount > 0
-        ? `${evalRes.coveredCount}/${evalRes.totalItemsCount} món có DL · `
-        : '';
     const subtitleLine = !eligibleForReferences
-      ? `${coveragePrefix}Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)`
-      : `${coveragePrefix}${sourceCitation}: ${efa.targetDisplay}`;
+      ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
+      : `Nhu cầu khuyến nghị: ${efa.targetDisplay}`;
 
     const percentDisplay =
-      eligibleForReferences && evalRes.displayPercentText !== null
-        ? `${evalRes.displayPercentText}% ${formatReferenceSourceForPercentTag(sourceCitation)}`
+      !isDhaEpa && eligibleForReferences && evalRes.displayPercentText !== null
+        ? `${evalRes.displayPercentText}%`
         : null;
 
     const barFillPct =
@@ -371,8 +352,8 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
           Math.abs(evalRes.deltaToTarget),
           evalRes.unitShort
         )}`;
-      } else if (evalRes.deltaToTarget === 0) {
-        bottomLeftText = 'Đạt mốc khuyến nghị';
+      } else if (isDhaEpa || evalRes.deltaToTarget === 0) {
+        bottomLeftText = 'Đạt nhu cầu khuyến nghị';
       } else {
         bottomLeftText = `Vượt mốc: +${formatMicronutrientAmount(
           evalRes.deltaToTarget,
@@ -421,7 +402,6 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       if (!target) continue;
 
       const totalKnown = cmp ? cmp.totalKnown : null;
-      const coveredCount = cmp ? cmp.coveredItemCount : 0;
       const totalCount = cmp ? cmp.totalItemCount : 0;
       const exactPct =
         eligibleForReferences && totalKnown !== null && target.targetValue > 0
@@ -440,12 +420,11 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       });
 
       const sourceCitation = formatShortSourceCitation(target.sourceLabel ?? target.tableRef);
-      const coveragePrefix = totalCount > 0 ? `${coveredCount}/${totalCount} món có DL · ` : '';
       const subtitleLine = !eligibleForReferences
-        ? `${coveragePrefix}Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)`
+        ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
         : isSodium
-        ? `${coveragePrefix}Giới hạn ${sourceCitation}: < ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`
-        : `${coveragePrefix}${sourceCitation} (${target.kind}): ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`;
+        ? `Giới hạn khuyến nghị: < ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`
+        : `Nhu cầu khuyến nghị: ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`;
 
       const valueDisplay =
         totalKnown !== null
@@ -456,7 +435,7 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
 
       const percentDisplay =
         eligibleForReferences && displayPctText !== null && !isSodium
-          ? `${displayPctText}% ${formatReferenceSourceForPercentTag(sourceCitation)}`
+          ? `${displayPctText}%`
           : null;
 
       let barFillPct: number | null = null;
@@ -516,7 +495,6 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       // NASEM DRI / WHO mode
       const item = todayMicronutrientSummary?.items.find((x) => x.nutrient.id === nid);
       const totalKnown = item ? item.totalKnown : null;
-      const coveredCount = item ? item.coveredItemCount : 0;
       const totalCount = item ? item.totalItemCount : 0;
       const targetRef = item?.targetRef ?? null;
       const targetVal = targetRef?.value ?? null;
@@ -540,14 +518,13 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
         ? DATA_SOURCE_MAP_V3[targetRef.sourceId]?.title ?? targetRef.sourceId
         : 'NASEM DRI (2019)';
       const sourceCitation = formatShortSourceCitation(rawNasemSource);
-      const coveragePrefix = totalCount > 0 ? `${coveredCount}/${totalCount} món có DL · ` : '';
       const subtitleLine = !eligibleForReferences
-        ? `${coveragePrefix}Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)`
+        ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
         : targetRef && targetVal !== null
         ? isSodium
-          ? `${coveragePrefix}Giới hạn ${sourceCitation}: < ${targetVal.toLocaleString('vi-VN')} ${def.unit}`
-          : `${coveragePrefix}${sourceCitation} (${targetRef.kind}): ${targetVal.toLocaleString('vi-VN')} ${def.unit}`
-        : `${coveragePrefix}Chưa có mốc tham chiếu`;
+          ? `Giới hạn khuyến nghị: < ${targetVal.toLocaleString('vi-VN')} ${def.unit}`
+          : `Nhu cầu khuyến nghị: ${targetVal.toLocaleString('vi-VN')} ${def.unit}`
+        : 'Chưa có mốc tham chiếu';
 
       const valueDisplay =
         totalKnown !== null
@@ -558,7 +535,7 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
 
       const percentDisplay =
         eligibleForReferences && displayPctText !== null && !isSodium
-          ? `${displayPctText}% ${formatReferenceSourceForPercentTag(sourceCitation)}`
+          ? `${displayPctText}%`
           : null;
 
       let barFillPct: number | null = null;

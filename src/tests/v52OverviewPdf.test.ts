@@ -203,9 +203,18 @@ describe('v0.5.2 – Overview PDF Export, Lyna Logo & BMI Asian-Default Toggle',
 
     const dhaCard = model.micronutrientBlock.cards.find((c) => c.id === 'efa-dha_epa')!;
     expect(dhaCard.visualStyle.tone).toBe('optimal_green'); // NEVER exceeded_red even at 520%!
+    expect(dhaCard.subtitleLine).toBe('Nhu cầu khuyến nghị: 250 mg/ngày');
+    expect(dhaCard.percentDisplay).toBeNull(); // DHA+EPA hides %
+    expect(dhaCard.bottomLeftText).toBe('Đạt nhu cầu khuyến nghị'); // DHA+EPA never shows "Vượt mốc"
+
+    const omega3Card = model.micronutrientBlock.cards.find((c) => c.id === 'efa-omega_3')!;
+    expect(omega3Card.subtitleLine).toBe('Nhu cầu khuyến nghị: 2,0 g/ngày');
+    expect(omega3Card.percentDisplay).toBe('75%'); // Number + % only (no "mốc Viện Dinh dưỡng")
 
     const vitCCard = model.micronutrientBlock.cards.find((c) => c.id === 'vitamin_c')!;
     expect(vitCCard.visualStyle.tone).toBe('exceeded_red'); // >200% red!
+    expect(vitCCard.subtitleLine).toBe('Nhu cầu khuyến nghị: 100 mg');
+    expect(vitCCard.percentDisplay).toBe('210%'); // Number + % only
 
     // With fluidOrElectrolyteRestriction ON -> hides % and bars, disables auto reference
     const restrictedProfile = makeAdultProfile({ fluidOrElectrolyteRestriction: true });
