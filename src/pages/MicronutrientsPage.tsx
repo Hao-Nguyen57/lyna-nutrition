@@ -1676,11 +1676,17 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                     const isExpanded = expandedFattyAcid === efa.id;
                     const { allowed: allowedFoods, excluded: excludedFoods } =
                       filterEssentialFattyAcidFoodSources(efa.foodSources, preferences);
+                    const efaDisabledSubtitle = profile.fluidOrElectrolyteRestriction
+                      ? 'Tắt mốc tự động (chỉ định hạn chế nước/điện giải)'
+                      : referenceStandard === 'nasem_v3' && profile.age < 19
+                      ? 'Tắt mốc tự động (ngoài phạm vi mốc người trưởng thành)'
+                      : 'Tắt mốc tự động (nhóm đối tượng đặc biệt)';
                     const efaEval = evaluateEssentialFattyAcidDailyStatus({
                       efa,
                       dailyFattyAcids,
                       referenceStandard,
                       eligibleForReferences: activeReferenceEligible,
+                      ineligibleReason: activeReferenceIneligibleReason,
                     });
                     const vs = efaEval.visualStyle;
                     const srcTag = efaEval.sourceShortTag;
@@ -1715,7 +1721,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                                   ? `${efaEval.coveredCount}/${efaEval.totalItemsCount} mục có DL · `
                                   : ''}
                                 {!activeReferenceEligible
-                                  ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
+                                  ? efaDisabledSubtitle
                                   : `Mốc ${srcTag} (${efa.kind}): ${efa.targetDisplay}`}
                               </p>
                             </div>

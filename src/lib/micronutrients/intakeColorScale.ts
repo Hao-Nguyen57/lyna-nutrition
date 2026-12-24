@@ -429,8 +429,9 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
   dailyFattyAcids: DailyFattyAcidsSummary;
   referenceStandard: 'vdd2025' | 'nasem_v3';
   eligibleForReferences: boolean;
+  ineligibleReason?: string | null;
 }): EssentialFattyAcidDailyEvaluation {
-  const { efa, dailyFattyAcids, referenceStandard, eligibleForReferences } = params;
+  const { efa, dailyFattyAcids, referenceStandard, eligibleForReferences, ineligibleReason } = params;
   const sourceShortTag = resolveEfaShortSourceTag(efa, referenceStandard);
   const unitShort: 'mg' | 'g' = efa.id === 'dha_epa' ? 'mg' : 'g';
   const totalItemsCount = dailyFattyAcids.totalItemsCount;
@@ -594,7 +595,8 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
         : 'Chưa có ghi chép (tắt mốc tự động)',
       statusDetail: eligibleForReferences
         ? 'Ngày này chưa ghi nhận món ăn hoặc sản phẩm nào (không quy đổi thành 0).'
-        : 'Mốc đối chiếu tự động đang tắt theo chỉ định y tế hạn chế nước/điện giải trong Hồ sơ; ngày này chưa ghi nhận món ăn nào.',
+        : ineligibleReason ??
+          'Mốc đối chiếu tự động đang tạm tắt theo hồ sơ hiện tại; ngày này chưa ghi nhận món ăn nào.',
       subBreakdownText: null,
       mealContributions: [],
       contributors: [],
@@ -622,8 +624,10 @@ export function evaluateEssentialFattyAcidDailyStatus(params: {
         ? 'Đã ghi nhận (tắt mốc tự động)'
         : 'Chưa có dữ liệu (tắt mốc tự động)',
       statusDetail: hasData
-        ? 'Mốc đối chiếu tự động và gợi ý bổ sung đang tắt theo chỉ định y tế hạn chế nước hoặc điện giải trong Hồ sơ; chỉ hiển thị lượng thực tế đã ghi nhận theo ngày và theo bữa.'
-        : 'Mốc đối chiếu tự động đang tắt theo chỉ định hạn chế nước/điện giải; các mục đã ghi hiện chưa công bố dữ liệu cho chỉ tiêu này.',
+        ? ineligibleReason ??
+          'Mốc đối chiếu tự động và gợi ý bổ sung đang tạm tắt theo hồ sơ hiện tại; chỉ hiển thị lượng thực tế đã ghi nhận theo ngày và theo bữa.'
+        : ineligibleReason ??
+          'Mốc đối chiếu tự động đang tạm tắt theo hồ sơ hiện tại; các mục đã ghi hiện chưa công bố dữ liệu cho chỉ tiêu này.',
       subBreakdownText,
       mealContributions,
       contributors,

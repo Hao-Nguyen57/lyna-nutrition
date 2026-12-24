@@ -400,11 +400,11 @@ export const OverviewPdfPreviewModal: React.FC<OverviewPdfPreviewModalProps> = (
               <h5 className="text-xs font-bold uppercase tracking-wider text-[#176B57] pl-2.5 border-l-[3px] border-[#176B57]">
                 4. Vitamin, Khoáng chất &amp; Axit béo theo bộ lọc ({micro.cards.length} chỉ tiêu)
               </h5>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500" data-testid="overview-pdf-micro-meta-note">
                 Chuẩn đối chiếu:{' '}
                 <strong className="text-slate-700">{micro.referenceStandardLabel}</strong>
-                {!micro.eligibleForReferences
-                  ? ' · Mốc đối chiếu tự động đang tạm tắt theo chỉ định hạn chế nước/điện giải.'
+                {!micro.eligibleForReferences && micro.ineligibleReason
+                  ? ` · ${micro.ineligibleReason}`
                   : !micro.hasDiaryEntriesToday
                   ? ' · Ngày hôm nay chưa có ghi chép món ăn (không quy đổi ngày trống thành 0).'
                   : ''}
@@ -441,6 +441,20 @@ export const OverviewPdfPreviewModal: React.FC<OverviewPdfPreviewModalProps> = (
                             )}
                           </div>
                           <p className="text-[11px] text-slate-500 mt-0.5">{card.subtitleLine}</p>
+                          {card.coverageText && (
+                            <span
+                              data-testid={`pdf-nutrient-coverage-${card.id}`}
+                              className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                card.coverageState === 'full'
+                                  ? 'bg-[#EDF7F2] text-[#156955]'
+                                  : card.coverageState === 'partial'
+                                  ? 'bg-[#faefdc] text-[#8c5d12]'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {card.coverageText}
+                            </span>
+                          )}
                         </div>
                         <div className="text-right shrink-0">
                           <strong

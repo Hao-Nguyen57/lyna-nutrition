@@ -11,9 +11,11 @@ import {
   resolveDailyIntakeVisualStyle,
 } from '../lib/micronutrients/intakeColorScale';
 import { formatMicronutrientAmount } from '../lib/micronutrients/micronutrientEngine';
+import { evaluateMicronutrientEligibility } from '../lib/micronutrients/referenceResolver';
 import {
   buildNasemEssentialFattyAcidTargets,
   buildVdd2025ProfileRecommendations,
+  buildVdd2025ReferenceSnapshotForProfile,
   compareDailyIntakeWithVdd2025,
   Vdd2025EssentialFattyAcidId,
   Vdd2025IronBioavailability,
@@ -48,6 +50,8 @@ export interface OverviewPdfBuildInput {
   exportedAt?: Date;
 }
 
+export type OverviewPdfCoverageState = 'empty' | 'none' | 'partial' | 'full';
+
 export interface OverviewPdfNutrientCard {
   id: string;
   kind: 'fatty_acid' | 'micronutrient';
@@ -55,8 +59,13 @@ export interface OverviewPdfNutrientCard {
   unit: string;
   hasEstimatedData: boolean;
   hasUserEnteredData: boolean;
-  /** Subtitle line matching Hình 1 (e.g. "4/9 món có DL · Viện Dinh dưỡng Quốc gia VN (2025) (RDA): 15 µg") */
+  /** Subtitle line (e.g. "Nhu cầu khuyến nghị: 15 µg" or "Giới hạn khuyến nghị: < 2.000 mg") */
   subtitleLine: string;
+  /** Item coverage metadata matching MicronutrientsPage (empty / none / partial / full) */
+  coverageState: OverviewPdfCoverageState;
+  coveredItemCount: number;
+  totalItemCount: number;
+  coverageText: string | null;
   valueDisplay: string;
   percentDisplay: string | null;
   /** 0-100 progress bar width; null hides the progress bar (when reference disabled or no data) */
@@ -150,6 +159,8 @@ export interface OverviewPdfModel {
     referenceStandard: 'vdd2025' | 'nasem_v3';
     referenceStandardLabel: string;
     eligibleForReferences: boolean;
+    /** Exact explanation when automatic reference comparison is disabled (age < 19 NASEM, special condition, or fluid/electrolyte restriction) */
+    ineligibleReason: string | null;
     hasDiaryEntriesToday: boolean;
     trackedMicronutrientCount: number;
     trackedFattyAcidCount: number;
@@ -208,6 +219,126 @@ function formatSpecialConditionText(
     return `${base} · Chỉ định hạn chế nước/điện giải`;
   }
   return base;
+}
+
+function resolveOverviewReferenceEligibility(
+  profile: UserProfile,
+  referenceStandard: 'vdd2025' | 'nasem_v3',
+  ironBioavailability: Vdd2025IronBioavailability,
+  zincAbsorption: Vdd2025ZincAbsorption
+): {
+  eligible: boolean;
+  sectionNote: string | null;
+  cardDisabledSubtitle: string;
+} {
+  if (referenceStandard === 'vdd2025') {
+    const vddSnap = buildVdd2025ReferenceSnapshotForProfile(profile, {
+      ironBioavailability,
+      zincAbsorption,
+    });
+    if (vddSnap.eligible) {
+      return { eligible: true, sectionNote: null, cardDisabledSubtitle: '' };
+    }
+    return {
+      eligible: false,
+      sectionNote:
+        vddSnap.ineligibleReason ??
+        'Mốc đối chiếu tự động đang tạm tắt theo chỉ định y tế hạn chế nước/điện giải trong Hồ sơ.',
+      cardDisabledSubtitle: 'Tắt mốc tự động (chỉ định hạn chế nước/điện giải)',
+    };
+  }
+
+  // NASEM DRI / WHO eligibility — mirrors evaluateMicronutrientEligibility(profile)
+  const nasemEligibility = evaluateMicronutrientEligibility(profile);
+  if (nasemEligibility.eligible) {
+    return { eligible: true, sectionNote: null, cardDisabledSubtitle: '' };
+  }
+  if (!Number.isFinite(profile.age) || profile.age < 19) {
+    return {
+      eligible: false,
+      sectionNote:
+        'Hồ sơ dưới 19 tuổi nằm ngoài phạm vi mốc người trưởng thành của ứng dụng (NASEM DRI / WHO). Lượng đã ghi vẫn được hiển thị; mốc đối chiếu tự động được tạm tắt.',
+      cardDisabledSubtitle: 'Tắt mốc tự động (ngoài phạm vi mốc người trưởng thành)',
+    };
+  }
+  if (profile.specialCondition !== 'none') {
+    const cleanReason = (
+      nasemEligibility.reason ??
+      'Hồ sơ thuộc nhóm đối tượng đặc biệt ngoài phạm vi mốc người trưởng thành của ứng dụng.'
+    ).replace(/\bv0\.3\b/g, 'ứng dụng');
+    return {
+      eligible: false,
+      sectionNote: cleanReason,
+      cardDisabledSubtitle: 'Tắt mốc tự động (nhóm đối tượng đặc biệt)',
+    };
+  }
+  return {
+    eligible: false,
+    sectionNote:
+      'Mốc đối chiếu tự động đang tạm tắt theo chỉ định y tế hạn chế nước/điện giải trong Hồ sơ.',
+    cardDisabledSubtitle: 'Tắt mốc tự động (chỉ định hạn chế nước/điện giải)',
+  };
+}
+
+function buildCoverageInfo(
+  coveredItemCount: number,
+  totalItemCount: number
+): {
+  coverageState: OverviewPdfCoverageState;
+  coverageText: string | null;
+} {
+  if (totalItemCount <= 0) {
+    return { coverageState: 'empty', coverageText: null };
+  }
+  if (coveredItemCount <= 0) {
+    return {
+      coverageState: 'none',
+      coverageText: `0/${totalItemCount} món có dữ liệu`,
+    };
+  }
+  if (coveredItemCount < totalItemCount) {
+    return {
+      coverageState: 'partial',
+      coverageText: `Tổng đã biết: ${coveredItemCount}/${totalItemCount} món có dữ liệu`,
+    };
+  }
+  return {
+    coverageState: 'full',
+    coverageText: `Đủ dữ liệu (${coveredItemCount}/${totalItemCount} món)`,
+  };
+}
+
+function formatSodiumStatusText(params: {
+  totalKnown: number;
+  limitVal: number;
+  unit: string;
+  status: string;
+  coveredCount: number;
+  totalCount: number;
+}): string {
+  const { totalKnown, limitVal, unit, status, coveredCount, totalCount } = params;
+  const isFullCoverage = totalCount > 0 && coveredCount === totalCount;
+  const limitStr = limitVal.toLocaleString('vi-VN');
+  const isAbove = status === 'above_guideline_limit' || totalKnown > limitVal + 0.05;
+  const isAt =
+    !isAbove && (status === 'at_guideline_limit' || Math.abs(totalKnown - limitVal) < 0.05);
+
+  if (isAbove) {
+    const overStr = formatMicronutrientAmount(totalKnown - limitVal, unit);
+    return isFullCoverage
+      ? `Vượt giới hạn (+${overStr})`
+      : `Tổng đã biết vượt giới hạn (+${overStr})`;
+  }
+  if (isAt) {
+    return isFullCoverage
+      ? `Đã chạm mốc giới hạn ${limitStr} ${unit}`
+      : `Tổng đã biết chạm mốc giới hạn ${limitStr} ${unit}`;
+  }
+  if (!isFullCoverage) {
+    const missingCount = Math.max(1, totalCount - coveredCount);
+    return `Dưới giới hạn (trên DL đã biết · thiếu ${missingCount} món)`;
+  }
+  return `Trong giới hạn (< ${limitStr} ${unit})`;
 }
 
 export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdfModel {
@@ -293,11 +424,13 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
     ironBioavailability,
     zincAbsorption,
   });
-  const eligibleForReferences =
-    !profile.fluidOrElectrolyteRestriction &&
-    (referenceStandard === 'vdd2025'
-      ? true
-      : Boolean(todayMicronutrientSummary?.eligibleForReferences ?? true));
+  const refEligibility = resolveOverviewReferenceEligibility(
+    profile,
+    referenceStandard,
+    ironBioavailability,
+    zincAbsorption
+  );
+  const eligibleForReferences = refEligibility.eligible;
   const hasDiaryEntriesToday = (todayMicronutrientSummary?.totalFoodItems ?? 0) > 0;
 
   const cards: OverviewPdfNutrientCard[] = [];
@@ -317,12 +450,16 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       dailyFattyAcids: todayFattyAcids,
       referenceStandard,
       eligibleForReferences,
+      ineligibleReason: refEligibility.sectionNote,
     });
     const isDhaEpa = efa.id === 'dha_epa';
     const sourceCitation = formatShortSourceCitation(efa.sourceLabel);
     const subtitleLine = !eligibleForReferences
-      ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
+      ? refEligibility.cardDisabledSubtitle
       : `Nhu cầu khuyến nghị: ${efa.targetDisplay}`;
+
+    const coverage = buildCoverageInfo(evalRes.coveredCount, evalRes.totalItemsCount);
+    const isPartial = coverage.coverageState === 'partial';
 
     const percentDisplay =
       !isDhaEpa && eligibleForReferences && evalRes.displayPercentText !== null
@@ -341,24 +478,31 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       bottomLeftText =
         evalRes.totalKnown !== null
           ? 'Đã ghi nhận (tắt mốc tự động)'
-          : 'Tắt mốc tự động';
+          : evalRes.totalItemsCount === 0
+          ? 'Chưa có dữ liệu hôm nay'
+          : 'Không có dữ liệu công bố (tắt mốc tự động)';
     } else if (evalRes.totalItemsCount === 0) {
       bottomLeftText = 'Chưa có dữ liệu hôm nay';
     } else if (evalRes.totalKnown === null) {
-      bottomLeftText = 'Chưa có dữ liệu công bố';
+      bottomLeftText = 'Không có dữ liệu công bố';
     } else if (evalRes.deltaToTarget !== null) {
       if (evalRes.deltaToTarget < 0) {
-        bottomLeftText = `Còn thiếu: ${formatMicronutrientAmount(
+        const deficitStr = formatMicronutrientAmount(
           Math.abs(evalRes.deltaToTarget),
           evalRes.unitShort
-        )}`;
+        );
+        bottomLeftText = isPartial
+          ? `Còn thiếu (trên DL đã biết): ${deficitStr}`
+          : `Còn thiếu: ${deficitStr}`;
       } else if (isDhaEpa || evalRes.deltaToTarget === 0) {
-        bottomLeftText = 'Đạt nhu cầu khuyến nghị';
+        bottomLeftText = isPartial
+          ? 'Đạt nhu cầu khuyến nghị (trên DL đã biết)'
+          : 'Đạt nhu cầu khuyến nghị';
       } else {
-        bottomLeftText = `Vượt mốc: +${formatMicronutrientAmount(
-          evalRes.deltaToTarget,
-          evalRes.unitShort
-        )}`;
+        const overStr = formatMicronutrientAmount(evalRes.deltaToTarget, evalRes.unitShort);
+        bottomLeftText = isPartial
+          ? `Vượt mốc (trên DL đã biết): +${overStr}`
+          : `Vượt mốc: +${overStr}`;
       }
     }
 
@@ -370,6 +514,10 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       hasEstimatedData: false,
       hasUserEnteredData: false,
       subtitleLine,
+      coverageState: coverage.coverageState,
+      coveredItemCount: evalRes.coveredCount,
+      totalItemCount: evalRes.totalItemsCount,
+      coverageText: coverage.coverageText,
       valueDisplay: evalRes.totalDisplay,
       percentDisplay,
       barFillPct,
@@ -402,7 +550,11 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       if (!target) continue;
 
       const totalKnown = cmp ? cmp.totalKnown : null;
+      const coveredCount = cmp ? cmp.coveredItemCount : 0;
       const totalCount = cmp ? cmp.totalItemCount : 0;
+      const coverage = buildCoverageInfo(coveredCount, totalCount);
+      const isPartial = coverage.coverageState === 'partial';
+
       const exactPct =
         eligibleForReferences && totalKnown !== null && target.targetValue > 0
           ? cmp?.exactPercentOfVdd ?? (totalKnown / target.targetValue) * 100
@@ -421,7 +573,7 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
 
       const sourceCitation = formatShortSourceCitation(target.sourceLabel ?? target.tableRef);
       const subtitleLine = !eligibleForReferences
-        ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
+        ? refEligibility.cardDisabledSubtitle
         : isSodium
         ? `Giới hạn khuyến nghị: < ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`
         : `Nhu cầu khuyến nghị: ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`;
@@ -450,29 +602,39 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       let bottomLeftText = 'Chưa có dữ liệu hôm nay';
       if (!eligibleForReferences) {
         bottomLeftText =
-          totalKnown !== null ? 'Đã ghi nhận (tắt mốc tự động)' : 'Tắt mốc tự động';
+          totalKnown !== null
+            ? 'Đã ghi nhận (tắt mốc tự động)'
+            : totalCount === 0
+            ? 'Chưa có dữ liệu hôm nay'
+            : 'Không có dữ liệu công bố (tắt mốc tự động)';
       } else if (totalCount === 0) {
         bottomLeftText = 'Chưa có dữ liệu hôm nay';
       } else if (totalKnown === null) {
-        bottomLeftText = 'Chưa có dữ liệu vi chất';
+        bottomLeftText = 'Không có dữ liệu công bố';
       } else if (isSodium) {
-        bottomLeftText =
-          totalKnown > target.targetValue
-            ? `Vượt giới hạn (+${formatMicronutrientAmount(totalKnown - target.targetValue, target.unit)})`
-            : `Trong giới hạn (< ${target.targetValue.toLocaleString('vi-VN')} ${target.unit})`;
+        bottomLeftText = formatSodiumStatusText({
+          totalKnown,
+          limitVal: target.targetValue,
+          unit: target.unit,
+          status,
+          coveredCount,
+          totalCount,
+        });
       } else if (cmp && cmp.deltaToTarget !== null) {
         if (cmp.deltaToTarget < 0) {
-          bottomLeftText = `Còn thiếu: ${formatMicronutrientAmount(
-            Math.abs(cmp.deltaToTarget),
-            target.unit
-          )}`;
+          const deficitStr = formatMicronutrientAmount(Math.abs(cmp.deltaToTarget), target.unit);
+          bottomLeftText = isPartial
+            ? `Còn thiếu (trên DL đã biết): ${deficitStr}`
+            : `Còn thiếu: ${deficitStr}`;
         } else if (cmp.deltaToTarget === 0) {
-          bottomLeftText = 'Đạt mốc khuyến nghị';
+          bottomLeftText = isPartial
+            ? 'Đạt nhu cầu khuyến nghị (trên DL đã biết)'
+            : 'Đạt nhu cầu khuyến nghị';
         } else {
-          bottomLeftText = `Vượt mốc: +${formatMicronutrientAmount(
-            cmp.deltaToTarget,
-            target.unit
-          )}`;
+          const overStr = formatMicronutrientAmount(cmp.deltaToTarget, target.unit);
+          bottomLeftText = isPartial
+            ? `Vượt mốc (trên DL đã biết): +${overStr}`
+            : `Vượt mốc: +${overStr}`;
         }
       }
 
@@ -484,6 +646,10 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
         hasEstimatedData: Boolean(cmp?.baseSummary.hasEstimatedData),
         hasUserEnteredData: Boolean(cmp?.baseSummary.hasUserEnteredData),
         subtitleLine,
+        coverageState: coverage.coverageState,
+        coveredItemCount: coveredCount,
+        totalItemCount: totalCount,
+        coverageText: coverage.coverageText,
         valueDisplay,
         percentDisplay,
         barFillPct,
@@ -495,7 +661,11 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       // NASEM DRI / WHO mode
       const item = todayMicronutrientSummary?.items.find((x) => x.nutrient.id === nid);
       const totalKnown = item ? item.totalKnown : null;
+      const coveredCount = item ? item.coveredItemCount : 0;
       const totalCount = item ? item.totalItemCount : 0;
+      const coverage = buildCoverageInfo(coveredCount, totalCount);
+      const isPartial = coverage.coverageState === 'partial';
+
       const targetRef = item?.targetRef ?? null;
       const targetVal = targetRef?.value ?? null;
       const exactPct =
@@ -519,7 +689,7 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
         : 'NASEM DRI (2019)';
       const sourceCitation = formatShortSourceCitation(rawNasemSource);
       const subtitleLine = !eligibleForReferences
-        ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
+        ? refEligibility.cardDisabledSubtitle
         : targetRef && targetVal !== null
         ? isSodium
           ? `Giới hạn khuyến nghị: < ${targetVal.toLocaleString('vi-VN')} ${def.unit}`
@@ -550,24 +720,40 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       let bottomLeftText = 'Chưa có dữ liệu hôm nay';
       if (!eligibleForReferences) {
         bottomLeftText =
-          totalKnown !== null ? 'Đã ghi nhận (tắt mốc tự động)' : 'Tắt mốc tự động';
+          totalKnown !== null
+            ? 'Đã ghi nhận (tắt mốc tự động)'
+            : totalCount === 0
+            ? 'Chưa có dữ liệu hôm nay'
+            : 'Không có dữ liệu công bố (tắt mốc tự động)';
       } else if (totalCount === 0) {
         bottomLeftText = 'Chưa có dữ liệu hôm nay';
       } else if (totalKnown === null) {
-        bottomLeftText = 'Chưa có dữ liệu vi chất';
+        bottomLeftText = 'Không có dữ liệu công bố';
       } else if (isSodium && targetVal !== null) {
-        bottomLeftText =
-          totalKnown > targetVal
-            ? `Vượt giới hạn (+${formatMicronutrientAmount(totalKnown - targetVal, def.unit)})`
-            : `Trong giới hạn (< ${targetVal.toLocaleString('vi-VN')} ${def.unit})`;
+        bottomLeftText = formatSodiumStatusText({
+          totalKnown,
+          limitVal: targetVal,
+          unit: def.unit,
+          status,
+          coveredCount,
+          totalCount,
+        });
       } else if (targetVal !== null) {
         const delta = Math.round((totalKnown - targetVal) * 100) / 100;
         if (delta < 0) {
-          bottomLeftText = `Còn thiếu: ${formatMicronutrientAmount(Math.abs(delta), def.unit)}`;
+          const deficitStr = formatMicronutrientAmount(Math.abs(delta), def.unit);
+          bottomLeftText = isPartial
+            ? `Còn thiếu (trên DL đã biết): ${deficitStr}`
+            : `Còn thiếu: ${deficitStr}`;
         } else if (delta === 0) {
-          bottomLeftText = 'Đạt mốc khuyến nghị';
+          bottomLeftText = isPartial
+            ? 'Đạt nhu cầu khuyến nghị (trên DL đã biết)'
+            : 'Đạt nhu cầu khuyến nghị';
         } else {
-          bottomLeftText = `Vượt mốc: +${formatMicronutrientAmount(delta, def.unit)}`;
+          const overStr = formatMicronutrientAmount(delta, def.unit);
+          bottomLeftText = isPartial
+            ? `Vượt mốc (trên DL đã biết): +${overStr}`
+            : `Vượt mốc: +${overStr}`;
         }
       }
 
@@ -579,6 +765,10 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
         hasEstimatedData: Boolean(item?.hasEstimatedData),
         hasUserEnteredData: Boolean(item?.hasUserEnteredData),
         subtitleLine,
+        coverageState: coverage.coverageState,
+        coveredItemCount: coveredCount,
+        totalItemCount: totalCount,
+        coverageText: coverage.coverageText,
         valueDisplay,
         percentDisplay,
         barFillPct,
@@ -676,6 +866,7 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       referenceStandardLabel:
         referenceStandard === 'vdd2025' ? VDD_2025_FULL_NAME : 'NASEM DRI / WHO',
       eligibleForReferences,
+      ineligibleReason: refEligibility.sectionNote,
       hasDiaryEntriesToday,
       trackedMicronutrientCount: trackedMicronutrientIds.length,
       trackedFattyAcidCount: visibleEfas.length,
@@ -796,6 +987,10 @@ export function buildOverviewPrintHtml(
                    </div>`
                 : `<div class="micro-bar-track" style="background:#f1f5f9;"></div>`;
 
+            const coverageHtml = card.coverageText
+              ? `<div class="micro-cov micro-cov-${card.coverageState}">${escapeHtml(card.coverageText)}</div>`
+              : '';
+
             return `
               <div class="micro-card">
                 <div class="micro-top">
@@ -805,6 +1000,7 @@ export function buildOverviewPrintHtml(
                       ${badgesHtml}
                     </div>
                     <div class="micro-sub">${escapeHtml(card.subtitleLine)}</div>
+                    ${coverageHtml}
                   </div>
                   <div class="micro-right">
                     <div class="micro-val" style="background:${vs.valueBg};color:${vs.valueText};">${escapeHtml(card.valueDisplay)}</div>
@@ -1175,6 +1371,26 @@ export function buildOverviewPrintHtml(
       color: #64748b;
       margin-top: 2px;
     }
+    .micro-cov {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 8px;
+      font-weight: 600;
+    }
+    .micro-cov-full {
+      background: #EDF7F2;
+      color: #156955;
+    }
+    .micro-cov-partial {
+      background: #faefdc;
+      color: #8c5d12;
+    }
+    .micro-cov-none {
+      background: #f1f5f9;
+      color: #475569;
+    }
     .micro-right {
       text-align: right;
       flex-shrink: 0;
@@ -1323,8 +1539,8 @@ export function buildOverviewPrintHtml(
     <h2 class="section-heading">4. Vitamin, Khoáng chất &amp; Axit béo theo bộ lọc (${micro.cards.length} chỉ tiêu)</h2>
     <p class="micro-meta-note">
       Chuẩn đối chiếu: <strong>${escapeHtml(micro.referenceStandardLabel)}</strong>${
-        !micro.eligibleForReferences
-          ? ' · Mốc đối chiếu tự động đang tạm tắt theo chỉ định hạn chế nước/điện giải.'
+        !micro.eligibleForReferences && micro.ineligibleReason
+          ? ` · ${escapeHtml(micro.ineligibleReason)}`
           : !micro.hasDiaryEntriesToday
           ? ' · Ngày hôm nay chưa có ghi chép món ăn (không quy đổi ngày trống thành 0).'
           : ''
