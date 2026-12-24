@@ -25,8 +25,8 @@ export const EnergyComparisonChart: React.FC<EnergyComparisonChartProps> = ({
   deltaKcal,
 }) => {
   const data = [
-    { name: 'REE (Khi nghỉ)', kcal: reeKcal, color: '#72B5A0' },
-    { name: 'TDEE (Duy trì)', kcal: tdeeKcal, color: '#4D86C5' },
+    { name: 'Năng lượng lúc nghỉ', kcal: reeKcal, color: '#72B5A0' },
+    { name: 'Tiêu hao mỗi ngày', kcal: tdeeKcal, color: '#4D86C5' },
     { name: 'Mục tiêu', kcal: targetKcal, color: '#176B57' },
   ];
 
@@ -35,7 +35,7 @@ export const EnergyComparisonChart: React.FC<EnergyComparisonChartProps> = ({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-slate-900">
-            So sánh TDEE và Năng lượng mục tiêu
+            So sánh năng lượng tiêu hao và mục tiêu
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Chênh lệch so với mức duy trì:{' '}
@@ -78,11 +78,11 @@ export const EnergyComparisonChart: React.FC<EnergyComparisonChartProps> = ({
 
       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 text-center">
         <div className="rounded-xl bg-[#F3F6F5] p-2.5">
-          <p className="text-[11px] text-slate-500">REE</p>
+          <p className="text-[11px] text-slate-500">Năng lượng lúc nghỉ</p>
           <p className="text-sm font-bold text-slate-900 mt-0.5">{reeKcal} kcal</p>
         </div>
         <div className="rounded-xl bg-[#F3F6F5] p-2.5">
-          <p className="text-[11px] text-slate-500">TDEE</p>
+          <p className="text-[11px] text-slate-500">Tiêu hao mỗi ngày</p>
           <p className="text-sm font-bold text-slate-900 mt-0.5">{tdeeKcal} kcal</p>
         </div>
         <div className="rounded-xl bg-[#176B57]/10 p-2.5">

@@ -3,9 +3,16 @@ import { BmiResult } from '../../types/nutrition';
 
 interface BmiScaleBarProps {
   bmi: BmiResult;
+  /** Mặc định false (chỉ hiển thị Chuẩn châu Á WHO 2004); bật true để hiển thị thêm Chuẩn quốc tế WHO */
+  showInternational?: boolean;
+  onToggleShowInternational?: (show: boolean) => void;
 }
 
-export const BmiScaleBar: React.FC<BmiScaleBarProps> = ({ bmi }) => {
+export const BmiScaleBar: React.FC<BmiScaleBarProps> = ({
+  bmi,
+  showInternational = false,
+  onToggleShowInternational,
+}) => {
   // Clamp position between 14 and 34 for visual scale
   const minScale = 14;
   const maxScale = 34;
@@ -13,26 +20,51 @@ export const BmiScaleBar: React.FC<BmiScaleBarProps> = ({ bmi }) => {
   const markerPct = ((clamped - minScale) / (maxScale - minScale)) * 100;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 p-5 print-break-inside-avoid">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+    <div
+      data-testid="bmi-scale-bar"
+      className="bg-white rounded-2xl border border-slate-200/80 p-5 print-break-inside-avoid"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
         <div>
           <h3 className="text-base font-semibold text-slate-900">
-            Thanh phân loại BMI (Ngưỡng châu Á & Quốc tế)
+            {showInternational
+              ? 'Thanh phân loại BMI (Chuẩn châu Á & Quốc tế)'
+              : 'Thanh phân loại BMI (Chuẩn châu Á)'}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Khoảng cân nặng tham chiếu (BMI 18.5–22.9 châu Á):{' '}
             <strong className="text-slate-700">
               {bmi.healthyWeightRangeAsianKg.min}–{bmi.healthyWeightRangeAsianKg.max} kg
-            </strong>{' '}
-            | Quốc tế (18.5–24.9):{' '}
-            <strong className="text-slate-700">
-              {bmi.healthyWeightRangeGlobalKg.min}–{bmi.healthyWeightRangeGlobalKg.max} kg
             </strong>
+            {showInternational && (
+              <>
+                {' '}
+                | Quốc tế (18.5–24.9):{' '}
+                <strong className="text-slate-700">
+                  {bmi.healthyWeightRangeGlobalKg.min}–{bmi.healthyWeightRangeGlobalKg.max} kg
+                </strong>
+              </>
+            )}
           </p>
         </div>
-        <div className="text-right">
-          <span className="text-xl font-bold text-[#176B57]">{bmi.value}</span>
-          <span className="text-xs text-slate-500 ml-1">kg/m²</span>
+
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="text-right">
+            <span className="text-xl font-bold text-[#176B57]">{bmi.value}</span>
+            <span className="text-xs text-slate-500 ml-1">kg/m²</span>
+          </div>
+          {onToggleShowInternational && (
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none no-print">
+              <input
+                type="checkbox"
+                data-testid="toggle-international-bmi"
+                checked={showInternational}
+                onChange={(e) => onToggleShowInternational(e.target.checked)}
+                className="rounded border-slate-300 text-[#176B57] focus:ring-[#176B57]"
+              />
+              <span>Hiển thị thêm chuẩn Quốc tế (WHO)</span>
+            </label>
+          )}
         </div>
       </div>
 
@@ -66,15 +98,25 @@ export const BmiScaleBar: React.FC<BmiScaleBarProps> = ({ bmi }) => {
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-        <div className="rounded-xl bg-[#F3F6F5] px-3 py-2">
+      <div
+        className={`mt-3 grid grid-cols-1 ${showInternational ? 'sm:grid-cols-2' : ''} gap-2 text-xs`}
+      >
+        <div
+          data-testid="bmi-asian-classification"
+          className="rounded-xl bg-[#F3F6F5] px-3 py-2"
+        >
           <span className="text-slate-500">Ngưỡng châu Á (WHO 2004): </span>
           <span className="font-semibold text-slate-800">{bmi.asianLabel}</span>
         </div>
-        <div className="rounded-xl bg-[#F3F6F5] px-3 py-2">
-          <span className="text-slate-500">Ngưỡng quốc tế (WHO): </span>
-          <span className="font-semibold text-slate-800">{bmi.globalLabel}</span>
-        </div>
+        {showInternational && (
+          <div
+            data-testid="bmi-international-classification"
+            className="rounded-xl bg-[#F3F6F5] px-3 py-2"
+          >
+            <span className="text-slate-500">Ngưỡng quốc tế (WHO): </span>
+            <span className="font-semibold text-slate-800">{bmi.globalLabel}</span>
+          </div>
+        )}
       </div>
     </div>
   );

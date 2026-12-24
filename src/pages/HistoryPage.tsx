@@ -3,26 +3,38 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Legend,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import { Download, FileSpreadsheet, Trash2, Upload } from 'lucide-react';
+import { WeightProgressChartCard } from '../components/history/WeightProgressChartCard';
 import { shiftDateString } from '../lib/diary/dateUtils';
 import { buildHistoryReport } from '../lib/diary/historyEngine';
 import { DailyDiary } from '../types/diary';
+import { WeightLogEntry } from '../types/weightLog';
 import { formatNumber } from '../utils/format';
 
 interface HistoryPageProps {
   todayStr: string;
   diaries: Record<string, DailyDiary>;
+  weightLogs?: WeightLogEntry[];
+  currentWeightKg?: number;
+  targetWeightKg?: number;
+  onAddWeightEntry?: (params: {
+    date: string;
+    time: string;
+    weightKg: number;
+    note?: string;
+    syncedToProfile?: boolean;
+    previousProfileWeightKg?: number;
+  }) => { ok: boolean; error?: string; entry?: WeightLogEntry };
+  onRemoveWeightEntry?: (id: string) => void;
+  onSyncProfileWeight?: (weightKg: number) => void;
   onExportJson: () => string;
   onExportCsv: () => string;
   onExportMicronutrientsCsv?: () => string;
@@ -36,6 +48,12 @@ type RangePreset = 'today' | '7d' | '14d' | '30d' | 'custom';
 export const HistoryPage: React.FC<HistoryPageProps> = ({
   todayStr,
   diaries,
+  weightLogs = [],
+  currentWeightKg,
+  targetWeightKg,
+  onAddWeightEntry,
+  onRemoveWeightEntry,
+  onSyncProfileWeight,
   onExportJson,
   onExportCsv,
   onExportMicronutrientsCsv,
@@ -68,18 +86,19 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 
   const chartDays = report.days.filter((d) => d.hasData);
 
-  const avgMacroDonut = useMemo(() => {
-    const p = report.allLoggedDaysAvg.proteinG ?? 0;
-    const c = report.allLoggedDaysAvg.carbG ?? 0;
-    const f = report.allLoggedDaysAvg.fatG ?? 0;
-    return [
-      { name: 'Protein', value: Math.round(p * 4), color: '#4D86C5' },
-      { name: 'Carbohydrate', value: Math.round(c * 4), color: '#54A987' },
-      { name: 'Lipid', value: Math.round(f * 9), color: '#DDA649' },
-    ];
-  }, [report.allLoggedDaysAvg]);
-
-  const hasMacroDonutData = avgMacroDonut.some((d) => d.value > 0);
+  const weightChartCard = (
+    <WeightProgressChartCard
+      todayStr={todayStr}
+      weightLogs={weightLogs}
+      currentWeightKg={currentWeightKg}
+      targetWeightKg={targetWeightKg}
+      onAddWeightEntry={
+        onAddWeightEntry ?? (() => ({ ok: false, error: 'Chưa kết nối lưu cân nặng.' }))
+      }
+      onRemoveWeightEntry={onRemoveWeightEntry ?? (() => {})}
+      onSyncProfileWeight={onSyncProfileWeight}
+    />
+  );
 
   const downloadFile = (content: string, filename: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
@@ -326,8 +345,11 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       </div>
 
       {chartDays.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
-          Chưa có dữ liệu nhật ký trong khoảng thời gian từ {startDate} đến {endDate}.
+        <div className="space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+            Chưa có dữ liệu nhật ký trong khoảng thời gian từ {startDate} đến {endDate}.
+          </div>
+          {weightChartCard}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -372,39 +394,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             </div>
           </div>
 
-          {/* Average Macro Donut */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-            <h3 className="text-sm font-semibold text-slate-900 mb-2">
-              Tỷ lệ phân bổ Macro trung bình (từ các ngày có ghi nhận)
-            </h3>
-            {!hasMacroDonutData ? (
-              <div className="h-56 flex items-center justify-center text-xs text-slate-500 bg-[#F3F6F5] rounded-xl">
-                Chưa đủ dữ liệu Macro để vẽ tỷ lệ trung bình (các món đã nhập thiếu thông tin Macro).
-              </div>
-            ) : (
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={avgMacroDonut}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={52}
-                      outerRadius={78}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                      {avgMacroDonut.map((e) => (
-                        <Cell key={e.name} fill={e.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(v: number) => `${v} kcal`} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </div>
+          {/* Weight Progress Chart (replaces Average Macro Donut) */}
+          {weightChartCard}
 
           {/* Average Energy by Meal Chart */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5">

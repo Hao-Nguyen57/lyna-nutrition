@@ -4,6 +4,12 @@ import { DailyHydrationLog, HydrationEntry, HydrationGoalSettings } from '../typ
 import { MealPlan } from '../types/mealPlan';
 import { MicronutrientId } from '../types/micronutrients';
 import { UserProfile } from '../types/user';
+import { WeightLogEntry } from '../types/weightLog';
+import { getTodayDateString } from '../lib/diary/dateUtils';
+import {
+  normalizeWeightLogs,
+  validateWeightLogsForImport,
+} from '../lib/diary/weightHistoryEngine';
 import {
   normalizeFoodIdList,
   resolveCanonicalFoodId,
@@ -19,6 +25,7 @@ import { reconcileMealPlanWithDiaries } from '../lib/planner/mealPlannerEngine';
 import {
   buildVdd2025ProfileRecommendations,
   buildVdd2025ReferenceSnapshotForProfile,
+  Vdd2025EssentialFattyAcidId,
   Vdd2025IronBioavailability,
   Vdd2025ResolutionOptions,
   Vdd2025ZincAbsorption,
@@ -37,6 +44,7 @@ export const STORAGE_KEYS_V2 = {
   HYDRATION_LOGS: 'lyna_nutrition_hydration_v3',
   HYDRATION_SETTINGS: 'lyna_nutrition_hydration_settings_v3',
   MEAL_PLAN: 'lyna_nutrition_meal_plan_v4',
+  WEIGHT_LOGS: 'lyna_nutrition_weight_logs_v5',
 };
 
 export const DEFAULT_HYDRATION_SETTINGS: HydrationGoalSettings = {
@@ -44,26 +52,38 @@ export const DEFAULT_HYDRATION_SETTINGS: HydrationGoalSettings = {
   customBeverageGoalMl: null,
 };
 
+export const ALL_ESSENTIAL_FATTY_ACID_IDS: Vdd2025EssentialFattyAcidId[] = [
+  'dha_epa',
+  'omega_3',
+  'omega_6',
+];
+
 export interface AppSettingsV2 {
   timezone: string;
   macroDisplayMode: 'grams' | 'kcal' | 'percent';
   /** User-selected micronutrients to display in UI (all 24 are ALWAYS recorded in background) */
   trackedMicronutrientIds?: MicronutrientId[];
+  /** User-selected essential fatty acids to display in UI (defaults to all 3; [] hides section) */
+  trackedFattyAcidIds?: Vdd2025EssentialFattyAcidId[];
   /** Shared reference standard across Daily, Period 7/30d, Overview, Needs, Profile & CSV (defaults to VDD 2025) */
   micronutrientReferenceStandard?: 'vdd2025' | 'nasem_v3';
   /** Shared VDD 2025 iron bioavailability assumption (10% medium / 15% high) */
   vddIronBioavailability?: Vdd2025IronBioavailability;
   /** Shared VDD 2025 zinc absorption assumption (medium 30% / high 50% / low 15%) */
   vddZincAbsorption?: Vdd2025ZincAbsorption;
+  /** Optional toggle to additionally display International WHO BMI reference (defaults to false — Asian WHO 2004 only) */
+  showInternationalBmi?: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS_V2: AppSettingsV2 = {
   timezone: 'Asia/Ho_Chi_Minh',
   macroDisplayMode: 'grams',
   trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
+  trackedFattyAcidIds: [...ALL_ESSENTIAL_FATTY_ACID_IDS],
   micronutrientReferenceStandard: 'vdd2025',
   vddIronBioavailability: '10',
   vddZincAbsorption: 'medium',
+  showInternationalBmi: false,
 };
 
 export function normalizeTrackedMicronutrientIds(
@@ -80,6 +100,27 @@ export function normalizeTrackedMicronutrientIds(
       Object.prototype.hasOwnProperty.call(MICRONUTRIENT_DEFINITION_MAP, item)
     ) {
       const id = item as MicronutrientId;
+      if (!seen.has(id)) {
+        seen.add(id);
+        valid.push(id);
+      }
+    }
+  }
+  return valid;
+}
+
+export function normalizeTrackedFattyAcidIds(
+  raw?: unknown
+): Vdd2025EssentialFattyAcidId[] {
+  if (!Array.isArray(raw)) {
+    return [...ALL_ESSENTIAL_FATTY_ACID_IDS];
+  }
+  const allowed = new Set<string>(ALL_ESSENTIAL_FATTY_ACID_IDS);
+  const seen = new Set<Vdd2025EssentialFattyAcidId>();
+  const valid: Vdd2025EssentialFattyAcidId[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && allowed.has(item)) {
+      const id = item as Vdd2025EssentialFattyAcidId;
       if (!seen.has(id)) {
         seen.add(id);
         valid.push(id);
@@ -539,6 +580,7 @@ export function loadAppSettingsV2(): AppSettingsV2 {
         ? raw.macroDisplayMode
         : DEFAULT_APP_SETTINGS_V2.macroDisplayMode,
     trackedMicronutrientIds: normalizeTrackedMicronutrientIds(raw.trackedMicronutrientIds),
+    trackedFattyAcidIds: normalizeTrackedFattyAcidIds(raw.trackedFattyAcidIds),
     micronutrientReferenceStandard:
       raw.micronutrientReferenceStandard === 'nasem_v3' ? 'nasem_v3' : 'vdd2025',
     vddIronBioavailability: raw.vddIronBioavailability === '15' ? '15' : '10',
@@ -546,11 +588,24 @@ export function loadAppSettingsV2(): AppSettingsV2 {
       raw.vddZincAbsorption === 'high' || raw.vddZincAbsorption === 'low'
         ? raw.vddZincAbsorption
         : 'medium',
+    showInternationalBmi: Boolean(raw.showInternationalBmi),
   };
 }
 
 export function saveAppSettingsV2(settings: AppSettingsV2) {
   return safeSetJson(STORAGE_KEYS_V2.APP_SETTINGS, settings);
+}
+
+export function loadWeightLogs(timezone = DEFAULT_APP_SETTINGS_V2.timezone): WeightLogEntry[] {
+  const raw = safeGetJson<unknown>(STORAGE_KEYS_V2.WEIGHT_LOGS, []);
+  return normalizeWeightLogs(raw, getTodayDateString(timezone));
+}
+
+export function saveWeightLogs(entries: WeightLogEntry[], timezone = DEFAULT_APP_SETTINGS_V2.timezone) {
+  return safeSetJson(
+    STORAGE_KEYS_V2.WEIGHT_LOGS,
+    normalizeWeightLogs(entries, getTodayDateString(timezone))
+  );
 }
 
 export interface FullExportPayloadV2 {
@@ -568,6 +623,8 @@ export interface FullExportPayloadV2 {
   hydrationSettings?: HydrationGoalSettings;
   /** v0.4 7-day smart meal plan (optional when importing v0.1–v0.3 backups) */
   mealPlan?: MealPlan | null;
+  /** v0.5.2 timestamped weight history entries (optional for older backups) */
+  weightLogs?: WeightLogEntry[];
 }
 
 export function exportAllDataJson(): string {
@@ -583,6 +640,7 @@ export function exportAllDataJson(): string {
     hydrationLogs: loadHydrationLogs(),
     hydrationSettings: loadHydrationSettings(),
     mealPlan: loadMealPlan(),
+    weightLogs: loadWeightLogs(),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -633,6 +691,18 @@ export function validateAndImportDataJson(rawJson: string): {
       };
     }
 
+    const effectiveTimezone =
+      typeof parsed.appSettings?.timezone === 'string' && parsed.appSettings.timezone.trim()
+        ? parsed.appSettings.timezone
+        : DEFAULT_APP_SETTINGS_V2.timezone;
+    const weightCheck = validateWeightLogsForImport(parsed.weightLogs, effectiveTimezone);
+    if (!weightCheck.ok) {
+      return {
+        ok: false,
+        error: weightCheck.error,
+      };
+    }
+
     const normalizedDiaries: Record<string, DailyDiary> = {};
     for (const [dateKey, diary] of Object.entries(parsed.diaries ?? {})) {
       if (diary && typeof diary === 'object') {
@@ -679,6 +749,9 @@ export function validateAndImportDataJson(rawJson: string): {
         trackedMicronutrientIds: normalizeTrackedMicronutrientIds(
           parsed.appSettings?.trackedMicronutrientIds
         ),
+        trackedFattyAcidIds: normalizeTrackedFattyAcidIds(
+          parsed.appSettings?.trackedFattyAcidIds
+        ),
         micronutrientReferenceStandard:
           parsed.appSettings?.micronutrientReferenceStandard === 'nasem_v3'
             ? 'nasem_v3'
@@ -690,10 +763,12 @@ export function validateAndImportDataJson(rawJson: string): {
           parsed.appSettings?.vddZincAbsorption === 'low'
             ? parsed.appSettings.vddZincAbsorption
             : 'medium',
+        showInternationalBmi: Boolean(parsed.appSettings?.showInternationalBmi),
       },
       hydrationLogs: sanitized.hydrationLogs,
       hydrationSettings: normalizedHydrationSettings,
       mealPlan: reconciledMealPlan,
+      weightLogs: weightCheck.entries ?? [],
     };
 
     // Write only after all validations passed!
@@ -706,6 +781,7 @@ export function validateAndImportDataJson(rawJson: string): {
     saveHydrationLogs(normalized.hydrationLogs ?? {});
     saveHydrationSettings(normalized.hydrationSettings ?? DEFAULT_HYDRATION_SETTINGS);
     saveMealPlan(normalized.mealPlan ?? null);
+    saveWeightLogs(normalized.weightLogs ?? []);
     window.localStorage.setItem(STORAGE_KEYS_V2.SCHEMA_VERSION, SCHEMA_VERSION);
 
     return { ok: true, imported: normalized };

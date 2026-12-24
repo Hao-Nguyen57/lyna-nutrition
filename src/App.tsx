@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SafetyBanner } from './components/common/SafetyBanner';
+import { OverviewPdfPreviewModal } from './components/dashboard/OverviewPdfPreviewModal';
 import { MacroAdjustModal } from './components/nutrition/MacroAdjustModal';
 import { useFoodDiary } from './hooks/useFoodDiary';
 import { useNutritionPlan } from './hooks/useNutritionPlan';
@@ -29,6 +30,7 @@ export function App() {
   const [expandDiaryMealRatios, setExpandDiaryMealRatios] = useState<boolean>(false);
   const [plannerFocusDate, setPlannerFocusDate] = useState<string | null>(null);
   const [macroModalOpen, setMacroModalOpen] = useState<boolean>(false);
+  const [overviewPdfOpen, setOverviewPdfOpen] = useState<boolean>(false);
   const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const isClinicalHardBlockCondition =
@@ -106,7 +108,12 @@ export function App() {
       }}
       onCopySummary={handleCopySummary}
       onPrint={() => {
-        if (!hardBlocked) triggerPrintPdf();
+        if (hardBlocked) return;
+        if (activeTab === 'overview') {
+          setOverviewPdfOpen(true);
+          return;
+        }
+        triggerPrintPdf();
       }}
       exportDisabled={hardBlocked}
       onReset={resetProfile}
@@ -147,9 +154,17 @@ export function App() {
           todayHydrationSummary={diaryState.todayHydrationSummary}
           todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          trackedFattyAcidIds={diaryState.trackedFattyAcidIds}
           referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
           ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
           zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
+          preferences={diaryState.preferences}
+          allFoods={diaryState.allFoods}
+          showInternationalBmi={Boolean(diaryState.appSettings.showInternationalBmi)}
+          onToggleShowInternationalBmi={(showInternationalBmi) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, showInternationalBmi }))
+          }
+          onOpenPdfExport={() => setOverviewPdfOpen(true)}
           onChangeGoal={(goal) =>
             updateProfile({
               goal,
@@ -296,6 +311,7 @@ export function App() {
           allFoods={diaryState.allFoods}
           preferences={diaryState.preferences}
           trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          trackedFattyAcidIds={diaryState.trackedFattyAcidIds}
           referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
           ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
           zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
@@ -310,6 +326,8 @@ export function App() {
           }
           onToggleTrackedMicronutrient={diaryState.toggleTrackedMicronutrient}
           onSetTrackedMicronutrients={diaryState.setTrackedMicronutrientIds}
+          onToggleTrackedFattyAcid={diaryState.toggleTrackedFattyAcid}
+          onSetTrackedFattyAcids={diaryState.setTrackedFattyAcidIds}
           onResetTrackedMicronutrients={diaryState.resetTrackedMicronutrients}
           onSelectDate={diaryState.setSelectedDate}
           onToggleComplete={diaryState.toggleDayComplete}
@@ -329,6 +347,12 @@ export function App() {
         <HistoryPage
           todayStr={diaryState.todayStr}
           diaries={diaryState.diaries}
+          weightLogs={diaryState.weightLogs}
+          currentWeightKg={profile.weightKg}
+          targetWeightKg={profile.targetWeightKg}
+          onAddWeightEntry={diaryState.addWeightLogEntry}
+          onRemoveWeightEntry={diaryState.removeWeightLogEntry}
+          onSyncProfileWeight={(weightKg) => updateProfile({ weightKg })}
           onExportJson={diaryState.exportJsonBackup}
           onExportCsv={diaryState.exportCsvBackup}
           onExportMicronutrientsCsv={diaryState.exportMicronutrientsCsv}
@@ -374,6 +398,27 @@ export function App() {
         onChangeOverride={(macroOverride) => updateProfile({ macroOverride })}
         onClose={() => setMacroModalOpen(false)}
       />
+
+      {overviewPdfOpen && !hardBlocked && (
+        <OverviewPdfPreviewModal
+          profile={profile}
+          plan={plan}
+          preferences={diaryState.preferences}
+          allFoods={diaryState.allFoods}
+          todayDiary={diaryState.todayDiary}
+          todayMicronutrientSummary={diaryState.todayMicronutrientSummary}
+          trackedMicronutrientIds={diaryState.trackedMicronutrientIds}
+          trackedFattyAcidIds={diaryState.trackedFattyAcidIds}
+          referenceStandard={diaryState.appSettings.micronutrientReferenceStandard ?? 'vdd2025'}
+          ironBioavailability={diaryState.appSettings.vddIronBioavailability ?? '10'}
+          zincAbsorption={diaryState.appSettings.vddZincAbsorption ?? 'medium'}
+          showInternationalBmi={Boolean(diaryState.appSettings.showInternationalBmi)}
+          onToggleShowInternationalBmi={(showInternationalBmi) =>
+            diaryState.setAppSettings((prev) => ({ ...prev, showInternationalBmi }))
+          }
+          onClose={() => setOverviewPdfOpen(false)}
+        />
+      )}
     </DashboardLayout>
   );
 }

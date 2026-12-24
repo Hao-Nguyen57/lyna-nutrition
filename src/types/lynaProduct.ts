@@ -310,14 +310,30 @@ export interface DailyFattyAcidsSummary {
   omega6Mg: number | null;
   omega6CoveredCount: number;
   hasMissingRegularFoodData: boolean;
+  byMeal?: Array<{
+    mealType: MealTypeId;
+    mealLabel: string;
+    totalItemsCount: number;
+    dhaPlusEpaMg: number | null;
+    dhaPlusEpaCoveredCount: number;
+    totalOmega3Mg: number | null;
+    totalOmega3CoveredCount: number;
+    alaMg: number | null;
+    alaCoveredCount: number;
+    omega6Mg: number | null;
+    omega6CoveredCount: number;
+  }>;
   contributors: Array<{
     itemId: string;
     name: string;
+    mealType?: MealTypeId;
     mealLabel: string;
     servingLabel: string;
     dhaMg: number | null;
     epaMg: number | null;
     dhaPlusEpaMg: number | null;
     totalOmega3Mg: number | null;
+    alaMg?: number | null;
+    omega6Mg?: number | null;
   }>;
 }

@@ -31,6 +31,9 @@ import {
   updateMealItemWeight,
 } from '../lib/diary/diaryEngine';
 import { getLynaProductById } from '../data/lynaProducts';
+import { Vdd2025EssentialFattyAcidId } from '../lib/vdd2025/vdd2025Engine';
+import { createWeightLogEntry, sortWeightLogs } from '../lib/diary/weightHistoryEngine';
+import { WeightLogEntry } from '../types/weightLog';
 import {
   calculateLynaMixingWaterMl,
   calculateLynaProductForServings,
@@ -86,6 +89,7 @@ import {
 } from '../lib/planner/mealPlannerEngine';
 import { customRecipeToPlannerFood } from '../lib/planner/allergySafety';
 import {
+  ALL_ESSENTIAL_FATTY_ACID_IDS,
   AppSettingsV2,
   ensureV2StorageMigration,
   exportAllDataJson,
@@ -100,6 +104,8 @@ import {
   loadHydrationLogs,
   loadHydrationSettings,
   loadMealPlan,
+  loadWeightLogs,
+  normalizeTrackedFattyAcidIds,
   normalizeTrackedMicronutrientIds,
   saveAppSettingsV2,
   saveCustomFoods,
@@ -109,6 +115,7 @@ import {
   saveHydrationLogs,
   saveHydrationSettings,
   saveMealPlan,
+  saveWeightLogs,
   validateAndImportDataJson,
 } from '../services/storageV2';
 import {
@@ -189,6 +196,9 @@ export function useFoodDiary(
   const [hydrationSettings, setHydrationSettings] = useState<HydrationGoalSettings>(() =>
     loadHydrationSettings()
   );
+  const [weightLogs, setWeightLogs] = useState<WeightLogEntry[]>(() =>
+    loadWeightLogs(loadAppSettingsV2().timezone)
+  );
   const [mealPlan, setMealPlan] = useState<MealPlan | null>(() =>
     reconcileMealPlanWithDiaries(loadMealPlan(), loadDiaries())
   );
@@ -223,6 +233,10 @@ export function useFoodDiary(
   useEffect(() => {
     saveHydrationLogs(hydrationLogs);
   }, [hydrationLogs]);
+
+  useEffect(() => {
+    saveWeightLogs(weightLogs, appSettings.timezone);
+  }, [weightLogs, appSettings.timezone]);
 
   useEffect(() => {
     saveHydrationSettings(hydrationSettings);
@@ -1371,6 +1385,11 @@ export function useFoodDiary(
     [appSettings.trackedMicronutrientIds]
   );
 
+  const trackedFattyAcidIds = useMemo(
+    () => normalizeTrackedFattyAcidIds(appSettings.trackedFattyAcidIds),
+    [appSettings.trackedFattyAcidIds]
+  );
+
   const toggleTrackedMicronutrient = useCallback((id: MicronutrientId) => {
     setAppSettings((prev) => {
       const current = normalizeTrackedMicronutrientIds(prev.trackedMicronutrientIds);
@@ -1391,10 +1410,29 @@ export function useFoodDiary(
     }));
   }, []);
 
+  const toggleTrackedFattyAcid = useCallback((id: Vdd2025EssentialFattyAcidId) => {
+    setAppSettings((prev) => {
+      const current = normalizeTrackedFattyAcidIds(prev.trackedFattyAcidIds);
+      const exists = current.includes(id);
+      const next = exists
+        ? current.filter((x) => x !== id)
+        : ALL_ESSENTIAL_FATTY_ACID_IDS.filter((x) => x === id || current.includes(x));
+      return { ...prev, trackedFattyAcidIds: next };
+    });
+  }, []);
+
+  const setTrackedFattyAcidIds = useCallback((ids: Vdd2025EssentialFattyAcidId[]) => {
+    setAppSettings((prev) => ({
+      ...prev,
+      trackedFattyAcidIds: normalizeTrackedFattyAcidIds(ids),
+    }));
+  }, []);
+
   const resetTrackedMicronutrients = useCallback(() => {
     setAppSettings((prev) => ({
       ...prev,
       trackedMicronutrientIds: [...PRIMARY_MICRONUTRIENT_IDS],
+      trackedFattyAcidIds: [...ALL_ESSENTIAL_FATTY_ACID_IDS],
     }));
   }, []);
 
@@ -1489,6 +1527,31 @@ export function useFoodDiary(
   const clearAllDiaries = useCallback(() => {
     setDiaries({});
     setHydrationLogs({});
+  }, []);
+
+  const addWeightLogEntry = useCallback(
+    (params: {
+      date: string;
+      time?: string;
+      weightKg: number;
+      note?: string;
+      syncedToProfile?: boolean;
+      previousProfileWeightKg?: number;
+    }) => {
+      const created = createWeightLogEntry({
+        ...params,
+        todayStr,
+        timezone: appSettings.timezone,
+      });
+      if (!created.ok || !created.entry) return created;
+      setWeightLogs((prev) => sortWeightLogs([...prev, created.entry!]));
+      return created;
+    },
+    [todayStr, appSettings.timezone]
+  );
+
+  const removeWeightLogEntry = useCallback((id: string) => {
+    setWeightLogs((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const exportJsonBackup = useCallback(() => exportAllDataJson(), []);
@@ -2282,6 +2345,7 @@ export function useFoodDiary(
         if (res.imported.hydrationSettings) {
           setHydrationSettings(res.imported.hydrationSettings);
         }
+        setWeightLogs(res.imported.weightLogs ?? []);
         const nextPlan = res.imported.mealPlan ?? null;
         mealPlanRef.current = nextPlan;
         setMealPlan(nextPlan);
@@ -2306,6 +2370,9 @@ export function useFoodDiary(
     trackedMicronutrientIds,
     toggleTrackedMicronutrient,
     setTrackedMicronutrientIds,
+    trackedFattyAcidIds,
+    toggleTrackedFattyAcid,
+    setTrackedFattyAcidIds,
     resetTrackedMicronutrients,
     storageWarning,
     activeDiary,
@@ -2362,6 +2429,10 @@ export function useFoodDiary(
     exportMicronutrientsCsv,
     exportHydrationCsv,
     importJsonBackup,
+    // v0.5.2 Weight history logs
+    weightLogs,
+    addWeightLogEntry,
+    removeWeightLogEntry,
     // v0.4 Smart Meal Planner
     mealPlan,
     createOrGenerateMealPlan,
