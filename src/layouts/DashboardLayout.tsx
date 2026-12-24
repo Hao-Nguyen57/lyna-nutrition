@@ -93,8 +93,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       <aside className="hidden lg:flex lg:w-[272px] lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/80 no-print">
         <div className="p-5 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#176B57] text-white flex items-center justify-center font-bold text-base">
-              LN
+            <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+              <img
+                src="/images/lyna/lyna-pharmtech-logo.png"
+                alt="Lyna Pharmtech"
+                data-testid="sidebar-lyna-logo"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
               <h1 className="text-sm font-bold tracking-tight text-slate-900">
@@ -154,8 +159,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         {/* Top Header */}
         <header className="sticky top-0 z-20 bg-[#F3F6F5]/95 backdrop-blur border-b border-slate-200/70 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="lg:hidden w-8 h-8 rounded-lg bg-[#176B57] text-white flex items-center justify-center font-bold text-xs shrink-0">
-              LN
+            <div className="lg:hidden w-9 h-9 rounded-lg bg-white border border-slate-200/80 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+              <img
+                src="/images/lyna/lyna-pharmtech-logo.png"
+                alt="Lyna Pharmtech"
+                data-testid="mobile-lyna-logo"
+                className="w-full h-full object-contain"
+              />
             </div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
               {currentTitle}

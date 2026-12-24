@@ -71,6 +71,8 @@ export interface AppSettingsV2 {
   vddIronBioavailability?: Vdd2025IronBioavailability;
   /** Shared VDD 2025 zinc absorption assumption (medium 30% / high 50% / low 15%) */
   vddZincAbsorption?: Vdd2025ZincAbsorption;
+  /** Optional toggle to additionally display International WHO BMI reference (defaults to false — Asian WHO 2004 only) */
+  showInternationalBmi?: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS_V2: AppSettingsV2 = {
@@ -81,6 +83,7 @@ export const DEFAULT_APP_SETTINGS_V2: AppSettingsV2 = {
   micronutrientReferenceStandard: 'vdd2025',
   vddIronBioavailability: '10',
   vddZincAbsorption: 'medium',
+  showInternationalBmi: false,
 };
 
 export function normalizeTrackedMicronutrientIds(
@@ -585,6 +588,7 @@ export function loadAppSettingsV2(): AppSettingsV2 {
       raw.vddZincAbsorption === 'high' || raw.vddZincAbsorption === 'low'
         ? raw.vddZincAbsorption
         : 'medium',
+    showInternationalBmi: Boolean(raw.showInternationalBmi),
   };
 }
 
@@ -759,6 +763,7 @@ export function validateAndImportDataJson(rawJson: string): {
           parsed.appSettings?.vddZincAbsorption === 'low'
             ? parsed.appSettings.vddZincAbsorption
             : 'medium',
+        showInternationalBmi: Boolean(parsed.appSettings?.showInternationalBmi),
       },
       hydrationLogs: sanitized.hydrationLogs,
       hydrationSettings: normalizedHydrationSettings,

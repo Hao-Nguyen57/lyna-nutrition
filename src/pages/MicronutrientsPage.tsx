@@ -2029,7 +2029,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                   <span>
                     Ngày <strong>{selectedDate}</strong> chưa có món ăn nào trong Nhật ký (không quy đổi ngày trống thành 0).
                     {vddComparison.eligibleForReferences
-                      ? ' Bên dưới là mốc khuyến nghị VDD 2025 cho đối tượng của bạn; khi bạn ghi nhận bữa ăn, hệ thống sẽ tự động đối chiếu lượng hấp thu theo từng bữa.'
+                      ? ' Bên dưới là mốc khuyến nghị Viện Dinh dưỡng Quốc gia VN (2025) cho đối tượng của bạn; khi bạn ghi nhận bữa ăn, hệ thống sẽ tự động đối chiếu lượng hấp thu theo từng bữa.'
                       : ' Do hồ sơ đang bật chỉ định hạn chế dịch/điện giải, hệ thống chỉ tổng hợp lượng thực tế đã ghi và tắt mốc đối chiếu tự động.'}
                   </span>
                 </div>
@@ -2105,8 +2105,8 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             {!vddComparison.eligibleForReferences
                               ? 'Tắt mốc tự động (chỉ định hạn chế dịch/điện giải)'
                               : isSodium
-                              ? `Giới hạn VDD 2025: < ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`
-                              : `VDD 2025 (${target.kind}): ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`}
+                              ? `Giới hạn Viện Dinh dưỡng Quốc gia VN (2025): < ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`
+                              : `Viện Dinh dưỡng Quốc gia VN (2025) (${target.kind}): ${target.targetValue.toLocaleString('vi-VN')} ${target.unit}`}
                             {vddComparison.eligibleForReferences && target.dgValue && !isSodium
                               ? ` · DG ≥ ${target.dgValue.toLocaleString('vi-VN')}`
                               : ''}
@@ -2160,7 +2160,7 @@ export const MicronutrientsPage: React.FC<MicronutrientsPageProps> = ({
                             <span>0 mg</span>
                             <span>
                               {target.dgLabel ??
-                                `Giới hạn VDD 2025 (< ${target.targetValue.toLocaleString('vi-VN')} mg)`}
+                                `Giới hạn Viện Dinh dưỡng Quốc gia VN (2025) (< ${target.targetValue.toLocaleString('vi-VN')} mg)`}
                             </span>
                           </div>
                         </div>

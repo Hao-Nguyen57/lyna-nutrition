@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, ArrowRight, Droplets, Flame, Scale, Sparkles, Target } from 'lucide-react';
+import { Activity, ArrowRight, Droplets, FileDown, Flame, Scale, Sparkles, Target } from 'lucide-react';
 import { NUTRITION_GOALS } from '../data/goals';
 import { DailyDiarySummary } from '../lib/diary/diaryEngine';
 import { sumNutrients } from '../lib/diary/portionMath';
@@ -14,8 +14,8 @@ import {
   Vdd2025ZincAbsorption,
 } from '../lib/vdd2025/vdd2025Engine';
 import { ALL_ESSENTIAL_FATTY_ACID_IDS } from '../services/storageV2';
-import { DailyDiary } from '../types/diary';
-import { DailyPortionPlan } from '../types/food';
+import { DailyDiary, UserFoodPreferences } from '../types/diary';
+import { DailyPortionPlan, Food } from '../types/food';
 import { DailyHydrationSummary } from '../types/hydration';
 import { MealDistributionResult } from '../types/meal';
 import { DailyMicronutrientSummary, MicronutrientId } from '../types/micronutrients';
@@ -48,6 +48,11 @@ interface OverviewPageProps {
   referenceStandard?: 'vdd2025' | 'nasem_v3';
   ironBioavailability?: Vdd2025IronBioavailability;
   zincAbsorption?: Vdd2025ZincAbsorption;
+  preferences?: UserFoodPreferences;
+  allFoods?: Food[];
+  showInternationalBmi?: boolean;
+  onToggleShowInternationalBmi?: (show: boolean) => void;
+  onOpenPdfExport?: () => void;
   onChangeGoal: (goal: NutritionGoalId) => void;
   onChangeWeightRate?: (rate: WeightChangeRateKgPerWeek | null) => void;
   onNavigate: (tab: string) => void;
@@ -66,6 +71,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   referenceStandard = 'vdd2025',
   ironBioavailability = '10',
   zincAbsorption = 'medium',
+  showInternationalBmi = false,
+  onToggleShowInternationalBmi,
+  onOpenPdfExport,
   onChangeGoal,
   onChangeWeightRate,
   onNavigate,
@@ -133,24 +141,37 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-1.5 no-print">
-            {NUTRITION_GOALS.map((g) => {
-              const active = profile.goal === g.id;
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => onChangeGoal(g.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                    active
-                      ? 'bg-[#176B57] text-white border-[#176B57]'
-                      : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
-                  }`}
-                >
-                  {g.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-col items-start lg:items-end gap-2 no-print">
+            {onOpenPdfExport && (
+              <button
+                type="button"
+                data-testid="overview-export-pdf-btn"
+                onClick={onOpenPdfExport}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold transition-colors shadow-sm"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                Xuất PDF Tổng quan
+              </button>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {NUTRITION_GOALS.map((g) => {
+                const active = profile.goal === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => onChangeGoal(g.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                      active
+                        ? 'bg-[#176B57] text-white border-[#176B57]'
+                        : 'bg-[#F3F6F5] text-slate-700 border-transparent hover:border-[#72B5A0]'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -176,7 +197,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           unit="kg/m²"
           icon={Scale}
           accentColor="#176B57"
-          subtitle={`Quốc tế: ${plan.bmi.globalLabel}`}
+          subtitle={
+            showInternationalBmi
+              ? `Chuẩn châu Á: ${plan.bmi.asianLabel} · Quốc tế: ${plan.bmi.globalLabel}`
+              : `Chuẩn châu Á: ${plan.bmi.asianLabel}`
+          }
           badgeText={plan.bmi.asianCategory === 'normal' ? 'Chuẩn châu Á' : 'Lưu ý châu Á'}
           badgeTone={plan.bmi.asianCategory === 'normal' ? 'secondary' : 'accent'}
         />
@@ -184,14 +209,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           title={
             plan.energy.energyBasisSource === 'vdd_2025'
               ? 'Chuẩn năng lượng trẻ em'
-              : 'REE (Nghỉ ngơi)'
+              : 'Năng lượng lúc nghỉ'
           }
           value={
             plan.energy.energyBasisSource === 'vdd_2025'
-              ? 'VDD 2025'
+              ? 'Viện Dinh dưỡng Quốc gia VN (2025)'
               : formatNumber(plan.ree.kcal)
           }
-          unit={plan.energy.energyBasisSource === 'vdd_2025' ? 'VDD (2025)' : 'kcal/ngày'}
+          unit={plan.energy.energyBasisSource === 'vdd_2025' ? '' : 'kcal/ngày'}
           icon={Activity}
           accentColor="#72B5A0"
           subtitle={
@@ -203,8 +228,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <MetricCard
           title={
             plan.energy.energyBasisSource === 'vdd_2025'
-              ? 'Năng lượng tham khảo VDD'
-              : 'TDEE (Duy trì)'
+              ? 'Năng lượng tham khảo'
+              : 'Năng lượng tiêu hao mỗi ngày'
           }
           value={formatNumber(plan.tdee.kcal)}
           unit="kcal/ngày"
@@ -233,7 +258,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       </div>
 
       {/* BMI Scale */}
-      <BmiScaleBar bmi={plan.bmi} />
+      <BmiScaleBar
+        bmi={plan.bmi}
+        showInternational={showInternationalBmi}
+        onToggleShowInternational={onToggleShowInternationalBmi}
+      />
 
       {/* v0.2: Dinh dưỡng hôm nay */}
       {todayDiary && todaySummary && (
