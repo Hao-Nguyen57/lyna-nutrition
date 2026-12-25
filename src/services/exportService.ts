@@ -1,3 +1,4 @@
+import { APP_VERSION_TAG } from '../config/appVersion';
 import { NUTRITION_GOALS } from '../data/goals';
 import { DailyPortionPlan } from '../types/food';
 import { MealDistributionResult } from '../types/meal';
@@ -24,7 +25,8 @@ export function buildNutritionSummaryText(
 
   const energyLines = isVddChildEnergy
     ? [
-        `Mốc năng lượng tham khảo (VDD 2025, Bảng 5): ${formatNumber(plan.energy.targetKcal)} kcal/ngày${
+        `Năng lượng lúc nghỉ (${plan.ree.formulaName}): ${formatNumber(plan.ree.kcal)} kcal/ngày`,
+        `Mốc năng lượng tham khảo (VDD 2025, Bảng 5): ${formatNumber(plan.tdee.kcal)} kcal/ngày${
           plan.energy.energyBasisLabel ? ` (${plan.energy.energyBasisLabel})` : ''
         }`,
         `Năng lượng mục tiêu áp dụng: ${formatNumber(plan.energy.targetKcal)} kcal/ngày`,
@@ -40,14 +42,34 @@ export function buildNutritionSummaryText(
       ? ['', '--- LƯU Ý & CẢNH BÁO AN TOÀN ---', ...plan.safety.warnings.map((w) => `- ${w}`)]
       : [];
 
+  const sexLabel = profile.biologicalSex === 'male' ? 'Nam' : 'Nữ';
+  const ageHeader =
+    profile.age < 19 && profile.ageExtraMonths !== null && profile.ageExtraMonths !== undefined
+      ? `${profile.age} tuổi ${profile.ageExtraMonths} tháng (${Math.floor(profile.age) * 12 + profile.ageExtraMonths} tháng)`
+      : `${profile.age} tuổi`;
+
+  const bmiLines = plan.bmi.isPediatric
+    ? plan.bmi.pediatric?.status === 'evaluated'
+      ? [
+          `BMI: ${plan.bmi.value} kg/m² — ${plan.bmi.pediatric.categoryLabel} (${plan.bmi.pediatric.zScoreBandLabel}, Z-score: ${plan.bmi.pediatric.zScoreDisplay})`,
+          `Phương pháp đánh giá BMI: ${plan.bmi.pediatric.methodLabel} (${plan.bmi.pediatric.ageMonths} tháng, ${sexLabel})`,
+          `Hướng dẫn đánh giá: ${plan.bmi.pediatric.referenceSource.assessmentGuideline}`,
+          `Bảng tham chiếu: ${plan.bmi.pediatric.referenceSource.referenceTable}`,
+          `Tham số tính Z-score: ${plan.bmi.pediatric.referenceSource.calculationDataset}`,
+        ]
+      : [
+          `BMI: ${plan.bmi.value} kg/m² — Chưa đủ dữ liệu tháng tuổi để phân loại BMI theo tuổi và giới tính (không áp dụng ngưỡng người trưởng thành)`,
+        ]
+    : [`BMI: ${plan.bmi.value} kg/m² (${plan.bmi.asianLabel})`];
+
   const lines = [
-    '=== LYNA NUTRITION v0.4 ===',
-    `Hồ sơ: ${profile.name} (${profile.age} tuổi, ${profile.biologicalSex === 'male' ? 'Nam' : 'Nữ'})`,
+    `=== LYNA NUTRITION ${APP_VERSION_TAG} ===`,
+    `Hồ sơ: ${profile.name} (${ageHeader}, ${sexLabel})`,
     `Chỉ số nhân trắc: Cao ${profile.heightCm} cm | Nặng ${profile.weightKg} kg | Mục tiêu cân nặng: ${profile.targetWeightKg} kg`,
     `Mục tiêu áp dụng: ${goalObj?.label ?? plan.energy.effectiveGoal}`,
     '',
     '--- CHỈ SỐ CHÍNH ---',
-    `BMI: ${plan.bmi.value} kg/m² (${plan.bmi.asianLabel})`,
+    ...bmiLines,
     ...energyLines,
     '',
     '--- PHÂN BỔ MACRO HẰNG NGÀY ---',

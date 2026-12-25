@@ -482,7 +482,7 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                 <span className="font-bold text-slate-900 block">
                   Điều chỉnh khẩu phần ({product.servingUnit})
                 </span>
-                <span className="text-[11px] text-slate-500">{product.servingBasisLabel}</span>
+                <span className="text-[11px] text-slate-600">{ageDoseRule.doseDescription}</span>
               </div>
               {onOpenDetail && (
                 <button
@@ -494,6 +494,20 @@ export const LynaProductPreviewModal: React.FC<LynaProductPreviewModalProps> = (
                 </button>
               )}
             </div>
+
+            {product.productRole === 'omega3_supplement' &&
+              profile.age >= 12 &&
+              profile.age < 18 && (
+                <div
+                  data-testid="lyna-preview-teen-project-rule"
+                  className="rounded-lg bg-[#faefdc] border border-[#E5AD52]/60 px-2.5 py-2 text-[11px] text-[#7a500d]"
+                >
+                  <strong>Nhóm 12–17 tuổi (Cần xác minh chuyên môn):</strong> Giới hạn tối đa{' '}
+                  <strong>1 viên/ngày</strong> là quy tắc bổ sung của dự án, chưa thể hiện trên nhãn
+                  gốc hiện có (nhãn gốc ghi cho người ≥ 18 tuổi, 2 viên/ngày). Hàm lượng bên dưới
+                  được tính theo đúng số viên bạn chọn.
+                </div>
+              )}
 
             <div className="flex items-center gap-2">
               <button

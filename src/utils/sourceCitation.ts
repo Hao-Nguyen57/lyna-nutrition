@@ -39,6 +39,9 @@ export function formatShortSourceCitation(
   if (lower.includes('công thức')) {
     return 'Công thức chuẩn (VDD/USDA)';
   }
+  if (lower.includes('3777/qđ-byt') || lower.includes('3777/qd-byt')) {
+    return `Bộ Y tế / Viện Dinh dưỡng VN (QĐ 3777/QĐ-BYT, ${year ?? '2024'})`;
+  }
   if (lower.includes('usda')) {
     return `USDA SR Legacy (${year ?? '2018'})`;
   }
@@ -89,9 +92,15 @@ export function formatShortSourceCitation(
   return stripped || s;
 }
 
-export function formatFoodSourceCitation(
-  food: { source?: string | null; dataVersion?: string | null }
-): string {
+export function formatFoodSourceCitation(food: {
+  source?: string | null;
+  dataVersion?: string | null;
+  isCustom?: boolean;
+  verificationStatus?: string | null;
+}): string {
+  if (food.isCustom || food.verificationStatus === 'user_custom' || food.dataVersion === 'user-custom') {
+    return food.verificationStatus === 'recipe_calculated' ? 'Công thức tự tạo' : 'Tự nhập';
+  }
   return formatShortSourceCitation(food.source, food.dataVersion);
 }
 

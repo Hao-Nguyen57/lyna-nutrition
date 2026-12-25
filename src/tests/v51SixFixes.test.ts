@@ -91,14 +91,30 @@ describe('v0.5.1 – Regression suite for 6 QA fixes (commit 0e3f636)', () => {
     expect(vegRes.eligible).toEqual([]);
     expect(vegRes.blockedByAllergy).toHaveLength(2);
 
-    // Under 18 cannot be recommended S2/S3
+    // Under 12 cannot be recommended S2/S3
+    const childUnder12Res = getEligibleLynaProductsForRecommendation({
+      profile: { ...ADULT_PROFILE, age: 11 },
+      preferences: EMPTY_PREFS,
+      productRole: 'omega3_supplement',
+    });
+    expect(childUnder12Res.eligible).toEqual([]);
+    expect(childUnder12Res.blockedByAge).toHaveLength(2);
+
+    // Ages 12–17 are eligible for S2/S3 with max 1 viên/ngày (1 viên/lần)
     const teenRes = getEligibleLynaProductsForRecommendation({
       profile: { ...ADULT_PROFILE, age: 15 },
       preferences: EMPTY_PREFS,
       productRole: 'omega3_supplement',
     });
-    expect(teenRes.eligible).toEqual([]);
-    expect(teenRes.blockedByAge).toHaveLength(2);
+    expect(teenRes.eligible.map((p) => p.id)).toEqual([
+      'lyna-nordic-seal-omega3-s2',
+      'lyna-nordic-seal-omega3-s3',
+    ]);
+    expect(teenRes.blockedByAge).toHaveLength(0);
+    const s2 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'];
+    expect(resolveDailyLynaAllowance(s2, 15, 0, 0).suggestedServingsForNextMeal).toBe(1);
+    expect(resolveDailyLynaAllowance(s2, 15, 0, 0).maxDailyServings).toBe(1);
+    expect(resolveDailyLynaAllowance(s2, 15, 1, 0).isDailyMaxReached).toBe(true);
 
     // Eligible adult still defaults to 2 viên/lần and supports splitting 1 + 1 across meals with daily cap 2
     const adultOmega = getEligibleLynaProductsForRecommendation({
@@ -110,7 +126,6 @@ describe('v0.5.1 – Regression suite for 6 QA fixes (commit 0e3f636)', () => {
       'lyna-nordic-seal-omega3-s2',
       'lyna-nordic-seal-omega3-s3',
     ]);
-    const s2 = LYNA_PRODUCT_MAP['lyna-nordic-seal-omega3-s2'];
     expect(resolveDailyLynaAllowance(s2, 29, 0, 0).suggestedServingsForNextMeal).toBe(2);
     expect(resolveDailyLynaAllowance(s2, 29, 1, 0).suggestedServingsForNextMeal).toBe(1);
     expect(resolveDailyLynaAllowance(s2, 29, 2, 0).isDailyMaxReached).toBe(true);

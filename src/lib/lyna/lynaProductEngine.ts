@@ -87,8 +87,9 @@ export function resolveLynaModalMixingWaterMl(params: {
  *   - > 12 tuổi: tối đa 1,5 muỗng (15 g)/lần · tối đa 3 muỗng (30 g)/ngày
  *   - < 3 tuổi: không đề xuất
  * - Omega-3 S2 & S3:
+ *   - 12–17 tuổi: 1 viên/lần · tối đa 1 viên/ngày
  *   - ≥ 18 tuổi: mặc định 2 viên/lần/ngày theo nhãn (người dùng có thể tự chọn chia 2 bữa × 1 viên), tối đa 2 viên/ngày
- *   - < 18 tuổi: không đề xuất
+ *   - < 12 tuổi: không đề xuất
  */
 export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): LynaAgeDoseRule {
   const safeAge = Number.isFinite(age) ? age : 28;
@@ -120,14 +121,25 @@ export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): Lyna
     };
   }
 
-  // Omega-3 S2 & S3 — official label: 2 capsules once daily; user may optionally split 1 + 1
-  if (safeAge < 18) {
+  // Omega-3 S2 & S3 — < 12 blocked; 12–17 project rule max 1 capsule/day (needs clinical verification); >= 18 official label 2 capsules/day
+  if (safeAge < 12) {
     return {
       eligibleByAge: false,
       perDoseServings: 0,
       maxDailyServings: 0,
       maxSuggestCount: 0,
-      doseDescription: 'Dưới 18 tuổi — nhãn dành cho người trưởng thành từ 18 tuổi trở lên.',
+      doseDescription:
+        'Dưới 12 tuổi — chưa thuộc độ tuổi sử dụng (chặn đề xuất và chặn thêm sản phẩm).',
+    };
+  }
+  if (safeAge < 18) {
+    return {
+      eligibleByAge: true,
+      perDoseServings: 1,
+      maxDailyServings: 1,
+      maxSuggestCount: 1,
+      doseDescription:
+        'Nhóm 12–17 tuổi (quy tắc dự án, cần xác minh chuyên môn): mặc định 1 viên/lần · tối đa 1 viên/ngày',
     };
   }
   return {
@@ -136,7 +148,7 @@ export function getAgeBasedLynaDoseRule(product: LynaProduct, age: number): Lyna
     maxDailyServings: 2,
     maxSuggestCount: 2,
     doseDescription:
-      'Mặc định 2 viên/lần/ngày theo nhãn (có thể tự chọn chia 2 bữa × 1 viên, tối đa 2 viên/ngày)',
+      'Từ 18 tuổi (theo nhãn gốc): mặc định 2 viên/lần/ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày)',
   };
 }
 
@@ -1618,4 +1630,65 @@ export function generateLynaMicronutrientRecommendations(params: {
   }
 
   return results;
+}
+
+export interface LynaAgeLimitExceedance {
+  product: LynaProduct;
+  combinedServings: number;
+  diaryServings: number;
+  unlinkedPlannedServings: number;
+  maxDailyServings: number;
+  eligibleByAge: boolean;
+  message: string;
+}
+
+/**
+ * Non-destructively detects any Lyna products already logged in Diary or planned in MealPlan
+ * that exceed the current profile's age-based daily limit (e.g. when user switches profile age
+ * from 18 down to 17 or < 12). Never deletes or mutates stored history.
+ */
+export function detectLynaAgeLimitExceedances(params: {
+  age: number;
+  diary?: DailyDiary | null;
+  mealPlanDay?: MealPlanDay | null;
+}): LynaAgeLimitExceedance[] {
+  const { age, diary, mealPlanDay } = params;
+  const date = diary?.date ?? mealPlanDay?.date ?? '';
+  if (!date) return [];
+  const exceedances: LynaAgeLimitExceedance[] = [];
+
+  for (const product of LYNA_PRODUCTS) {
+    const usage = countCombinedDailyLynaServings({
+      date,
+      productId: product.id,
+      diary,
+      mealPlanDay,
+    });
+    if (usage.totalServings <= 0) continue;
+
+    const rule = getAgeBasedLynaDoseRule(product, age);
+    if (!rule.eligibleByAge) {
+      exceedances.push({
+        product,
+        combinedServings: usage.totalServings,
+        diaryServings: usage.diaryLoggedServings,
+        unlinkedPlannedServings: usage.unlinkedPlannedServings,
+        maxDailyServings: 0,
+        eligibleByAge: false,
+        message: `${product.name}: dữ liệu hiện có ${usage.totalServings.toLocaleString('vi-VN')} ${product.servingUnitShort}, không phù hợp độ tuổi hồ sơ hiện tại (${age} tuổi). Lịch sử vẫn được giữ nguyên — vui lòng rà soát hoặc điều chỉnh thủ công nếu cần.`,
+      });
+    } else if (usage.totalServings > rule.maxDailyServings + 0.001) {
+      exceedances.push({
+        product,
+        combinedServings: usage.totalServings,
+        diaryServings: usage.diaryLoggedServings,
+        unlinkedPlannedServings: usage.unlinkedPlannedServings,
+        maxDailyServings: rule.maxDailyServings,
+        eligibleByAge: true,
+        message: `${product.name}: dữ liệu hiện có ${usage.totalServings.toLocaleString('vi-VN')}/${rule.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/ngày, vượt giới hạn cho hồ sơ ${age} tuổi (tối đa ${rule.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/ngày). Lịch sử vẫn được bảo toàn — vui lòng rà soát hoặc điều chỉnh nếu cần.`,
+      });
+    }
+  }
+
+  return exceedances;
 }

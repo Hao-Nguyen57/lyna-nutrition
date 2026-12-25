@@ -40,10 +40,16 @@ import { MealPlannerSetupCard } from '../components/planner/MealPlannerSetupCard
 import { SkipPlannedMealModal } from '../components/planner/SkipPlannedMealModal';
 import { SwapPlannedItemModal } from '../components/planner/SwapPlannedItemModal';
 import { getLynaProductById } from '../data/lynaProducts';
+import {
+  FOOD_STATE_LABELS,
+  FOOD_STATE_PILL_BG,
+  FOOD_STATE_TEXT_COLORS,
+} from '../lib/explorer/foodNutritionExplorer';
 import { isFutureDateString } from '../lib/diary/dateUtils';
 import { MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
 import {
   countCombinedDailyLynaServings,
+  detectLynaAgeLimitExceedances,
   getAgeBasedLynaDoseRule,
   getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
@@ -1157,6 +1163,31 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             </div>
           )}
 
+        {selectedDay && (() => {
+          const dayExceedances = detectLynaAgeLimitExceedances({
+            age: profile.age,
+            diary: diaries[selectedDay.date] ?? null,
+            mealPlanDay: selectedDay,
+          });
+          if (dayExceedances.length === 0) return null;
+          return (
+            <div
+              data-testid="lyna-age-exceedance-warning"
+              className="rounded-xl border border-[#C76C58]/50 bg-[#C76C58]/10 px-3.5 py-2.5 text-xs text-[#9a4635] flex items-start gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  Cảnh báo sản phẩm Lyna vượt giới hạn độ tuổi hồ sơ ({profile.age} tuổi):
+                </p>
+                {dayExceedances.map((ex) => (
+                  <p key={ex.product.id}>{ex.message}</p>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {daySummary.mealsNeedingFoods.length > 0 && (
           <div className="rounded-xl bg-[#E5AD52]/15 border border-[#E5AD52]/50 px-3.5 py-2.5 text-xs text-[#8c5d12] flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1727,6 +1758,18 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                                 >
                                   {KIND_BADGE[item.foodSnapshot.kind] ?? item.foodSnapshot.categoryLabel}
                                 </span>
+                                {!isLynaItem && item.foodSnapshot.preparationState && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                                    style={{
+                                      color: FOOD_STATE_TEXT_COLORS[item.foodSnapshot.preparationState],
+                                      backgroundColor:
+                                        FOOD_STATE_PILL_BG[item.foodSnapshot.preparationState],
+                                    }}
+                                  >
+                                    {FOOD_STATE_LABELS[item.foodSnapshot.preparationState]}
+                                  </span>
+                                )}
                                 {item.lynaProductSnapshot?.productRole === 'omega3_supplement' && (
                                   <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 text-[10px] font-semibold">
                                     Bổ sung kèm bữa
@@ -1751,7 +1794,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                                   {item.lynaProductSnapshot
                                     ? item.lynaProductSnapshot.servingDisplayLabel
                                     : item.portion.portionId === 'vdd-serving-1'
-                                    ? `${Math.round((item.portion.weightG / 100) * 10) / 10} suất (VDD)`
+                                    ? `${Math.round((item.portion.weightG / 100) * 10) / 10} suất`
                                     : `${item.portion.weightG} g`}
                                 </strong>{' '}
                                 ·{' '}
@@ -1808,7 +1851,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
                                     {linkedDiaryItem.lynaProductSnapshot
                                       ? linkedDiaryItem.lynaProductSnapshot.servingDisplayLabel
                                       : linkedDiaryItem.portionId === 'vdd-serving-1'
-                                      ? `${Math.round((linkedDiaryItem.weightG / 100) * 10) / 10} suất (VDD)`
+                                      ? `${Math.round((linkedDiaryItem.weightG / 100) * 10) / 10} suất`
                                       : `${linkedDiaryItem.weightG} g`}
                                   </strong>{' '}
                                   (
@@ -1994,7 +2037,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             setSwapTarget(null);
             const qtyText =
               cand.suggestedPortion.portionId === 'vdd-serving-1'
-                ? `${Math.round((cand.suggestedPortion.weightG / 100) * 10) / 10} suất (VDD)`
+                ? `${Math.round((cand.suggestedPortion.weightG / 100) * 10) / 10} suất`
                 : `${cand.suggestedPortion.weightG} g`;
             showToastMsg('ok', `Đã đổi sang ${cand.foodName} (${qtyText}).`);
           } else if (res.error) {
@@ -2149,7 +2192,7 @@ export const MealPlannerPage: React.FC<MealPlannerPageProps> = ({
             });
             if (res.ok) {
               const displayQty = food.servingOnly
-                ? `${Math.round((weightG / 100) * 10) / 10} suất (VDD)`
+                ? `${Math.round((weightG / 100) * 10) / 10} suất`
                 : `${weightG} g`;
               showToastMsg('ok', `Đã thêm ${food.name} (${displayQty}) vào kế hoạch ${MEAL_TYPE_LABELS[mealType]}.`);
               setAddFoodMealType(null);

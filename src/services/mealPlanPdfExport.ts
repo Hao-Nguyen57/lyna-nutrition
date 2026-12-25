@@ -1,3 +1,4 @@
+import { APP_VERSION_TAG } from '../config/appVersion';
 import { MEAL_TYPE_LABELS } from '../lib/diary/diaryEngine';
 import { MealTypeId } from '../types/diary';
 import { MealPlan, MealPlanDay, PlannedMeal } from '../types/mealPlan';
@@ -97,7 +98,7 @@ export function resolveMealPdfCell(meal: PlannedMeal | undefined): MealPdfCellSt
         weightG: it.portion.weightG,
         servingText:
           it.lynaProductSnapshot?.servingDisplayLabel ??
-          (isServingOnly ? `${servingQty} suất (VDD)` : undefined),
+          (isServingOnly ? `${servingQty} suất` : undefined),
         isLynaProduct: Boolean(it.lynaProductSnapshot),
         hasIncompleteMacros:
           Boolean(it.incompleteMacros) ||
@@ -264,7 +265,7 @@ export function buildMealPlanPrintHtml(
           </table>
           ${missingMacroFooterNote}
           <p class="sheet-footer">
-            Khẩu phần tính theo gram thực phẩm theo trạng thái hiển thị trong thực đơn · Xuất từ LYNA NUTRITION (Lyna Pharmtech).
+            Khẩu phần tính theo gram thực phẩm theo trạng thái hiển thị trong thực đơn · Xuất từ LYNA NUTRITION ${escapeHtml(APP_VERSION_TAG)} (Lyna Pharmtech).
           </p>
         </section>
       `;
@@ -275,7 +276,7 @@ export function buildMealPlanPrintHtml(
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <title>Thực đơn ${mealPlan.durationDays} ngày (${startFmt} - ${endFmt}) - LYNA NUTRITION</title>
+  <title>Thực đơn ${mealPlan.durationDays} ngày (${startFmt} - ${endFmt}) - LYNA NUTRITION ${escapeHtml(APP_VERSION_TAG)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />

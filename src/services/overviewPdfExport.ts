@@ -1,3 +1,4 @@
+import { APP_VERSION_TAG } from '../config/appVersion';
 import { getActivityLevelById } from '../data/activityLevels';
 import { NUTRITION_GOALS } from '../data/goals';
 import { MICRONUTRIENT_DEFINITION_MAP } from '../data/micronutrientDefinitions';
@@ -25,7 +26,7 @@ import { ALL_ESSENTIAL_FATTY_ACID_IDS } from './storageV2';
 import { DailyDiary, UserFoodPreferences } from '../types/diary';
 import { Food } from '../types/food';
 import { DailyMicronutrientSummary, MicronutrientId } from '../types/micronutrients';
-import { NutritionPlanSummary } from '../types/nutrition';
+import { BmiReferenceSource, NutritionPlanSummary } from '../types/nutrition';
 import { SpecialConditionId, UserProfile } from '../types/user';
 import { formatNumber, formatSignedKcal } from '../utils/format';
 import { formatShortSourceCitation } from '../utils/sourceCitation';
@@ -111,6 +112,7 @@ export interface OverviewPdfModel {
     excludedFoodNames: string[];
   };
   energyAndBmiBlock: {
+    isPediatricBmi: boolean;
     showInternationalBmi: boolean;
     bmiCard: {
       title: string;
@@ -118,6 +120,7 @@ export interface OverviewPdfModel {
       unit: string;
       asianLabel: string;
       globalLabel: string;
+      pediatricSubtitle?: string;
       badgeText: string;
       isNormalAsian: boolean;
     };
@@ -141,13 +144,24 @@ export interface OverviewPdfModel {
       badgeText: string;
     };
     bmiBar: {
+      isPediatric: boolean;
+      pediatricStatus?: 'evaluated' | 'insufficient_data';
+      isUnder5?: boolean;
       title: string;
       value: number;
       markerPct: number;
-      asianRangeText: string;
-      globalRangeText: string;
+      markerLabel?: string;
+      asianRangeText: string | null;
+      globalRangeText: string | null;
       asianLabel: string;
       globalLabel: string;
+      pediatricMetaLine?: string;
+      pediatricClassification?: string;
+      pediatricZBand?: string;
+      pediatricSource?: string;
+      pediatricReferenceSource?: BmiReferenceSource;
+      pediatricMissingMessage?: string;
+      pediatricSdTicks?: Array<{ sd: string; val: string }>;
     };
   };
   macroBlock: {
@@ -378,9 +392,31 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
     ? ` (${String(plan.energy.selectedRateKgPerWeek).replace('.', ',')} kg/tuần)`
     : '';
 
-  // BMI bar position (14 -> 34)
+  // BMI bar position: pediatric uses Z-score (-3.5..+3.5 SD); adult uses BMI (14..34)
+  const isPediatricBmi = plan.bmi.isPediatric;
+  const pedEval = plan.bmi.pediatric;
+  const effectiveShowInternationalBmi = isPediatricBmi ? false : Boolean(showInternationalBmi);
   const clampedBmi = Math.max(14, Math.min(34, plan.bmi.value));
-  const markerPct = Math.round((((clampedBmi - 14) / 20) * 100) * 10) / 10;
+  const adultMarkerPct = Math.round((((clampedBmi - 14) / 20) * 100) * 10) / 10;
+  const pediatricMarkerPct =
+    pedEval?.status === 'evaluated' && pedEval.zScore !== null
+      ? Math.round((((Math.max(-3.5, Math.min(3.5, pedEval.zScore)) + 3.5) / 7) * 100) * 10) / 10
+      : 50;
+  const markerPct = isPediatricBmi ? pediatricMarkerPct : adultMarkerPct;
+  const fmtBmiVi1 = (n: number) =>
+    n.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const pediatricSdTicks =
+    pedEval?.status === 'evaluated' && pedEval.sdCutoffs
+      ? [
+          { sd: '−3 SD', val: fmtBmiVi1(pedEval.sdCutoffs.sd3neg) },
+          { sd: '−2 SD', val: fmtBmiVi1(pedEval.sdCutoffs.sd2neg) },
+          { sd: '−1 SD', val: fmtBmiVi1(pedEval.sdCutoffs.sd1neg) },
+          { sd: '0 SD', val: fmtBmiVi1(pedEval.sdCutoffs.median) },
+          { sd: '+1 SD', val: fmtBmiVi1(pedEval.sdCutoffs.sd1) },
+          { sd: '+2 SD', val: fmtBmiVi1(pedEval.sdCutoffs.sd2) },
+          { sd: '+3 SD', val: fmtBmiVi1(pedEval.sdCutoffs.sd3) },
+        ]
+      : undefined;
 
   // Macro Block (Khối 3 — targets only)
   const macroItems: OverviewPdfMacroTargetItem[] = [
@@ -783,13 +819,18 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
     header: {
       logoPath: LYNA_PHARMTECH_LOGO_PATH,
       title: 'BÁO CÁO TỔNG QUAN DINH DƯỠNG CÁ NHÂN',
-      subtitle: 'LYNA NUTRITION · Lyna Pharmtech',
+      subtitle: `LYNA NUTRITION ${APP_VERSION_TAG} · Lyna Pharmtech`,
       exportedAtLabel: formatDateTimeVi(exportedAt),
       diaryDateLabel: formatIsoDateVi(todayDiary?.date),
     },
     profileBlock: {
       name: profile.name?.trim() || 'Khách hàng',
-      ageText: `${profile.age} tuổi`,
+      ageText:
+        profile.age < 19 &&
+        profile.ageExtraMonths !== null &&
+        profile.ageExtraMonths !== undefined
+          ? `${profile.age} tuổi ${profile.ageExtraMonths} tháng (${Math.floor(profile.age) * 12 + profile.ageExtraMonths} tháng)`
+          : `${profile.age} tuổi`,
       sexText: profile.biologicalSex === 'male' ? 'Nam' : 'Nữ',
       heightText: `${profile.heightCm} cm`,
       currentWeightText: `${profile.weightKg} kg`,
@@ -811,30 +852,42 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
       excludedFoodNames,
     },
     energyAndBmiBlock: {
-      showInternationalBmi: Boolean(showInternationalBmi),
+      isPediatricBmi,
+      showInternationalBmi: effectiveShowInternationalBmi,
       bmiCard: {
         title: 'Chỉ số BMI',
         value: String(plan.bmi.value),
         unit: 'kg/m²',
         asianLabel: plan.bmi.asianLabel,
         globalLabel: plan.bmi.globalLabel,
-        badgeText: plan.bmi.asianCategory === 'normal' ? 'Chuẩn châu Á' : 'Lưu ý châu Á',
-        isNormalAsian: plan.bmi.asianCategory === 'normal',
+        pediatricSubtitle: isPediatricBmi
+          ? pedEval?.status === 'evaluated'
+            ? `${pedEval.categoryLabel} · ${pedEval.zScoreDisplay} · ${pedEval.zScoreBandLabel} (${pedEval.ageMonths} tháng)`
+            : 'Chưa đủ dữ liệu tháng tuổi để phân loại BMI theo tuổi & giới tính'
+          : undefined,
+        badgeText: isPediatricBmi
+          ? pedEval?.status === 'evaluated'
+            ? `BMI theo tuổi · ${pedEval.categoryLabel}`
+            : 'Chưa đủ dữ liệu tháng tuổi'
+          : plan.bmi.asianCategory === 'normal'
+          ? 'Chuẩn châu Á'
+          : 'Lưu ý châu Á',
+        isNormalAsian: isPediatricBmi
+          ? pedEval?.status === 'evaluated' && pedEval.tone === 'normal'
+          : plan.bmi.asianCategory === 'normal',
       },
       restingEnergyCard: {
-        title: isChildVdd ? 'Chuẩn năng lượng trẻ em' : 'Năng lượng lúc nghỉ',
-        value: isChildVdd ? VDD_2025_FULL_NAME : formatNumber(plan.ree.kcal),
-        unit: isChildVdd ? '' : 'kcal/ngày',
-        subtitle: isChildVdd
-          ? 'Áp dụng bảng tham chiếu theo độ tuổi (không dùng Mifflin–St Jeor)'
-          : 'Công thức Mifflin–St Jeor (1990)',
+        title: 'Năng lượng lúc nghỉ',
+        value: formatNumber(plan.ree.kcal),
+        unit: 'kcal/ngày',
+        subtitle: `Công thức ${plan.ree.formulaName}`,
       },
       dailyExpenditureCard: {
-        title: isChildVdd ? 'Năng lượng tham khảo' : 'Năng lượng tiêu hao mỗi ngày',
+        title: 'Năng lượng tiêu hao mỗi ngày',
         value: formatNumber(plan.tdee.kcal),
         unit: 'kcal/ngày',
         subtitle: isChildVdd
-          ? `Nguồn: ${VDD_2025_FULL_NAME}`
+          ? `Năng lượng tham khảo · Nguồn: ${VDD_2025_FULL_NAME}`
           : `Hệ số vận động x${plan.tdee.activityFactor}`,
       },
       targetEnergyCard: {
@@ -845,15 +898,51 @@ export function buildOverviewPdfModel(input: OverviewPdfBuildInput): OverviewPdf
         badgeText: goalMeta?.label ?? 'Mục tiêu',
       },
       bmiBar: {
-        title: showInternationalBmi
+        isPediatric: isPediatricBmi,
+        pediatricStatus: pedEval?.status,
+        isUnder5: plan.bmi.evaluationMode === 'pediatric_under5',
+        title: isPediatricBmi
+          ? pedEval?.status === 'evaluated'
+            ? 'Thanh phân loại BMI theo tuổi và giới tính (Z-score / BAZ)'
+            : 'Đánh giá BMI theo tuổi và giới tính (Chưa đủ dữ liệu tháng tuổi)'
+          : effectiveShowInternationalBmi
           ? 'Thanh phân loại BMI (Chuẩn châu Á & Quốc tế)'
           : 'Thanh phân loại BMI (Chuẩn châu Á)',
         value: plan.bmi.value,
         markerPct,
-        asianRangeText: `${plan.bmi.healthyWeightRangeAsianKg.min}–${plan.bmi.healthyWeightRangeAsianKg.max} kg`,
-        globalRangeText: `${plan.bmi.healthyWeightRangeGlobalKg.min}–${plan.bmi.healthyWeightRangeGlobalKg.max} kg`,
+        markerLabel:
+          isPediatricBmi && pedEval?.status === 'evaluated' && pedEval.zScoreDisplay
+            ? `${fmtBmiVi1(plan.bmi.value)} (${pedEval.zScoreDisplay})`
+            : String(plan.bmi.value),
+        asianRangeText:
+          !isPediatricBmi && plan.bmi.healthyWeightRangeAsianKg
+            ? `${plan.bmi.healthyWeightRangeAsianKg.min}–${plan.bmi.healthyWeightRangeAsianKg.max} kg`
+            : null,
+        globalRangeText:
+          !isPediatricBmi && plan.bmi.healthyWeightRangeGlobalKg
+            ? `${plan.bmi.healthyWeightRangeGlobalKg.min}–${plan.bmi.healthyWeightRangeGlobalKg.max} kg`
+            : null,
         asianLabel: plan.bmi.asianLabel,
         globalLabel: plan.bmi.globalLabel,
+        pediatricMetaLine:
+          isPediatricBmi && pedEval?.status === 'evaluated'
+            ? `Phương pháp: ${pedEval.methodLabel} · Tuổi đối chiếu: ${pedEval.ageMonths} tháng · Giới tính: ${pedEval.sex === 'male' ? 'Nam' : 'Nữ'}`
+            : undefined,
+        pediatricClassification:
+          isPediatricBmi && pedEval?.status === 'evaluated'
+            ? pedEval.categoryDetailLabel
+            : undefined,
+        pediatricZBand:
+          isPediatricBmi && pedEval?.status === 'evaluated'
+            ? `${pedEval.zScoreBandLabel} (${pedEval.zScoreDisplay})`
+            : undefined,
+        pediatricSource: isPediatricBmi && pedEval ? pedEval.sourceCitation : undefined,
+        pediatricReferenceSource: isPediatricBmi && pedEval ? pedEval.referenceSource : undefined,
+        pediatricMissingMessage:
+          isPediatricBmi && pedEval?.status === 'insufficient_data'
+            ? pedEval.missingDataMessage
+            : undefined,
+        pediatricSdTicks,
       },
     },
     macroBlock: {
@@ -922,24 +1011,122 @@ export function buildOverviewPrintHtml(
     )
     .join('');
 
-  const bmiSubLines = e.showInternationalBmi
+  const bmiSubLines = e.isPediatricBmi
+    ? escapeHtml(e.bmiCard.pediatricSubtitle ?? e.bmiCard.asianLabel)
+    : e.showInternationalBmi
     ? `Chuẩn châu Á: ${escapeHtml(e.bmiCard.asianLabel)}<br/>Quốc tế: ${escapeHtml(e.bmiCard.globalLabel)}`
     : `Chuẩn châu Á: ${escapeHtml(e.bmiCard.asianLabel)}`;
 
-  const bmiRangeHtml = e.showInternationalBmi
-    ? `Khoảng cân nặng tham chiếu (BMI 18.5–22.9 châu Á): <strong>${escapeHtml(e.bmiBar.asianRangeText)}</strong> | Quốc tế (18.5–24.9): <strong>${escapeHtml(e.bmiBar.globalRangeText)}</strong>`
-    : `Khoảng cân nặng tham chiếu (BMI 18.5–22.9 châu Á): <strong>${escapeHtml(e.bmiBar.asianRangeText)}</strong>`;
-
-  const bmiClassGridHtml = e.showInternationalBmi
-    ? `
+  const bmiBoxHtml = e.bmiBar.isPediatric
+    ? e.bmiBar.pediatricStatus === 'evaluated'
+      ? (() => {
+          const segHtml = e.bmiBar.isUnder5
+            ? `
+              <div style="width:7.14%;background:#C76C58;"></div>
+              <div style="width:14.29%;background:#E5AD52;"></div>
+              <div style="width:42.86%;background:#54A987;"></div>
+              <div style="width:14.29%;background:#DDA649;"></div>
+              <div style="width:14.29%;background:#E0864B;"></div>
+              <div style="width:7.14%;background:#C76C58;"></div>`
+            : `
+              <div style="width:7.14%;background:#C76C58;"></div>
+              <div style="width:14.29%;background:#E5AD52;"></div>
+              <div style="width:42.86%;background:#54A987;"></div>
+              <div style="width:14.29%;background:#DDA649;"></div>
+              <div style="width:21.43%;background:#C76C58;"></div>`;
+          const ticksHtml = (e.bmiBar.pediatricSdTicks ?? [])
+            .map(
+              (t) =>
+                `<div style="text-align:center;"><div style="font-weight:700;color:#475569;">${escapeHtml(t.sd)}</div><div style="color:#64748b;">${escapeHtml(t.val)}</div></div>`
+            )
+            .join('');
+          return `
+    <div class="bmi-box">
+      <div class="bmi-head">
+        <div>
+          <div class="bmi-title">${escapeHtml(e.bmiBar.title)}</div>
+          <div class="bmi-range">${escapeHtml(e.bmiBar.pediatricMetaLine ?? '')}</div>
+        </div>
+        <div class="bmi-big">${e.bmiBar.value} <span style="font-size:10px;font-weight:500;color:#64748b;">kg/m²</span></div>
+      </div>
+      <div class="bmi-track-wrap">
+        <div class="bmi-marker" style="left:${e.bmiBar.markerPct}%;">
+          <div class="bmi-marker-pill">${escapeHtml(e.bmiBar.markerLabel ?? String(e.bmiBar.value))}</div>
+          <div class="bmi-marker-line"></div>
+        </div>
+        <div class="bmi-bar">${segHtml}</div>
+        <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:5px;font-size:8.5px;">${ticksHtml}</div>
+      </div>
+      <div class="bmi-class-grid two-cols">
+        <div class="bmi-class-pill"><span>Đánh giá: </span><strong>${escapeHtml(e.bmiBar.pediatricClassification ?? '')}</strong></div>
+        <div class="bmi-class-pill"><span>Khoảng Z-score: </span><strong>${escapeHtml(e.bmiBar.pediatricZBand ?? '')}</strong></div>
+      </div>
+      ${
+        e.bmiBar.pediatricReferenceSource
+          ? `<div style="margin-top:6px;font-size:8.2px;color:#64748b;line-height:1.45;">
+        <div><strong>Hướng dẫn đánh giá:</strong> ${escapeHtml(e.bmiBar.pediatricReferenceSource.assessmentGuideline)}</div>
+        <div><strong>Bảng tham chiếu:</strong> ${escapeHtml(e.bmiBar.pediatricReferenceSource.referenceTable)}</div>
+        <div><strong>Tham số tính Z-score:</strong> ${escapeHtml(e.bmiBar.pediatricReferenceSource.calculationDataset)}</div>
+      </div>`
+          : `<div style="margin-top:6px;font-size:8.5px;color:#64748b;"><strong>Nguồn:</strong> ${escapeHtml(e.bmiBar.pediatricSource ?? '')}</div>`
+      }
+    </div>`;
+        })()
+      : `
+    <div class="bmi-box" style="border-color:#E5AD52;">
+      <div class="bmi-head">
+        <div>
+          <div class="bmi-title">${escapeHtml(e.bmiBar.title)}</div>
+          <div class="bmi-range">Không áp dụng ngưỡng BMI người trưởng thành (18,5 / 23 / 27,5).</div>
+        </div>
+        <div class="bmi-big">${e.bmiBar.value} <span style="font-size:10px;font-weight:500;color:#64748b;">kg/m²</span></div>
+      </div>
+      <div style="background:#faefdc;border:1px solid #E5AD52;border-radius:8px;padding:7px 10px;font-size:9.5px;color:#7a500d;margin-top:4px;">
+        ${escapeHtml(e.bmiBar.pediatricMissingMessage ?? '')}
+      </div>
+      <div style="margin-top:6px;font-size:8.5px;color:#64748b;"><strong>Nguồn chuẩn dự kiến:</strong> ${escapeHtml(e.bmiBar.pediatricSource ?? '')}</div>
+    </div>`
+    : (() => {
+        const bmiRangeHtml = e.showInternationalBmi
+          ? `Khoảng cân nặng tham chiếu (BMI 18.5–22.9 châu Á): <strong>${escapeHtml(e.bmiBar.asianRangeText ?? '')}</strong> | Quốc tế (18.5–24.9): <strong>${escapeHtml(e.bmiBar.globalRangeText ?? '')}</strong>`
+          : `Khoảng cân nặng tham chiếu (BMI 18.5–22.9 châu Á): <strong>${escapeHtml(e.bmiBar.asianRangeText ?? '')}</strong>`;
+        const bmiClassGridHtml = e.showInternationalBmi
+          ? `
       <div class="bmi-class-grid two-cols">
         <div class="bmi-class-pill"><span>Ngưỡng châu Á (WHO 2004): </span><strong>${escapeHtml(e.bmiBar.asianLabel)}</strong></div>
         <div class="bmi-class-pill"><span>Ngưỡng quốc tế (WHO): </span><strong>${escapeHtml(e.bmiBar.globalLabel)}</strong></div>
       </div>`
-    : `
+          : `
       <div class="bmi-class-grid one-col">
         <div class="bmi-class-pill"><span>Ngưỡng châu Á (WHO 2004): </span><strong>${escapeHtml(e.bmiBar.asianLabel)}</strong></div>
       </div>`;
+        return `
+    <div class="bmi-box">
+      <div class="bmi-head">
+        <div>
+          <div class="bmi-title">${escapeHtml(e.bmiBar.title)}</div>
+          <div class="bmi-range">${bmiRangeHtml}</div>
+        </div>
+        <div class="bmi-big">${e.bmiBar.value} <span style="font-size:10px;font-weight:500;color:#64748b;">kg/m²</span></div>
+      </div>
+      <div class="bmi-track-wrap">
+        <div class="bmi-marker" style="left:${e.bmiBar.markerPct}%;">
+          <div class="bmi-marker-pill">${e.bmiBar.value}</div>
+          <div class="bmi-marker-line"></div>
+        </div>
+        <div class="bmi-bar">
+          <div style="width:22.5%;background:#4D86C5;"></div>
+          <div style="width:22.5%;background:#54A987;"></div>
+          <div style="width:22.5%;background:#DDA649;"></div>
+          <div style="width:32.5%;background:#C76C58;"></div>
+        </div>
+        <div class="bmi-ticks">
+          <span>14</span><span>18.5</span><span>23.0</span><span>27.5</span><span>34+</span>
+        </div>
+      </div>
+      ${bmiClassGridHtml}
+    </div>`;
+      })();
 
   const macroBarHtml = m.items
     .map(
@@ -1502,31 +1689,7 @@ export function buildOverviewPrintHtml(
       </div>
     </div>
 
-    <div class="bmi-box">
-      <div class="bmi-head">
-        <div>
-          <div class="bmi-title">${escapeHtml(e.bmiBar.title)}</div>
-          <div class="bmi-range">${bmiRangeHtml}</div>
-        </div>
-        <div class="bmi-big">${e.bmiBar.value} <span style="font-size:10px;font-weight:500;color:#64748b;">kg/m²</span></div>
-      </div>
-      <div class="bmi-track-wrap">
-        <div class="bmi-marker" style="left:${e.bmiBar.markerPct}%;">
-          <div class="bmi-marker-pill">${e.bmiBar.value}</div>
-          <div class="bmi-marker-line"></div>
-        </div>
-        <div class="bmi-bar">
-          <div style="width:22.5%;background:#4D86C5;"></div>
-          <div style="width:22.5%;background:#54A987;"></div>
-          <div style="width:22.5%;background:#DDA649;"></div>
-          <div style="width:32.5%;background:#C76C58;"></div>
-        </div>
-        <div class="bmi-ticks">
-          <span>14</span><span>18.5</span><span>23.0</span><span>27.5</span><span>34+</span>
-        </div>
-      </div>
-      ${bmiClassGridHtml}
-    </div>
+    ${bmiBoxHtml}
   </section>
 
   <section class="section">
@@ -1550,7 +1713,7 @@ export function buildOverviewPrintHtml(
   </section>
 
   <footer class="doc-footer">
-    LYNA NUTRITION · Lyna Pharmtech — Báo cáo chỉ mang tính tham khảo dinh dưỡng cá nhân, không thay thế chẩn đoán hay chỉ định y khoa.
+    LYNA NUTRITION ${escapeHtml(APP_VERSION_TAG)} · Lyna Pharmtech — Báo cáo chỉ mang tính tham khảo dinh dưỡng cá nhân, không thay thế chẩn đoán hay chỉ định y khoa.
   </footer>
 </body>
 </html>`;

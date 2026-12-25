@@ -109,7 +109,7 @@ function formatPortionLabel(food: Food, weightG: number): PlannedItemPortion {
       weightG: Math.max(10, Math.round(weightG * 10) / 10),
       quantity: qty,
       portionId: 'vdd-serving-1',
-      portionLabel: `${qty} suất (VDD)`,
+      portionLabel: `${qty} suất`,
     };
   }
   const safeWeight = Math.max(10, Math.round(weightG * 10) / 10);

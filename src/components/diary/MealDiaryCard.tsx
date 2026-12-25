@@ -13,6 +13,11 @@ import {
   Trash2,
   Utensils,
 } from 'lucide-react';
+import {
+  FOOD_STATE_LABELS,
+  FOOD_STATE_PILL_BG,
+  FOOD_STATE_TEXT_COLORS,
+} from '../../lib/explorer/foodNutritionExplorer';
 import { getLynaProductById } from '../../data/lynaProducts';
 import { MEAL_STATUS_LABELS } from '../../lib/diary/diaryEngine';
 import { sumNutrients } from '../../lib/diary/portionMath';
@@ -390,12 +395,14 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                         )}
                       </>
                     ) : (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
-                        {item.preparationStateSnapshot === 'raw'
-                          ? 'Sống'
-                          : item.preparationStateSnapshot === 'cooked'
-                          ? 'Chín'
-                          : 'Ăn liền'}
+                      <span
+                        className="text-[10px] px-1.5 py-0.5 rounded font-semibold"
+                        style={{
+                          color: FOOD_STATE_TEXT_COLORS[item.preparationStateSnapshot],
+                          backgroundColor: FOOD_STATE_PILL_BG[item.preparationStateSnapshot],
+                        }}
+                      >
+                        {FOOD_STATE_LABELS[item.preparationStateSnapshot]}
                       </span>
                     )}
                     {item.incompleteMacros && !isLynaItem && (
@@ -408,7 +415,7 @@ export const MealDiaryCard: React.FC<MealDiaryCardProps> = ({
                     {item.lynaProductSnapshot
                       ? item.lynaProductSnapshot.servingDisplayLabel
                       : isServingOnlyItem
-                      ? `${servingQtyDisplay} suất (VDD)`
+                      ? `${servingQtyDisplay} suất`
                       : `${item.weightG} g`}{' '}
                     ·{' '}
                     <strong className="text-slate-700">

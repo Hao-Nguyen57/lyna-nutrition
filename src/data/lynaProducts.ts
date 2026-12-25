@@ -342,7 +342,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     servingUnit: 'viên',
     servingUnitShort: 'viên',
     servingBasisLabel:
-      'Khẩu phần chuẩn trên nhãn: 2 viên 1 lần/ngày (có thể tự chọn chia 2 bữa × 1 viên · Hộp 60 viên × 1.450 mg)',
+      'Nhãn gốc chính thức (≥ 18 tuổi): 2 viên 1 lần/ngày (Hộp 60 viên × 1.450 mg)',
     defaultServings: 2,
     minServings: 1,
     maxServings: 2,
@@ -351,7 +351,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     internalWeightGPerUnit: 1.45,
     servingsPerPackage: 60,
     dailyRecommendedText:
-      'Người trưởng thành ≥ 18 tuổi: Uống 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
+      'Nhãn gốc (≥ 18 tuổi): uống 2 viên 1 lần/ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa). Quy tắc dự án (12–17 tuổi, cần xác minh chuyên môn): tối đa 1 viên/ngày.',
     maxDailyRecommendedServings: 2,
     perServingUnit: {
       // Label does NOT declare energy or macros — strictly null, NEVER 0!
@@ -401,12 +401,26 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
       'ALA (Omega-3 thực vật) và Omega-6 — nhãn không công bố',
       'Quy cách số viên / hộp và tuyên bố dị nguyên chéo nhà máy',
     ],
-    targetAudience: 'Người trưởng thành từ 18 tuổi trở lên.',
-    minRecommendedAge: 18,
+    targetAudience:
+      'Nhãn gốc: người trưởng thành từ 18 tuổi trở lên (2 viên/ngày). Quy tắc bổ sung của dự án mở cho nhóm 12–17 tuổi mức tối đa 1 viên/ngày (cần xác minh chuyên môn, chưa thể hiện trên nhãn gốc hiện có).',
+    minRecommendedAge: 12,
     usageInstructions: [
-      'Uống 2 viên 1 lần mỗi ngày.',
+      'Nhãn gốc (người trưởng thành ≥ 18 tuổi): Uống 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
+      'Quy tắc bổ sung của dự án (nhóm 12–17 tuổi — cần xác minh chuyên môn, chưa thể hiện trên nhãn gốc): tối đa 1 viên/lần và tối đa 1 viên/ngày.',
       'Uống trong bữa ăn hoặc sau bữa ăn (đặc biệt bữa ăn có dầu, mỡ) để hấp thu tốt nhất.',
       'Bổ sung kèm bữa ăn; không sử dụng để thay thế món ăn chính hay chế độ ăn đa dạng, cân bằng.',
+    ],
+    dosageByGroup: [
+      {
+        group: '12–17 tuổi (Quy tắc dự án — cần xác minh chuyên môn)',
+        instruction:
+          'Mặc định 1 viên/lần, tối đa 1 viên/ngày (không chia 2 bữa). Lưu ý: nhãn gốc hiện chỉ ghi cho người từ 18 tuổi trở lên.',
+      },
+      {
+        group: 'Người trưởng thành ≥ 18 tuổi (Theo nhãn gốc)',
+        instruction:
+          'Mặc định 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
+      },
     ],
     ingredients: [
       'Dầu hải cầu (Pagophilus Groenlandica)',
@@ -419,8 +433,8 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     allergenSummary: 'Chứa dầu cá (in đậm trên nhãn gốc), dầu hải cầu và gelatine nguồn gốc động vật.',
     crossContaminationVerified: false,
     warnings: [
-      'Chỉ dành cho người trưởng thành từ 18 tuổi trở lên.',
-      'Không dùng quá liều khuyến nghị hàng ngày (2 viên/ngày).',
+      'Nhãn gốc chính thức ghi cho người trưởng thành từ 18 tuổi trở lên (2 viên/ngày). Quy tắc bổ sung của dự án mở cho nhóm 12–17 tuổi mức tối đa 1 viên/ngày cần được xác minh chuyên môn và chưa thể hiện trên nhãn gốc hiện có.',
+      'Không dùng quá liều tối đa theo độ tuổi (1 viên/ngày cho nhóm 12–17 tuổi; 2 viên/ngày cho người ≥ 18 tuổi).',
       'Thực phẩm bảo vệ sức khỏe không được sử dụng thay thế cho chế độ ăn đa dạng và cân bằng.',
       'Không sử dụng cho người mẫn cảm với bất kỳ thành phần nào của sản phẩm (chứa cá, dầu hải cầu).',
       'Ghi chú từ DOCX tiếng Việt (cần Lyna đối chiếu thêm với nhãn gốc): Không dùng cho người bị tăng canxi huyết, tăng canxi niệu hoặc có tiền sử sỏi thận; nếu đang sử dụng thuốc, tham khảo ý kiến chuyên gia y tế trước khi sử dụng.',
@@ -461,7 +475,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     servingUnit: 'viên',
     servingUnitShort: 'viên',
     servingBasisLabel:
-      'Khẩu phần chuẩn trên nhãn: 2 viên 1 lần/ngày (có thể tự chọn chia 2 bữa × 1 viên · Hộp 60 viên × 1.450 mg)',
+      'Nhãn gốc chính thức (≥ 18 tuổi): 2 viên 1 lần/ngày (Hộp 60 viên × 1.450 mg)',
     defaultServings: 2,
     minServings: 1,
     maxServings: 2,
@@ -470,7 +484,7 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     internalWeightGPerUnit: 1.45,
     servingsPerPackage: 60,
     dailyRecommendedText:
-      'Người trưởng thành ≥ 18 tuổi: Uống 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
+      'Nhãn gốc (≥ 18 tuổi): uống 2 viên 1 lần/ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa). Quy tắc dự án (12–17 tuổi, cần xác minh chuyên môn): tối đa 1 viên/ngày.',
     maxDailyRecommendedServings: 2,
     perServingUnit: {
       // Label does NOT declare energy or macros — strictly null, NEVER 0!
@@ -520,11 +534,25 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
       'ALA (Omega-3 thực vật) và Omega-6 — nhãn không công bố',
       'Quy cách số viên / hộp và tuyên bố dị nguyên chéo nhà máy',
     ],
-    targetAudience: 'Người trưởng thành từ 18 tuổi trở lên.',
-    minRecommendedAge: 18,
+    targetAudience:
+      'Nhãn gốc: người trưởng thành từ 18 tuổi trở lên (2 viên/ngày). Quy tắc bổ sung của dự án mở cho nhóm 12–17 tuổi mức tối đa 1 viên/ngày (cần xác minh chuyên môn, chưa thể hiện trên nhãn gốc hiện có).',
+    minRecommendedAge: 12,
     usageInstructions: [
-      'Uống 2 viên 1 lần mỗi ngày.',
+      'Nhãn gốc (người trưởng thành ≥ 18 tuổi): Uống 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
+      'Quy tắc bổ sung của dự án (nhóm 12–17 tuổi — cần xác minh chuyên môn, chưa thể hiện trên nhãn gốc): tối đa 1 viên/lần và tối đa 1 viên/ngày.',
       'Bổ sung kèm bữa ăn; không sử dụng để thay thế món ăn chính hay chế độ ăn đa dạng, cân bằng.',
+    ],
+    dosageByGroup: [
+      {
+        group: '12–17 tuổi (Quy tắc dự án — cần xác minh chuyên môn)',
+        instruction:
+          'Mặc định 1 viên/lần, tối đa 1 viên/ngày (không chia 2 bữa). Lưu ý: nhãn gốc hiện chỉ ghi cho người từ 18 tuổi trở lên.',
+      },
+      {
+        group: 'Người trưởng thành ≥ 18 tuổi (Theo nhãn gốc)',
+        instruction:
+          'Mặc định 2 viên 1 lần mỗi ngày (có thể tự chọn chia 1 viên/bữa × 2 bữa, tối đa 2 viên/ngày).',
+      },
     ],
     ingredients: [
       'Dầu hải cầu (Pagophilus Groenlandica)',
@@ -537,8 +565,8 @@ export const LYNA_PRODUCTS: LynaProduct[] = [
     allergenSummary: 'Chứa dầu cá (in đậm trên nhãn gốc), dầu hải cầu và gelatine nguồn gốc động vật.',
     crossContaminationVerified: false,
     warnings: [
-      'Chỉ dành cho người trưởng thành từ 18 tuổi trở lên.',
-      'Không dùng quá liều khuyến nghị hàng ngày (2 viên/ngày).',
+      'Nhãn gốc chính thức ghi cho người trưởng thành từ 18 tuổi trở lên (2 viên/ngày). Quy tắc bổ sung của dự án mở cho nhóm 12–17 tuổi mức tối đa 1 viên/ngày cần được xác minh chuyên môn và chưa thể hiện trên nhãn gốc hiện có.',
+      'Không dùng quá liều tối đa theo độ tuổi (1 viên/ngày cho nhóm 12–17 tuổi; 2 viên/ngày cho người ≥ 18 tuổi).',
       'Thực phẩm bảo vệ sức khỏe không được sử dụng thay thế cho chế độ ăn đa dạng và cân bằng.',
       'Không sử dụng cho người mẫn cảm với bất kỳ thành phần nào của sản phẩm (chứa cá, dầu hải cầu).',
       'Ghi chú từ DOCX tiếng Việt (cần Lyna đối chiếu thêm với nhãn gốc): Không dùng cho người bị tăng canxi huyết, tăng canxi niệu hoặc có tiền sử sỏi thận; nếu đang sử dụng thuốc, tham khảo ý kiến chuyên gia y tế trước khi sử dụng.',

@@ -73,7 +73,10 @@ export function searchFoods(foods: Food[], options: FoodSearchOptions): Food[] {
     const haystack = normalizeVietnamese(
       [food.name, food.englishName ?? '', ...food.aliases].join(' ')
     );
-    const words = haystack.split(/\s+/);
+    const words = haystack
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
 
     let matchScore = 0;
     let allTokensMatched = true;

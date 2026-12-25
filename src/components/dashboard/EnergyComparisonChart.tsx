@@ -16,6 +16,8 @@ interface EnergyComparisonChartProps {
   tdeeKcal: number;
   targetKcal: number;
   deltaKcal: number;
+  reeFormulaLabel?: string;
+  isChildVdd?: boolean;
 }
 
 export const EnergyComparisonChart: React.FC<EnergyComparisonChartProps> = ({
@@ -23,10 +25,13 @@ export const EnergyComparisonChart: React.FC<EnergyComparisonChartProps> = ({
   tdeeKcal,
   targetKcal,
   deltaKcal,
+  reeFormulaLabel,
+  isChildVdd = false,
 }) => {
+  const dailyLabel = isChildVdd ? 'Tham khảo VDD/ngày' : 'Tiêu hao mỗi ngày';
   const data = [
     { name: 'Năng lượng lúc nghỉ', kcal: reeKcal, color: '#72B5A0' },
-    { name: 'Tiêu hao mỗi ngày', kcal: tdeeKcal, color: '#4D86C5' },
+    { name: dailyLabel, kcal: tdeeKcal, color: '#4D86C5' },
     { name: 'Mục tiêu', kcal: targetKcal, color: '#176B57' },
   ];
 
@@ -41,6 +46,12 @@ export const EnergyComparisonChart: React.FC<EnergyComparisonChartProps> = ({
             Chênh lệch so với mức duy trì:{' '}
             <strong className="text-[#176B57]">{formatSignedKcal(deltaKcal)}</strong>/ngày
           </p>
+          {reeFormulaLabel && (
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Lúc nghỉ: {reeFormulaLabel}
+              {isChildVdd ? ' · Tham khảo ngày: Viện Dinh dưỡng Quốc gia VN (2025)' : ''}
+            </p>
+          )}
         </div>
       </div>
 
@@ -82,7 +93,7 @@ export const EnergyComparisonChart: React.FC<EnergyComparisonChartProps> = ({
           <p className="text-sm font-bold text-slate-900 mt-0.5">{reeKcal} kcal</p>
         </div>
         <div className="rounded-xl bg-[#F3F6F5] p-2.5">
-          <p className="text-[11px] text-slate-500">Tiêu hao mỗi ngày</p>
+          <p className="text-[11px] text-slate-500">{dailyLabel}</p>
           <p className="text-sm font-bold text-slate-900 mt-0.5">{tdeeKcal} kcal</p>
         </div>
         <div className="rounded-xl bg-[#176B57]/10 p-2.5">

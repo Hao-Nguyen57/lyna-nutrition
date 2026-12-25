@@ -256,9 +256,13 @@ describe('LYNA NUTRITION v0.5 – Lyna Product Integration', () => {
       expect(evaluateLynaProductSuitability(s2, TEST_PROFILE, vegPrefs).blockedByVerifiedAllergy).toBe(true);
       expect(evaluateLynaProductSuitability(colostrum, TEST_PROFILE, vegPrefs).status).toBe('check_required');
 
-      // Under-18 profile triggers age warning on S2/S3
-      const teenProfile: UserProfile = { ...TEST_PROFILE, age: 15 };
-      expect(evaluateLynaProductSuitability(s2, teenProfile, EMPTY_PREFS).ageWarning).toContain('18 tuổi');
+      // Under-12 profile triggers age warning on S2/S3; 12–17 profile is eligible (max 1 capsule/day)
+      const child11Profile: UserProfile = { ...TEST_PROFILE, age: 11 };
+      expect(evaluateLynaProductSuitability(s2, child11Profile, EMPTY_PREFS).ageWarning).toContain(
+        '12 tuổi'
+      );
+      const teen15Profile: UserProfile = { ...TEST_PROFILE, age: 15 };
+      expect(evaluateLynaProductSuitability(s2, teen15Profile, EMPTY_PREFS).ageWarning).toBeNull();
 
       // Hidden product preference filters visible suggestion list
       const hiddenPrefs: UserFoodPreferences = {

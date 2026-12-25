@@ -3,6 +3,10 @@ import { RotateCcw, ShieldCheck } from 'lucide-react';
 import { ACTIVITY_LEVELS } from '../../data/activityLevels';
 import { GOAL_COMPARISON_NOTES, NUTRITION_GOALS } from '../../data/goals';
 import {
+  calculateCompletedMonthsFromBirthDate,
+  resolveAgeInMonths,
+} from '../../lib/nutrition/bmi';
+import {
   ActivityLevelId,
   BiologicalSex,
   NutritionGoalId,
@@ -73,10 +77,106 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({
               min={3}
               max={100}
               value={profile.age || ''}
-              onChange={(e) => onChange({ age: Number(e.target.value) })}
+              onChange={(e) => {
+                const nextAge = Number(e.target.value);
+                const patch: Partial<UserProfile> = {
+                  age: nextAge,
+                  birthDate: null,
+                };
+                if (!Number.isFinite(nextAge) || nextAge >= 19) {
+                  patch.ageExtraMonths = null;
+                }
+                onChange(patch);
+              }}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#176B57]/30 focus:border-[#176B57]"
             />
           </div>
+
+          {Number.isFinite(profile.age) && profile.age >= 3 && profile.age < 19 && (
+            <div>
+              <label
+                htmlFor="profile-age-extra-months"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                Tháng tuổi bổ sung (0–11 tháng · dùng cho BMI trẻ em)
+              </label>
+              <select
+                id="profile-age-extra-months"
+                data-testid="profile-age-extra-months-select"
+                value={
+                  profile.ageExtraMonths !== null && profile.ageExtraMonths !== undefined
+                    ? String(profile.ageExtraMonths)
+                    : ''
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onChange({
+                    ageExtraMonths: val === '' ? null : Number(val),
+                    birthDate: null,
+                  });
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#176B57]/30 focus:border-[#176B57]"
+              >
+                <option value="">— Chưa chọn tháng tuổi —</option>
+                {Array.from({ length: 12 }, (_, m) => (
+                  <option key={m} value={String(m)}>
+                    {m} tháng (Tổng {Math.floor(profile.age) * 12 + m} tháng)
+                  </option>
+                ))}
+              </select>
+              {(() => {
+                const totalM = resolveAgeInMonths({
+                  age: profile.age,
+                  ageExtraMonths: profile.ageExtraMonths,
+                  birthDate: profile.birthDate,
+                });
+                return totalM !== null ? (
+                  <p className="text-[11px] text-[#176B57] mt-1 font-medium">
+                    Đang đối chiếu BMI theo tuổi: {totalM} tháng ({profile.biologicalSex === 'male' ? 'Nam' : 'Nữ'}).
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[#9c6d1b] mt-1">
+                    Chọn tháng tuổi (0–11) hoặc ngày sinh để phân loại chính xác BMI theo tuổi &amp; giới tính.
+                  </p>
+                );
+              })()}
+            </div>
+          )}
+
+          {Number.isFinite(profile.age) && profile.age >= 3 && profile.age < 19 && (
+            <div>
+              <label
+                htmlFor="profile-birth-date"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                Ngày sinh (tùy chọn — tự tính tháng tuổi)
+              </label>
+              <input
+                id="profile-birth-date"
+                data-testid="profile-birth-date-input"
+                type="date"
+                value={profile.birthDate ?? ''}
+                onChange={(e) => {
+                  const rawDob = e.target.value;
+                  if (!rawDob) {
+                    onChange({ birthDate: null });
+                    return;
+                  }
+                  const computedMonths = calculateCompletedMonthsFromBirthDate(rawDob);
+                  if (computedMonths !== null && computedMonths >= 36 && computedMonths <= 100 * 12) {
+                    onChange({
+                      birthDate: rawDob,
+                      age: Math.floor(computedMonths / 12),
+                      ageExtraMonths: computedMonths % 12,
+                    });
+                  } else {
+                    onChange({ birthDate: rawDob });
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#176B57]/30 focus:border-[#176B57]"
+              />
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">

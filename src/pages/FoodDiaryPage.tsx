@@ -25,6 +25,7 @@ import {
 import { sumNutrients } from '../lib/diary/portionMath';
 import {
   countCombinedDailyLynaServings,
+  detectLynaAgeLimitExceedances,
   getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
   resolveDailyLynaAllowance,
@@ -387,8 +388,35 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
     [lynaPickerMeal, selectedDate, activeDiary, mealPlanDayForDate]
   );
 
+  const lynaAgeExceedances = useMemo(
+    () =>
+      detectLynaAgeLimitExceedances({
+        age: profile.age,
+        diary: activeDiary,
+        mealPlanDay: mealPlanDayForDate,
+      }),
+    [profile.age, activeDiary, mealPlanDayForDate]
+  );
+
   return (
     <div className="space-y-6 pb-14 lg:pb-0">
+      {lynaAgeExceedances.length > 0 && (
+        <div
+          data-testid="lyna-age-exceedance-warning"
+          className="rounded-2xl border border-[#C76C58]/50 bg-[#C76C58]/10 p-4 flex items-start gap-2.5 text-xs text-[#9a4635]"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-bold">
+              Cảnh báo sản phẩm Lyna vượt giới hạn theo độ tuổi hồ sơ hiện tại ({profile.age} tuổi):
+            </p>
+            {lynaAgeExceedances.map((ex) => (
+              <p key={ex.product.id}>{ex.message}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
       {storageWarning && (
         <div className="rounded-2xl border border-[#C76C58]/40 bg-[#C76C58]/10 p-4 flex items-center gap-2.5 text-xs text-[#9a4635]">
           <AlertTriangle className="w-4 h-4 shrink-0" />

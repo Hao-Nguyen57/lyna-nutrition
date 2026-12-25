@@ -1,6 +1,11 @@
 import React from 'react';
 import { AlertCircle, ArrowLeftRight } from 'lucide-react';
 import { FOOD_GROUPS, getFoodsByGroup } from '../../data/foods';
+import {
+  FOOD_STATE_LABELS,
+  FOOD_STATE_PILL_BG,
+  FOOD_STATE_TEXT_COLORS,
+} from '../../lib/explorer/foodNutritionExplorer';
 import { DailyPortionPlan, FoodGroupId } from '../../types/food';
 
 interface FoodPortionTableProps {
@@ -114,8 +119,16 @@ export const FoodPortionTable: React.FC<FoodPortionTableProps> = ({
                       </div>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 text-xs text-slate-500 whitespace-nowrap">
-                    {STATE_LABELS[item.food.state]}
+                  <td className="py-2.5 px-3 text-xs whitespace-nowrap">
+                    <span
+                      className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold"
+                      style={{
+                        color: FOOD_STATE_TEXT_COLORS[item.food.state],
+                        backgroundColor: FOOD_STATE_PILL_BG[item.food.state],
+                      }}
+                    >
+                      {FOOD_STATE_LABELS[item.food.state] ?? STATE_LABELS[item.food.state]}
+                    </span>
                   </td>
                   <td className="py-2.5 px-3 text-right font-semibold text-slate-900 whitespace-nowrap">
                     {item.grams} {item.food.group === 'beverages' ? 'ml' : 'g'}

@@ -43,13 +43,13 @@ export const SourcesPage: React.FC = () => {
     {
       name: 'BMI (Chỉ số khối cơ thể)',
       equation: 'BMI = Cân nặng (kg) / [Chiều cao (m)]²',
-      note: 'Áp dụng đồng thời ngưỡng WHO quốc tế (<18.5; 18.5–24.9; 25.0–29.9; >=30.0) và điểm hành động sức khỏe cộng đồng cho người châu Á (WHO 2004: 23.0 và 27.5 kg/m²).',
+      note: 'Trẻ em & vị thành niên (< 19 tuổi): đánh giá theo Z-score BMI theo tháng tuổi và giới tính (BAZ), tách biệt 3 lớp nguồn — (1) Dưới 5 tuổi (36–59 tháng): hướng dẫn QĐ 3777/QĐ-BYT (2024) + bảng & LMS WHO Child Growth Standards (2006); (2) Mốc đúng 60 tháng (5 tuổi 0 tháng): ngưỡng Bảng 8–9 QĐ 3777/QĐ-BYT (2024) + bảng & LMS WHO (2006) (do Phụ lục 6 bắt đầu từ 61 tháng); (3) 61–191 tháng (5 tuổi 1 tháng – dưới 16 tuổi): đối chiếu trực tiếp 1.834/1.834 mốc SD tại Phụ lục 6, Mục 7.6.1/7.6.2 QĐ 3777/QĐ-BYT (2024) + tham số LMS WHO (2007); (4) 192–227 tháng (16 – dưới 19 tuổi): hướng dẫn nhân trắc cộng đồng VDD (10–dưới 19 tuổi) + bảng & LMS WHO Growth Reference (2007). Người trưởng thành (≥ 19 tuổi): ngưỡng châu Á (WHO 2004: 23,0 & 27,5 kg/m²) mặc định và tùy chọn WHO quốc tế (< 18,5; 18,5–24,9; 25,0–29,9; ≥ 30,0 kg/m²).',
     },
     {
-      name: 'REE (Mifflin–St Jeor, 1990)',
+      name: 'REE (Năng lượng lúc nghỉ)',
       equation:
-        'Nam: (10 × kg) + (6.25 × cm) - (5 × tuổi) + 5  |  Nữ: (10 × kg) + (6.25 × cm) - (5 × tuổi) - 161',
-      note: 'Ước tính năng lượng tiêu hao khi nghỉ ngơi cho người trưởng thành khỏe mạnh.',
+        '≥ 18 tuổi — Mifflin–St Jeor (1990): Nam 10×kg + 6,25×cm − 5×tuổi + 5 | Nữ −161  ·  < 18 tuổi — Schofield / FAO/WHO/UNU (2004, Table 5.2): theo cân nặng, giới tính & nhóm 3–9 / 10–17 tuổi',
+      note: 'Tách biệt hoàn toàn phương pháp ước tính năng lượng lúc nghỉ giữa trẻ em/vị thành niên (< 18 tuổi) và người trưởng thành (≥ 18 tuổi).',
     },
     {
       name: 'TDEE (Tổng năng lượng tiêu hao hằng ngày)',

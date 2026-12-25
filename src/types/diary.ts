@@ -105,6 +105,10 @@ export interface NutritionTargetSnapshot {
   fatTarget: number;
   goalType: NutritionGoalId;
   formulaVersion: string;
+  /** Frozen BMI evaluation method, label & age-in-months at the time this day was recorded */
+  bmiEvaluationMode?: string;
+  bmiClassificationLabel?: string;
+  bmiAgeMonths?: number | null;
 }
 
 export interface RemainingNutrientSummary {
