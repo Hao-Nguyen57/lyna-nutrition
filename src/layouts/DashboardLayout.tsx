@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { APP_VERSION_TAG } from '../config/appVersion';
 import {
   Apple,
   BookOpen,
@@ -105,7 +106,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <h1 className="text-sm font-bold tracking-tight text-slate-900">
                 LYNA NUTRITION
               </h1>
-              <p className="text-[11px] text-slate-500">v0.5.2 · Lyna Pharmtech</p>
+              <p className="text-[11px] text-slate-500">{APP_VERSION_TAG} · Lyna Pharmtech</p>
             </div>
           </div>
         </div>

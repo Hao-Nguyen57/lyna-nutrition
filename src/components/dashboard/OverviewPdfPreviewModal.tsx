@@ -118,7 +118,7 @@ export const OverviewPdfPreviewModal: React.FC<OverviewPdfPreviewModalProps> = (
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {onToggleShowInternationalBmi && (
+            {onToggleShowInternationalBmi && !e.isPediatricBmi && (
               <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none px-2.5 py-1.5 rounded-xl bg-[#F3F6F5]">
                 <input
                   type="checkbox"
@@ -218,11 +218,17 @@ export const OverviewPdfPreviewModal: React.FC<OverviewPdfPreviewModalProps> = (
                     <span className="text-xs font-medium text-slate-500">{e.bmiCard.unit}</span>
                   </p>
                   <p className="text-[11px] text-slate-600">
-                    Chuẩn châu Á: {e.bmiCard.asianLabel}
-                    {e.showInternationalBmi && (
+                    {e.isPediatricBmi ? (
+                      e.bmiCard.pediatricSubtitle ?? e.bmiCard.asianLabel
+                    ) : (
                       <>
-                        <br />
-                        Quốc tế: {e.bmiCard.globalLabel}
+                        Chuẩn châu Á: {e.bmiCard.asianLabel}
+                        {e.showInternationalBmi && (
+                          <>
+                            <br />
+                            Quốc tế: {e.bmiCard.globalLabel}
+                          </>
+                        )}
                       </>
                     )}
                   </p>
@@ -289,68 +295,181 @@ export const OverviewPdfPreviewModal: React.FC<OverviewPdfPreviewModalProps> = (
               </div>
 
               {/* BMI Scale Bar */}
-              <div className="rounded-xl border border-slate-200/80 p-4 space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">{e.bmiBar.title}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Khoảng cân nặng tham chiếu (BMI 18.5–22.9 châu Á):{' '}
-                      <strong className="text-slate-700">{e.bmiBar.asianRangeText}</strong>
-                      {e.showInternationalBmi && (
-                        <>
-                          {' '}
-                          | Quốc tế (18.5–24.9):{' '}
-                          <strong className="text-slate-700">{e.bmiBar.globalRangeText}</strong>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-lg font-extrabold text-[#176B57]">{e.bmiBar.value}</span>
-                    <span className="text-xs text-slate-500 ml-1">kg/m²</span>
-                  </div>
-                </div>
-
-                <div className="relative pt-7 pb-1">
-                  <div
-                    className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
-                    style={{ left: `${e.bmiBar.markerPct}%` }}
-                  >
-                    <span className="px-2 py-0.5 rounded bg-[#176B57] text-white text-[10px] font-bold whitespace-nowrap">
-                      {e.bmiBar.value}
-                    </span>
-                    <div className="w-0.5 h-2.5 bg-[#176B57]" />
-                  </div>
-                  <div className="h-3 w-full rounded-full overflow-hidden flex bg-slate-100">
-                    <div className="h-full bg-[#4D86C5]" style={{ width: '22.5%' }} />
-                    <div className="h-full bg-[#54A987]" style={{ width: '22.5%' }} />
-                    <div className="h-full bg-[#DDA649]" style={{ width: '22.5%' }} />
-                    <div className="h-full bg-[#C76C58]" style={{ width: '32.5%' }} />
-                  </div>
-                  <div className="flex justify-between text-[10px] text-slate-500 mt-1.5">
-                    <span>14</span>
-                    <span>18.5</span>
-                    <span>23.0</span>
-                    <span>27.5</span>
-                    <span>34+</span>
-                  </div>
-                </div>
-
-                <div
-                  className={`grid grid-cols-1 ${e.showInternationalBmi ? 'sm:grid-cols-2' : ''} gap-2 text-xs`}
-                >
-                  <div className="rounded-lg bg-[#F3F6F5] px-3 py-1.5">
-                    <span className="text-slate-500">Ngưỡng châu Á (WHO 2004): </span>
-                    <strong className="text-slate-800">{e.bmiBar.asianLabel}</strong>
-                  </div>
-                  {e.showInternationalBmi && (
-                    <div className="rounded-lg bg-[#F3F6F5] px-3 py-1.5">
-                      <span className="text-slate-500">Ngưỡng quốc tế (WHO): </span>
-                      <strong className="text-slate-800">{e.bmiBar.globalLabel}</strong>
+              {e.bmiBar.isPediatric ? (
+                e.bmiBar.pediatricStatus === 'evaluated' ? (
+                  <div className="rounded-xl border border-slate-200/80 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">{e.bmiBar.title}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">{e.bmiBar.pediatricMetaLine}</p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-lg font-extrabold text-[#176B57]">{e.bmiBar.value}</span>
+                        <span className="text-xs text-slate-500 ml-1">kg/m²</span>
+                      </div>
                     </div>
-                  )}
+
+                    <div className="relative pt-7 pb-1">
+                      <div
+                        className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
+                        style={{ left: `${e.bmiBar.markerPct}%` }}
+                      >
+                        <span className="px-2 py-0.5 rounded bg-[#176B57] text-white text-[10px] font-bold whitespace-nowrap">
+                          {e.bmiBar.markerLabel ?? e.bmiBar.value}
+                        </span>
+                        <div className="w-0.5 h-2.5 bg-[#176B57]" />
+                      </div>
+                      <div className="h-3 w-full rounded-full overflow-hidden flex bg-slate-100">
+                        {e.bmiBar.isUnder5 ? (
+                          <>
+                            <div className="h-full bg-[#C76C58]" style={{ width: '7.14%' }} />
+                            <div className="h-full bg-[#E5AD52]" style={{ width: '14.29%' }} />
+                            <div className="h-full bg-[#54A987]" style={{ width: '42.86%' }} />
+                            <div className="h-full bg-[#DDA649]" style={{ width: '14.29%' }} />
+                            <div className="h-full bg-[#E0864B]" style={{ width: '14.29%' }} />
+                            <div className="h-full bg-[#C76C58]" style={{ width: '7.14%' }} />
+                          </>
+                        ) : (
+                          <>
+                            <div className="h-full bg-[#C76C58]" style={{ width: '7.14%' }} />
+                            <div className="h-full bg-[#E5AD52]" style={{ width: '14.29%' }} />
+                            <div className="h-full bg-[#54A987]" style={{ width: '42.86%' }} />
+                            <div className="h-full bg-[#DDA649]" style={{ width: '14.29%' }} />
+                            <div className="h-full bg-[#C76C58]" style={{ width: '21.43%' }} />
+                          </>
+                        )}
+                      </div>
+                      {e.bmiBar.pediatricSdTicks && (
+                        <div className="grid grid-cols-7 gap-1 text-center text-[10px] mt-1.5">
+                          {e.bmiBar.pediatricSdTicks.map((t) => (
+                            <div key={t.sd} className="leading-tight">
+                              <span className="block font-semibold text-slate-600">{t.sd}</span>
+                              <span className="block text-slate-400">{t.val}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-lg bg-[#F3F6F5] px-3 py-1.5">
+                        <span className="text-slate-500">Đánh giá: </span>
+                        <strong className="text-slate-800">{e.bmiBar.pediatricClassification}</strong>
+                      </div>
+                      <div className="rounded-lg bg-[#F3F6F5] px-3 py-1.5">
+                        <span className="text-slate-500">Khoảng Z-score: </span>
+                        <strong className="text-slate-800">{e.bmiBar.pediatricZBand}</strong>
+                      </div>
+                    </div>
+                    {e.bmiBar.pediatricReferenceSource ? (
+                      <div className="text-[11px] text-slate-500 leading-relaxed space-y-0.5">
+                        <p>
+                          <strong>Hướng dẫn đánh giá:</strong>{' '}
+                          {e.bmiBar.pediatricReferenceSource.assessmentGuideline}
+                        </p>
+                        <p>
+                          <strong>Bảng tham chiếu:</strong>{' '}
+                          {e.bmiBar.pediatricReferenceSource.referenceTable}
+                        </p>
+                        <p>
+                          <strong>Tham số tính Z-score:</strong>{' '}
+                          {e.bmiBar.pediatricReferenceSource.calculationDataset}
+                        </p>
+                      </div>
+                    ) : e.bmiBar.pediatricSource ? (
+                      <p className="text-[11px] text-slate-500">
+                        <strong>Nguồn:</strong> {e.bmiBar.pediatricSource}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#E5AD52]/60 p-4 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">{e.bmiBar.title}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Không áp dụng ngưỡng BMI người trưởng thành (18,5 / 23 / 27,5).
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-lg font-extrabold text-[#176B57]">{e.bmiBar.value}</span>
+                        <span className="text-xs text-slate-500 ml-1">kg/m²</span>
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[#faefdc] border border-[#E5AD52]/60 px-3 py-2 text-xs text-[#7a500d]">
+                      {e.bmiBar.pediatricMissingMessage}
+                    </div>
+                    {e.bmiBar.pediatricSource && (
+                      <p className="text-[11px] text-slate-500">
+                        <strong>Nguồn chuẩn dự kiến:</strong> {e.bmiBar.pediatricSource}
+                      </p>
+                    )}
+                  </div>
+                )
+              ) : (
+                <div className="rounded-xl border border-slate-200/80 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{e.bmiBar.title}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Khoảng cân nặng tham chiếu (BMI 18.5–22.9 châu Á):{' '}
+                        <strong className="text-slate-700">{e.bmiBar.asianRangeText}</strong>
+                        {e.showInternationalBmi && (
+                          <>
+                            {' '}
+                            | Quốc tế (18.5–24.9):{' '}
+                            <strong className="text-slate-700">{e.bmiBar.globalRangeText}</strong>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-lg font-extrabold text-[#176B57]">{e.bmiBar.value}</span>
+                      <span className="text-xs text-slate-500 ml-1">kg/m²</span>
+                    </div>
+                  </div>
+
+                  <div className="relative pt-7 pb-1">
+                    <div
+                      className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
+                      style={{ left: `${e.bmiBar.markerPct}%` }}
+                    >
+                      <span className="px-2 py-0.5 rounded bg-[#176B57] text-white text-[10px] font-bold whitespace-nowrap">
+                        {e.bmiBar.value}
+                      </span>
+                      <div className="w-0.5 h-2.5 bg-[#176B57]" />
+                    </div>
+                    <div className="h-3 w-full rounded-full overflow-hidden flex bg-slate-100">
+                      <div className="h-full bg-[#4D86C5]" style={{ width: '22.5%' }} />
+                      <div className="h-full bg-[#54A987]" style={{ width: '22.5%' }} />
+                      <div className="h-full bg-[#DDA649]" style={{ width: '22.5%' }} />
+                      <div className="h-full bg-[#C76C58]" style={{ width: '32.5%' }} />
+                    </div>
+                    <div className="flex justify-between text-[10px] text-slate-500 mt-1.5">
+                      <span>14</span>
+                      <span>18.5</span>
+                      <span>23.0</span>
+                      <span>27.5</span>
+                      <span>34+</span>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`grid grid-cols-1 ${e.showInternationalBmi ? 'sm:grid-cols-2' : ''} gap-2 text-xs`}
+                  >
+                    <div className="rounded-lg bg-[#F3F6F5] px-3 py-1.5">
+                      <span className="text-slate-500">Ngưỡng châu Á (WHO 2004): </span>
+                      <strong className="text-slate-800">{e.bmiBar.asianLabel}</strong>
+                    </div>
+                    {e.showInternationalBmi && (
+                      <div className="rounded-lg bg-[#F3F6F5] px-3 py-1.5">
+                        <span className="text-slate-500">Ngưỡng quốc tế (WHO): </span>
+                        <strong className="text-slate-800">{e.bmiBar.globalLabel}</strong>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </section>
 
             {/* Block 3: Macro Targets Only */}

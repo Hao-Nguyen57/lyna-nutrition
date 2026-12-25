@@ -52,8 +52,13 @@ export function computeNutritionPlan(profile: UserProfile): NutritionPlanSummary
   const safeWeight = profile.weightKg > 0 ? profile.weightKg : 60;
   const safeAge = profile.age > 0 ? profile.age : 28;
 
-  const bmi = calculateBmi(safeWeight, safeHeight);
-  const safety = evaluateSafetyRules(profile, bmi.value);
+  const bmi = calculateBmi(safeWeight, safeHeight, {
+    age: safeAge,
+    ageExtraMonths: profile.ageExtraMonths,
+    birthDate: profile.birthDate,
+    biologicalSex: profile.biologicalSex,
+  });
+  const safety = evaluateSafetyRules(profile, bmi);
   const isChildOrAdolescent = safeAge < 18;
 
   const rawRee = calculateRee(safeWeight, safeHeight, safeAge, profile.biologicalSex);
@@ -77,16 +82,13 @@ export function computeNutritionPlan(profile: UserProfile): NutritionPlanSummary
   );
 
   if (isChildOrAdolescent) {
-    // Mifflin–St Jeor (1990) is an adult equation; for children/adolescents (< 18y) use VDD 2025 Bảng 5 consistently
+    // Pediatric REE (< 18y) uses Schofield / FAO/WHO/UNU (2004) from calculateRee() above (never adult Mifflin–St Jeor).
+    // Daily reference energy & target energy continue to follow VDD 2025 Bảng 5 consistently.
     const vddEnergy = getVdd2025ReferenceEnergy(profile);
     const vddClassification = classifyProfileForVdd2025(profile);
     const vddMacroProp = buildVdd2025MacroProposal(profile, vddClassification, vddEnergy.kcal);
 
-    ree = {
-      ...rawRee,
-      formulaName: `Mốc năng lượng chuẩn VDD 2025 — Bảng 5 (${vddEnergy.ageBracketLabel}; không dùng công thức Mifflin–St Jeor người lớn)`,
-      referenceId: 'vn-nin-rda-2025',
-    };
+    ree = rawRee;
     tdee = {
       kcal: vddEnergy.kcal,
       activityFactor: rawTdee.activityFactor,

@@ -36,6 +36,10 @@ export interface UserProfile {
   id: string;
   name: string;
   age: number;
+  /** Tháng tuổi bổ sung (0–11 tháng) dùng đối chiếu BMI theo tuổi & giới tính cho hồ sơ 3 đến dưới 19 tuổi; null/undefined = chưa nhập */
+  ageExtraMonths?: number | null;
+  /** Ngày sinh dương lịch tùy chọn (YYYY-MM-DD); không tự tạo giả khi người dùng chưa nhập */
+  birthDate?: string | null;
   biologicalSex: BiologicalSex;
   heightCm: number;
   weightKg: number;

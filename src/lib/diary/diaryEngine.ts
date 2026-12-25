@@ -71,6 +71,9 @@ export function buildTargetSnapshot(plan: NutritionPlanSummary): NutritionTarget
       plan.energy.energyBasisSource === 'vdd_2025'
         ? 'vdd-2025-bang5+lyna-v0.4'
         : 'lyna-engine-v0.1',
+    bmiEvaluationMode: plan.bmi.evaluationMode,
+    bmiClassificationLabel: plan.bmi.displaySummaryLabel,
+    bmiAgeMonths: plan.bmi.pediatric?.ageMonths ?? null,
   };
 }
 
@@ -90,6 +93,10 @@ export function syncActiveTodayTargetSnapshot(
   const latest = buildTargetSnapshot(plan);
   const curr = diary.nutritionTargetSnapshot;
   const unchanged =
+    curr.bmi === latest.bmi &&
+    curr.bmiEvaluationMode === latest.bmiEvaluationMode &&
+    curr.bmiClassificationLabel === latest.bmiClassificationLabel &&
+    curr.ree === latest.ree &&
     curr.targetEnergy === latest.targetEnergy &&
     curr.proteinTarget === latest.proteinTarget &&
     curr.carbohydrateTarget === latest.carbohydrateTarget &&

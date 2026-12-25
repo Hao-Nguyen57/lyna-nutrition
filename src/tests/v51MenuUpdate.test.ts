@@ -312,7 +312,7 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
     });
     expect(addToSkipped.ok).toBe(false);
 
-    // Adding a servingOnly dish into active lunch shows "1 suất (VDD)" in PDF helpers
+    // Adding a servingOnly dish into active lunch shows "1 suất" in PDF helpers
     const addToLunch = addFoodToPlannedMeal({
       mealPlan: plan,
       date: day0.date,
@@ -325,12 +325,12 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
     const cell = resolveMealPdfCell(updatedLunch);
     expect(cell.kind).toBe('items');
     if (cell.kind === 'items') {
-      expect(cell.items.some((i) => i.servingText === '1 suất (VDD)')).toBe(true);
+      expect(cell.items.some((i) => i.servingText === '1 suất')).toBe(true);
     }
     const lines = formatMealCellLines(updatedLunch);
-    expect(lines.some((l) => l.includes('1 suất (VDD)'))).toBe(true);
+    expect(lines.some((l) => l.includes('1 suất'))).toBe(true);
     const html = buildMealPlanPrintHtml(addToLunch.mealPlan, BASE_PROFILE);
-    expect(html).toContain('1 suất (VDD)');
+    expect(html).toContain('1 suất');
 
     // Confirming into diary preserves calories without duplicate
     let diary = createDailyDiary(day0.date, BASE_PROFILE, planSummary);
@@ -342,7 +342,7 @@ describe('v0.5.1 – Menu Update: VDD foods/dishes hygiene, strict allergies, pl
         weightG: 100,
         quantity: 1,
         portionId: 'vdd-serving-1',
-        portionLabel: '1 suất (VDD)',
+        portionLabel: '1 suất',
         entryMethod: 'planned_confirmed',
         plannedItemId: updatedLunch.items[updatedLunch.items.length - 1].stableItemId,
         mealPlanId: plan.id,

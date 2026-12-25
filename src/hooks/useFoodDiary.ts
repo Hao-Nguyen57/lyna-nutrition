@@ -141,6 +141,10 @@ function hasTodayPlanSnapshotChanged(a: DailyDiary, b: DailyDiary): boolean {
   const sA = a.nutritionTargetSnapshot;
   const sB = b.nutritionTargetSnapshot;
   if (
+    sA.bmi !== sB.bmi ||
+    sA.bmiEvaluationMode !== sB.bmiEvaluationMode ||
+    sA.bmiClassificationLabel !== sB.bmiClassificationLabel ||
+    sA.ree !== sB.ree ||
     sA.targetEnergy !== sB.targetEnergy ||
     sA.proteinTarget !== sB.proteinTarget ||
     sA.carbohydrateTarget !== sB.carbohydrateTarget ||
@@ -1505,7 +1509,15 @@ export function useFoodDiary(
   }, []);
 
   const addCustomFood = useCallback((food: Food) => {
-    setCustomFoods((prev) => [food, ...prev]);
+    setCustomFoods((prev) => {
+      const idx = prev.findIndex((f) => f.id === food.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = food;
+        return next;
+      }
+      return [food, ...prev];
+    });
   }, []);
 
   const saveRecipe = useCallback((recipe: CustomRecipe) => {

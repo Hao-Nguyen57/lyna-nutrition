@@ -333,7 +333,7 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                       {it.lynaProductSnapshot
                         ? it.lynaProductSnapshot.servingDisplayLabel
                         : it.portion.portionId === 'vdd-serving-1'
-                        ? `${Math.round((it.portion.weightG / 100) * 10) / 10} suất (VDD)`
+                        ? `${Math.round((it.portion.weightG / 100) * 10) / 10} suất`
                         : `${it.portion.weightG} g`}
                     </p>
                   </div>
@@ -380,7 +380,7 @@ export const ConfirmEatenModal: React.FC<ConfirmEatenModalProps> = ({
                         </label>
                       ) : it.portion.portionId === 'vdd-serving-1' ? (
                         <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                          <span>Khẩu phần thực tế (suất VDD):</span>
+                          <span>Khẩu phần thực tế (suất):</span>
                           <input
                             type="number"
                             min={0.5}

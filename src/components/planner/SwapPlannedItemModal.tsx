@@ -7,6 +7,12 @@ import {
   Lock,
   X,
 } from 'lucide-react';
+import { getFoodV2ById } from '../../data/foodsV2';
+import {
+  FOOD_STATE_LABELS,
+  FOOD_STATE_PILL_BG,
+  FOOD_STATE_TEXT_COLORS,
+} from '../../lib/explorer/foodNutritionExplorer';
 import { formatMicronutrientAmount } from '../../lib/micronutrients/micronutrientEngine';
 import { PlannedMealItem, SwapCandidatePreview } from '../../types/mealPlan';
 
@@ -93,7 +99,7 @@ export const SwapPlannedItemModal: React.FC<SwapPlannedItemModalProps> = ({
               <p className="text-xs text-slate-500 truncate">
                 Món hiện tại: <strong>{oldItem.foodSnapshot.name}</strong> (
                 {oldItem.portion.portionId === 'vdd-serving-1'
-                  ? `${Math.round((oldItem.portion.weightG / 100) * 10) / 10} suất (VDD)`
+                  ? `${Math.round((oldItem.portion.weightG / 100) * 10) / 10} suất`
                   : `${oldItem.portion.weightG} g`}{' '}
                 · {oldItem.nutritionSnapshot.energyKcal} kcal)
               </p>
@@ -175,13 +181,30 @@ export const SwapPlannedItemModal: React.FC<SwapPlannedItemModalProps> = ({
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-[#176B57]">
                               {KIND_LABELS[cand.kind] ?? cand.categoryLabel}
                             </span>
-                            <h4 className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
-                              {cand.foodName}
-                            </h4>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                                {cand.foodName}
+                              </h4>
+                              {(() => {
+                                const matchedFood = getFoodV2ById(cand.foodId);
+                                if (!matchedFood) return null;
+                                return (
+                                  <span
+                                    className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0"
+                                    style={{
+                                      color: FOOD_STATE_TEXT_COLORS[matchedFood.preparationState],
+                                      backgroundColor: FOOD_STATE_PILL_BG[matchedFood.preparationState],
+                                    }}
+                                  >
+                                    {FOOD_STATE_LABELS[matchedFood.preparationState]}
+                                  </span>
+                                );
+                              })()}
+                            </div>
                           </div>
                           <span className="text-xs font-bold text-[#176B57] whitespace-nowrap">
                             {cand.suggestedPortion.portionId === 'vdd-serving-1'
-                              ? `${Math.round((cand.suggestedPortion.weightG / 100) * 10) / 10} suất (VDD)`
+                              ? `${Math.round((cand.suggestedPortion.weightG / 100) * 10) / 10} suất`
                               : `${cand.suggestedPortion.weightG} g`}
                           </span>
                         </div>
@@ -225,7 +248,7 @@ export const SwapPlannedItemModal: React.FC<SwapPlannedItemModalProps> = ({
                       <span className="text-[11px] font-semibold text-[#176B57] block">
                         Món mới ({selectedCandidate.foodName} ·{' '}
                         {selectedCandidate.suggestedPortion.portionId === 'vdd-serving-1'
-                          ? `${Math.round((selectedCandidate.suggestedPortion.weightG / 100) * 10) / 10} suất (VDD)`
+                          ? `${Math.round((selectedCandidate.suggestedPortion.weightG / 100) * 10) / 10} suất`
                           : `${selectedCandidate.suggestedPortion.weightG} g`}
                         )
                       </span>

@@ -385,7 +385,12 @@ export function App() {
         />
       )}
 
-      {!hardBlocked && activeTab === 'portions' && <PortionsPage />}
+      {!hardBlocked && activeTab === 'portions' && (
+        <PortionsPage
+          foods={diaryState.allFoods}
+          customRecipes={diaryState.customRecipes}
+        />
+      )}
 
       {activeTab === 'knowledge' && <KnowledgePage />}
 

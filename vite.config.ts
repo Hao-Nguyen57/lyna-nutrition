@@ -1,8 +1,22 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import pkg from './package.json';
+
+const appVersion = pkg.version;
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'inject-app-version-html',
+      transformIndexHtml(html) {
+        return html.replace(/%APP_VERSION%/g, appVersion);
+      },
+    },
+  ],
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   base: './',
   build: {
     rollupOptions: {

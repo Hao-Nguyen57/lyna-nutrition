@@ -103,7 +103,9 @@ export const LynaProductSuggestionSection: React.FC<LynaProductSuggestionSection
           const subtitle =
             product.productRole === 'omega3_supplement'
               ? allowance.usedTodayServings === 0
-                ? `Mặc định 2 viên/lần theo nhãn (có thể tự chọn chia 1 viên/bữa × 2 bữa)`
+                ? allowance.maxDailyServings >= 2
+                  ? `Từ 18 tuổi (theo nhãn): mặc định 2 viên/lần (có thể tự chọn chia 1 viên/bữa × 2 bữa)`
+                  : `Nhóm 12–17 tuổi (quy tắc dự án, cần xác minh chuyên môn): 1 viên/lần · tối đa 1 viên/ngày`
                 : `Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} viên trong ngày (đã có ${allowance.usedTodayServings.toLocaleString('vi-VN')} viên ở bữa khác)`
               : mealLabel
               ? `Bổ sung phù hợp cho ${mealLabel}${mealRemPart} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort} trong ngày`

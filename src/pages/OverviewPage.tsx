@@ -198,46 +198,54 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           icon={Scale}
           accentColor="#176B57"
           subtitle={
-            showInternationalBmi
+            plan.bmi.isPediatric
+              ? plan.bmi.pediatric?.status === 'evaluated'
+                ? `${plan.bmi.pediatric.categoryLabel} · ${plan.bmi.pediatric.zScoreDisplay} · ${plan.bmi.pediatric.zScoreBandLabel} (${plan.bmi.pediatric.ageMonths} tháng)`
+                : 'Cần bổ sung tháng tuổi để phân loại BMI theo tuổi & giới tính'
+              : showInternationalBmi
               ? `Chuẩn châu Á: ${plan.bmi.asianLabel} · Quốc tế: ${plan.bmi.globalLabel}`
               : `Chuẩn châu Á: ${plan.bmi.asianLabel}`
           }
-          badgeText={plan.bmi.asianCategory === 'normal' ? 'Chuẩn châu Á' : 'Lưu ý châu Á'}
-          badgeTone={plan.bmi.asianCategory === 'normal' ? 'secondary' : 'accent'}
+          badgeText={
+            plan.bmi.isPediatric
+              ? plan.bmi.pediatric?.status === 'evaluated'
+                ? `BMI theo tuổi · ${plan.bmi.pediatric.categoryLabel}`
+                : 'Chưa đủ dữ liệu tháng tuổi'
+              : plan.bmi.asianCategory === 'normal'
+              ? 'Chuẩn châu Á'
+              : 'Lưu ý châu Á'
+          }
+          badgeTone={
+            plan.bmi.isPediatric
+              ? plan.bmi.pediatric?.status === 'evaluated'
+                ? plan.bmi.pediatric.tone === 'normal'
+                  ? 'secondary'
+                  : plan.bmi.pediatric.tone === 'severe' || plan.bmi.pediatric.tone === 'high'
+                  ? 'warning'
+                  : 'accent'
+                : 'accent'
+              : plan.bmi.asianCategory === 'normal'
+              ? 'secondary'
+              : 'accent'
+          }
         />
         <MetricCard
-          title={
-            plan.energy.energyBasisSource === 'vdd_2025'
-              ? 'Chuẩn năng lượng trẻ em'
-              : 'Năng lượng lúc nghỉ'
-          }
-          value={
-            plan.energy.energyBasisSource === 'vdd_2025'
-              ? 'Viện Dinh dưỡng Quốc gia VN (2025)'
-              : formatNumber(plan.ree.kcal)
-          }
-          unit={plan.energy.energyBasisSource === 'vdd_2025' ? '' : 'kcal/ngày'}
+          title="Năng lượng lúc nghỉ"
+          value={formatNumber(plan.ree.kcal)}
+          unit="kcal/ngày"
           icon={Activity}
           accentColor="#72B5A0"
-          subtitle={
-            plan.energy.energyBasisSource === 'vdd_2025'
-              ? 'Không dùng công thức người lớn Mifflin–St Jeor'
-              : 'Công thức Mifflin–St Jeor (1990)'
-          }
+          subtitle={`Công thức ${plan.ree.formulaName}`}
         />
         <MetricCard
-          title={
-            plan.energy.energyBasisSource === 'vdd_2025'
-              ? 'Năng lượng tham khảo'
-              : 'Năng lượng tiêu hao mỗi ngày'
-          }
+          title="Năng lượng tiêu hao mỗi ngày"
           value={formatNumber(plan.tdee.kcal)}
           unit="kcal/ngày"
           icon={Flame}
           accentColor="#4D86C5"
           subtitle={
             plan.energy.energyBasisSource === 'vdd_2025'
-              ? 'Viện Dinh dưỡng Quốc gia VN (2025)'
+              ? 'Năng lượng tham khảo · Nguồn: Viện Dinh dưỡng Quốc gia VN (2025)'
               : `Hệ số vận động x${plan.tdee.activityFactor}`
           }
         />
@@ -262,6 +270,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         bmi={plan.bmi}
         showInternational={showInternationalBmi}
         onToggleShowInternational={onToggleShowInternationalBmi}
+        onNavigateProfile={() => onNavigate('profile')}
       />
 
       {/* v0.2: Dinh dưỡng hôm nay */}
@@ -669,6 +678,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           tdeeKcal={plan.tdee.kcal}
           targetKcal={plan.energy.targetKcal}
           deltaKcal={plan.energy.deltaKcal}
+          reeFormulaLabel={plan.ree.formulaName}
+          isChildVdd={plan.energy.energyBasisSource === 'vdd_2025'}
         />
       </div>
 

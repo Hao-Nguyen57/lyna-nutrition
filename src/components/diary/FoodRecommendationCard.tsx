@@ -20,6 +20,12 @@ import {
   getCombinedUsedInMealByProductId,
   getCombinedUsedTodayByProductId,
 } from '../../lib/lyna/lynaProductEngine';
+import {
+  FOOD_STATE_LABELS,
+  FOOD_STATE_PILL_BG,
+  FOOD_STATE_TEXT_COLORS,
+} from '../../lib/explorer/foodNutritionExplorer';
+import { getFoodV2ById } from '../../data/foodsV2';
 import { LynaProductSuggestionSection } from '../lyna/LynaProductSuggestionSection';
 
 interface FoodRecommendationCardProps {
@@ -317,9 +323,27 @@ export const FoodRecommendationCard: React.FC<FoodRecommendationCardProps> = ({
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-[#176B57]">
                         {rec.categoryLabel}
                       </span>
-                      <h4 className="text-sm font-semibold text-slate-900 mt-0.5">
-                        {rec.foodName}
-                      </h4>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <h4 className="text-sm font-semibold text-slate-900">
+                          {rec.foodName}
+                        </h4>
+                        {(() => {
+                          const matchedFood =
+                            allFoods?.find((f) => f.id === rec.foodId) ?? getFoodV2ById(rec.foodId);
+                          if (!matchedFood) return null;
+                          return (
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0"
+                              style={{
+                                color: FOOD_STATE_TEXT_COLORS[matchedFood.preparationState],
+                                backgroundColor: FOOD_STATE_PILL_BG[matchedFood.preparationState],
+                              }}
+                            >
+                              {FOOD_STATE_LABELS[matchedFood.preparationState]}
+                            </span>
+                          );
+                        })()}
+                      </div>
                     </div>
                     <div className="text-right shrink-0">
                       <span className="text-xs font-bold text-[#176B57] whitespace-nowrap block">

@@ -14,6 +14,11 @@ import {
 } from 'lucide-react';
 import { FOOD_CATEGORIES_V2, getCategoryLabelV2 } from '../../data/foodCategoriesV2';
 import {
+  FOOD_STATE_LABELS,
+  FOOD_STATE_PILL_BG,
+  FOOD_STATE_TEXT_COLORS,
+} from '../../lib/explorer/foodNutritionExplorer';
+import {
   DIETARY_PREFERENCE_OPTIONS,
   getConflictingDietaryLabels,
   matchesDietaryAndAllergyConstraints,
@@ -775,12 +780,14 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                               <span className="text-sm font-medium text-slate-900">
                                 {food.name}
                               </span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
-                                {food.preparationState === 'raw'
-                                  ? 'Sống'
-                                  : food.preparationState === 'cooked'
-                                  ? 'Chín'
-                                  : 'Ăn liền'}
+                              <span
+                                className="text-[10px] px-1.5 py-0.5 rounded font-semibold"
+                                style={{
+                                  color: FOOD_STATE_TEXT_COLORS[food.preparationState],
+                                  backgroundColor: FOOD_STATE_PILL_BG[food.preparationState],
+                                }}
+                              >
+                                {FOOD_STATE_LABELS[food.preparationState]}
                               </span>
                               {food.servingOnly && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5AD52]/20 text-[#8c5d12] font-medium">

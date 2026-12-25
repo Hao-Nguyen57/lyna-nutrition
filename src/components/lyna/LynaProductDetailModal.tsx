@@ -185,10 +185,38 @@ export const LynaProductDetailModal: React.FC<LynaProductDetailModalProps> = ({
           <div className="rounded-xl bg-[#F3F6F5] p-3.5 space-y-2">
             <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-[#176B57]" />
-              Khẩu phần &amp; Hướng dẫn sử dụng theo tài liệu
+              Khẩu phần &amp; Hướng dẫn sử dụng
             </h4>
+
+            {/* Active profile age-based dose box */}
+            <div
+              data-testid="lyna-detail-age-rule"
+              className={`rounded-lg border px-3 py-2 space-y-1 ${
+                !ageRule.eligibleByAge
+                  ? 'bg-[#C76C58]/10 border-[#C76C58]/40 text-[#9a4635]'
+                  : product.productRole === 'omega3_supplement' && profile.age < 18
+                  ? 'bg-[#faefdc] border-[#E5AD52]/60 text-[#7a500d]'
+                  : 'bg-white border-[#176B57]/30 text-slate-800'
+              }`}
+            >
+              <p className="font-bold">
+                Định mức áp dụng cho hồ sơ hiện tại ({profile.age} tuổi):{' '}
+                <span className="text-[#176B57]">
+                  {ageRule.eligibleByAge
+                    ? `${ageRule.perDoseServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/lần · tối đa ${ageRule.maxDailyServings.toLocaleString('vi-VN')} ${product.servingUnitShort}/ngày`
+                    : 'Không đề xuất / Chặn thêm'}
+                </span>
+              </p>
+              <p className="text-[11px]">{ageRule.doseDescription}</p>
+              {product.productRole === 'omega3_supplement' && profile.age >= 12 && profile.age < 18 && (
+                <p className="text-[11px] font-medium">
+                  Trạng thái đối chiếu nhóm 12–17 tuổi: <strong>Cần xác minh chuyên môn</strong> — quy tắc bổ sung 1 viên/ngày của dự án chưa được thể hiện trên nhãn gốc hiện có (nhãn gốc Norsel Pharma ghi dành cho người trưởng thành từ 18 tuổi trở lên, 2 viên/ngày).
+                </p>
+              )}
+            </div>
+
             <p className="text-slate-700">
-              <strong>Cơ sở khẩu phần nhãn:</strong> {product.servingBasisLabel}
+              <strong>Cơ sở khẩu phần trên nhãn gốc:</strong> {product.servingBasisLabel}
             </p>
             <p className="text-slate-700">
               <strong>Đối tượng sử dụng:</strong> {product.targetAudience}
@@ -201,7 +229,7 @@ export const LynaProductDetailModal: React.FC<LynaProductDetailModalProps> = ({
             {product.dosageByGroup && product.dosageByGroup.length > 0 && (
               <div className="pt-1 space-y-1">
                 <span className="font-semibold text-slate-800 block">
-                  Định lượng theo nhóm đối tượng (DOCX):
+                  Định lượng theo nhóm đối tượng:
                 </span>
                 {product.dosageByGroup.map((d) => (
                   <div
@@ -235,7 +263,7 @@ export const LynaProductDetailModal: React.FC<LynaProductDetailModalProps> = ({
           <div className="rounded-xl border border-slate-200/80 overflow-hidden">
             <div className="bg-[#F3F6F5] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-bold text-slate-900">
-                Thành phần dinh dưỡng đã xác minh ({calcDefault.servingDisplayLabel})
+                Thành phần dinh dưỡng theo khẩu phần hồ sơ ({calcDefault.servingDisplayLabel})
               </h4>
               <span className="text-[11px] text-slate-500">Trường thiếu giữ Chưa có dữ liệu</span>
             </div>
