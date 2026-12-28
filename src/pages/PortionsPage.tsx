@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { FOOD_CATEGORIES_V2 } from '../data/foodCategoriesV2';
 import { FOOD_DATABASE_V2 } from '../data/foodsV2';
+import { getLynaProductById, isLynaProductId, LYNA_PRODUCTS } from '../data/lynaProducts';
 import {
   BasisStatusFilter,
   buildFoodNutritionDetail,
@@ -27,6 +28,7 @@ import {
 } from '../lib/explorer/foodNutritionExplorer';
 import { CustomRecipe } from '../types/diary';
 import { Food } from '../types/food';
+import { LynaProduct } from '../types/lynaProduct';
 import { FoodNutritionDetailPanel } from '../components/explorer/FoodNutritionDetailPanel';
 
 const PAGE_SIZE = 50;
@@ -34,11 +36,13 @@ const PAGE_SIZE = 50;
 interface PortionsPageProps {
   foods?: Food[];
   customRecipes?: CustomRecipe[];
+  lynaProducts?: readonly LynaProduct[];
 }
 
 export const PortionsPage: React.FC<PortionsPageProps> = ({
   foods = FOOD_DATABASE_V2,
   customRecipes = [],
+  lynaProducts = LYNA_PRODUCTS,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [basisFilter, setBasisFilter] = useState<BasisStatusFilter>('all');
@@ -50,8 +54,8 @@ export const PortionsPage: React.FC<PortionsPageProps> = ({
   const [mobileDetailOpen, setMobileDetailOpen] = useState<boolean>(false);
 
   const explorerFoods = useMemo(
-    () => mergeExplorerFoods(foods, customRecipes),
-    [foods, customRecipes]
+    () => mergeExplorerFoods(foods, customRecipes, lynaProducts),
+    [foods, customRecipes, lynaProducts]
   );
 
   const handleToggleSort = (key: FoodSortKey) => {
@@ -293,7 +297,11 @@ export const PortionsPage: React.FC<PortionsPageProps> = ({
             ) : (
               pagedFoods.map((food) => {
                 const isSelected = selectedFoodId === food.id;
-                const energyVal = food.nutrientsPer100g.energyKcal;
+                const lynaProd = isLynaProductId(food.id) ? getLynaProductById(food.id) : undefined;
+                const energyVal =
+                  lynaProd && lynaProd.perServingUnit.energyKcal === null
+                    ? null
+                    : food.nutrientsPer100g.energyKcal;
                 const hasEnergy = isRecordedNumber(energyVal);
                 const incomplete = hasIncompleteMacros(food);
                 const missingCore = getMissingCoreNutrientLabels(food);
@@ -313,65 +321,94 @@ export const PortionsPage: React.FC<PortionsPageProps> = ({
                     className={`w-full text-left px-3.5 py-3 grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.65fr)_116px_96px] items-center gap-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#176B57] ${
                       isSelected
                         ? 'bg-[#176B57]/10 border-l-4 border-l-[#176B57]'
+                        : lynaProd
+                        ? 'bg-[#176B57]/[0.03] hover:bg-[#176B57]/[0.07] border-l-4 border-l-[#176B57]/40'
                         : 'hover:bg-slate-50/90 border-l-4 border-l-transparent'
                     }`}
                   >
-                    <div className="min-w-0 space-y-1">
-                      <p
-                        className={`text-[15px] sm:text-[16px] font-semibold leading-snug break-words ${
-                          isSelected ? 'text-[#176B57]' : 'text-slate-800'
-                        }`}
-                      >
-                        {food.name}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                            food.servingOnly
-                              ? 'bg-[#E5AD52]/20 text-[#8c5d12]'
-                              : 'bg-slate-100 text-slate-600'
+                    <div className="min-w-0 flex items-start gap-2.5">
+                      {lynaProd?.imageUrl && (
+                        <img
+                          src={lynaProd.imageUrl}
+                          alt={lynaProd.shortName}
+                          className="w-9 h-9 rounded-lg object-cover border border-[#176B57]/20 bg-white shrink-0 mt-0.5"
+                        />
+                      )}
+                      <div className="min-w-0 space-y-1">
+                        <p
+                          className={`text-[15px] sm:text-[16px] font-semibold leading-snug break-words ${
+                            isSelected ? 'text-[#176B57]' : 'text-slate-800'
                           }`}
                         >
-                          {isCustomRecipe ? '1 phần' : food.servingOnly ? '1 suất' : '100 g'}
-                        </span>
-                        {isCustomFood && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#4D86C5]/15 text-[#2d629b] text-[10px] font-semibold">
-                            {isCustomRecipe ? 'Công thức tự tạo' : 'Tự nhập'}
-                          </span>
-                        )}
-                        <span
-                          className="sm:hidden px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                          style={{
-                            color: FOOD_STATE_TEXT_COLORS[food.preparationState],
-                            backgroundColor: FOOD_STATE_PILL_BG[food.preparationState],
-                          }}
-                        >
-                          {FOOD_STATE_LABELS[food.preparationState]}
-                        </span>
-                        {needsConfirm && (
+                          {food.name}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {lynaProd && (
+                            <span
+                              data-testid={`explorer-lyna-badge-${food.id}`}
+                              className="px-1.5 py-0.5 rounded bg-[#176B57] text-white text-[10px] font-semibold whitespace-nowrap"
+                            >
+                              Sản phẩm Lyna
+                            </span>
+                          )}
                           <span
-                            title={food.limitNote ?? 'Số liệu gốc cần xác nhận'}
-                            className="px-1.5 py-0.5 rounded bg-[#C76C58]/15 text-[#9a4635] text-[10px] font-semibold"
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              lynaProd
+                                ? 'bg-[#176B57]/10 text-[#176B57]'
+                                : food.servingOnly
+                                ? 'bg-[#E5AD52]/20 text-[#8c5d12]'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
                           >
-                            Cần xác nhận
+                            {lynaProd
+                              ? lynaProd.id === 'lyna-ultra-colostrum'
+                                ? `1 muỗng (${lynaProd.gramsPerServingUnit ?? 10} g)`
+                                : `${lynaProd.defaultServings} ${lynaProd.servingUnitShort}`
+                              : isCustomRecipe
+                              ? '1 phần'
+                              : food.servingOnly
+                              ? '1 suất'
+                              : '100 g'}
                           </span>
-                        )}
-                        {!needsConfirm && incomplete && (
+                          {isCustomFood && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#4D86C5]/15 text-[#2d629b] text-[10px] font-semibold">
+                              {isCustomRecipe ? 'Công thức tự tạo' : 'Tự nhập'}
+                            </span>
+                          )}
                           <span
-                            title={`Thiếu dữ liệu: ${missingCore.join(', ')}`}
-                            className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"
+                            className="sm:hidden px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                            style={{
+                              color: FOOD_STATE_TEXT_COLORS[food.preparationState],
+                              backgroundColor: FOOD_STATE_PILL_BG[food.preparationState],
+                            }}
                           >
-                            Thiếu Macro
+                            {FOOD_STATE_LABELS[food.preparationState]}
                           </span>
-                        )}
-                        {!needsConfirm && missingOnlyFiber && (
-                          <span
-                            title="Bản ghi gốc chưa công bố hàm lượng Chất xơ"
-                            className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"
-                          >
-                            Thiếu Chất xơ
-                          </span>
-                        )}
+                          {!lynaProd && needsConfirm && (
+                            <span
+                              title={food.limitNote ?? 'Số liệu gốc cần xác nhận'}
+                              className="px-1.5 py-0.5 rounded bg-[#C76C58]/15 text-[#9a4635] text-[10px] font-semibold"
+                            >
+                              Cần xác nhận
+                            </span>
+                          )}
+                          {!lynaProd && !needsConfirm && incomplete && (
+                            <span
+                              title={`Thiếu dữ liệu: ${missingCore.join(', ')}`}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"
+                            >
+                              Thiếu Macro
+                            </span>
+                          )}
+                          {!lynaProd && !needsConfirm && missingOnlyFiber && (
+                            <span
+                              title="Bản ghi gốc chưa công bố hàm lượng Chất xơ"
+                              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"
+                            >
+                              Thiếu Chất xơ
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 

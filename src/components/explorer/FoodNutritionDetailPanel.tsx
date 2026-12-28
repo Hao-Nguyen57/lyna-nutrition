@@ -88,6 +88,7 @@ export const FoodNutritionDetailPanel: React.FC<FoodNutritionDetailPanelProps> =
     limitNote,
     verificationBadge,
     referencePortions,
+    lynaProduct,
   } = detail;
 
   const renderMacroValue = (row: ExplorerNutrientRow) => {
@@ -180,22 +181,60 @@ export const FoodNutritionDetailPanel: React.FC<FoodNutritionDetailPanelProps> =
             )}
           </div>
 
-          <div>
-            <h3
-              data-testid="explorer-detail-name"
-              className="text-lg sm:text-xl font-bold text-slate-900 leading-snug"
-            >
-              {food.name}
-            </h3>
-            {food.englishName && (
-              <p className="text-xs text-slate-500 mt-0.5">{food.englishName}</p>
+          <div className="flex items-start gap-3">
+            {lynaProduct?.imageUrl && (
+              <img
+                src={lynaProduct.imageUrl}
+                alt={lynaProduct.imageCaption}
+                className="w-16 h-16 rounded-xl object-cover border border-[#176B57]/25 bg-white shrink-0"
+              />
             )}
-            {food.cookingMethod && (
-              <p className="text-xs text-slate-500 mt-0.5">
-                Cách chế biến: <span className="text-slate-700 font-medium">{food.cookingMethod}</span>
-              </p>
-            )}
+            <div className="min-w-0">
+              <h3
+                data-testid="explorer-detail-name"
+                className="text-lg sm:text-xl font-bold text-slate-900 leading-snug"
+              >
+                {food.name}
+              </h3>
+              {lynaProduct ? (
+                <p className="text-xs text-[#176B57] font-medium mt-0.5">
+                  {lynaProduct.brand} · {lynaProduct.productLine} · Mã: <code>{lynaProduct.id}</code>
+                </p>
+              ) : (
+                food.englishName && (
+                  <p className="text-xs text-slate-500 mt-0.5">{food.englishName}</p>
+                )
+              )}
+              {food.cookingMethod && (
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Cách chế biến: <span className="text-slate-700 font-medium">{food.cookingMethod}</span>
+                </p>
+              )}
+            </div>
           </div>
+
+          {lynaProduct && (
+            <div
+              data-testid="explorer-lyna-guidance"
+              className="rounded-xl bg-[#176B57]/5 border border-[#176B57]/20 px-3.5 py-2.5 text-xs text-slate-700 space-y-1"
+            >
+              <p>
+                <strong className="text-[#176B57]">Liều dùng &amp; độ tuổi áp dụng:</strong>{' '}
+                {lynaProduct.dailyRecommendedText}
+              </p>
+              <p>
+                <strong className="text-slate-800">Hướng dẫn sử dụng:</strong>{' '}
+                {lynaProduct.usageInstructions.join(' ')}
+              </p>
+              {lynaProduct.allergenSummary && (
+                <p>
+                  <strong className="text-[#9a4635]">Lưu ý dị ứng:</strong>{' '}
+                  {lynaProduct.allergenSummary}
+                </p>
+              )}
+              <p className="text-[11px] text-slate-500 italic">{lynaProduct.disclaimer}</p>
+            </div>
+          )}
 
           {(basisFootnote || limitNote || hasMissingCoreNutrients || hasEstimatedMicronutrients) && (
             <div className="rounded-xl bg-[#faefdc]/60 border border-[#E5AD52]/40 px-3 py-2 text-[11.5px] text-[#7a500d] flex items-start gap-2">
