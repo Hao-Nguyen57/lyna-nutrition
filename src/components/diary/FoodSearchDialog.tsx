@@ -4,6 +4,7 @@ import {
   ChefHat,
   Clock,
   Edit3,
+  Package,
   Plus,
   PlusCircle,
   Search,
@@ -13,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { FOOD_CATEGORIES_V2, getCategoryLabelV2 } from '../../data/foodCategoriesV2';
+import { LYNA_PRODUCTS } from '../../data/lynaProducts';
 import {
   FOOD_STATE_LABELS,
   FOOD_STATE_PILL_BG,
@@ -30,6 +32,11 @@ import {
 } from '../../lib/diary/portionMath';
 import { buildCustomRecipe } from '../../lib/diary/recipeBuilder';
 import { searchFoods } from '../../lib/diary/search';
+import {
+  evaluateLynaProductSuitability,
+  resolveDailyLynaAllowance,
+  searchLynaProducts,
+} from '../../lib/lyna/lynaProductEngine';
 import { passesStrictRecipeSafety } from '../../lib/planner/allergySafety';
 import {
   CustomRecipe,
@@ -39,6 +46,8 @@ import {
   UserFoodPreferences,
 } from '../../types/diary';
 import { Food, FoodCategoryV2, FoodState } from '../../types/food';
+import { LynaProduct, LynaProductId } from '../../types/lynaProduct';
+import { UserProfile } from '../../types/user';
 import { MicronutrientId } from '../../types/micronutrients';
 import { MICRONUTRIENT_DEFINITIONS } from '../../data/micronutrientDefinitions';
 import { MEAL_TYPE_LABELS } from '../../lib/diary/diaryEngine';
@@ -51,6 +60,12 @@ interface FoodSearchDialogProps {
   favoriteFoodIds: string[];
   recentFoodIds: string[];
   preferences?: Pick<UserFoodPreferences, 'dietaryPreferences' | 'excludedFoodIds'> | null;
+  /** Official Lyna products searchable in Diary add-food dialog (always routed via Lyna preview & limit flow) */
+  lynaProducts?: readonly LynaProduct[];
+  profile?: UserProfile;
+  combinedUsedTodayByProductId?: Partial<Record<LynaProductId, number>>;
+  combinedUsedInMealByProductId?: Partial<Record<LynaProductId, number>> | null;
+  onSelectLynaProduct?: (product: LynaProduct, mealType: MealTypeId) => void;
   onClose: () => void;
   onToggleFavorite: (foodId: string) => void;
   onAddFood: (params: {
@@ -77,6 +92,11 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
   favoriteFoodIds,
   recentFoodIds,
   preferences = null,
+  lynaProducts = LYNA_PRODUCTS,
+  profile,
+  combinedUsedTodayByProductId,
+  combinedUsedInMealByProductId,
+  onSelectLynaProduct,
   onClose,
   onToggleFavorite,
   onAddFood,
@@ -161,6 +181,17 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
       }).slice(0, 40),
     [safeFoods, query, categoryFilter, stateFilter, favoriteFoodIds, recentFoodIds, onlyFavs]
   );
+
+  // Search official Lyna products via the shared Vietnamese/code search engine whenever user types a query
+  const lynaSearchResults = useMemo(() => {
+    if (!query.trim() || onlyFavs) return [];
+    if (categoryFilter !== 'all' && categoryFilter !== 'packaged_foods') return [];
+    if (stateFilter !== 'all' && stateFilter !== 'ready') return [];
+    return searchLynaProducts(
+      lynaProducts.filter((p) => p.visible),
+      query
+    );
+  }, [lynaProducts, query, onlyFavs, categoryFilter, stateFilter]);
 
   const recentFoods = useMemo(
     () =>
@@ -529,6 +560,7 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
+                    data-testid="diary-search-input"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Tìm có dấu hoặc không dấu (vd: com tam, pho bo, uc ga...)"
@@ -750,29 +782,147 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
 
               {/* Search Results List */}
               {!selectedFood && (
-                <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
-                  {searchResults.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-slate-500">
-                      Không tìm thấy thực phẩm phù hợp. Bạn có thể chuyển sang tab{' '}
-                      <button
-                        type="button"
-                        onClick={() => setTab('manual')}
-                        className="text-[#176B57] font-semibold underline"
-                      >
-                        Nhập thủ công
-                      </button>
-                      .
+                <div className="space-y-3">
+                  {/* Matched Official Lyna Products — ALWAYS routed through LynaProductPreviewModal controls */}
+                  {lynaSearchResults.length > 0 && (
+                    <div
+                      data-testid="diary-search-lyna-section"
+                      className="rounded-2xl border border-[#176B57]/35 bg-[#F3F8F6]/80 overflow-hidden"
+                    >
+                      <div className="px-3.5 py-2 bg-[#176B57]/10 border-b border-[#176B57]/15 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#176B57]">
+                          <Package className="w-3.5 h-3.5" />
+                          Sản phẩm Lyna ({lynaSearchResults.length})
+                        </span>
+                        <span className="text-[10.5px] text-slate-600">
+                          Kiểm tra độ tuổi, dị ứng &amp; giới hạn liều trước khi ghi
+                        </span>
+                      </div>
+                      <div className="divide-y divide-[#176B57]/10">
+                        {lynaSearchResults.map((prod) => {
+                          const effectiveAge = profile?.age ?? 25;
+                          const usedToday = combinedUsedTodayByProductId?.[prod.id] ?? 0;
+                          const usedInMeal = combinedUsedInMealByProductId?.[prod.id] ?? 0;
+                          const allowance = resolveDailyLynaAllowance(
+                            prod,
+                            effectiveAge,
+                            usedToday,
+                            usedInMeal
+                          );
+                          const suitability = profile
+                            ? evaluateLynaProductSuitability(
+                                prod,
+                                profile,
+                                preferences
+                                  ? {
+                                      dietaryPreferences: preferences.dietaryPreferences,
+                                      excludedFoodIds: preferences.excludedFoodIds,
+                                    }
+                                  : null
+                              )
+                            : null;
+                          const hasAllergyConflict = Boolean(
+                            suitability &&
+                              (suitability.blockedByVerifiedAllergy || suitability.isExcluded)
+                          );
+                          const maxAllowedInMealNow = Math.max(
+                            0,
+                            Math.round(
+                              Math.min(allowance.remainingInMealServings, allowance.remainingServings) * 100
+                            ) / 100
+                          );
+                          const statusLine = hasAllergyConflict
+                            ? suitability?.reasons[0] ?? 'Không phù hợp bộ lọc dị ứng/chế độ ăn hiện tại.'
+                            : !allowance.eligibleByAge
+                            ? allowance.doseDescription
+                            : allowance.isDailyMaxReached
+                            ? `Đã đủ ${allowance.usedTodayServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort}/ngày`
+                            : allowance.isMealMaxReached
+                            ? `Đã đủ ${allowance.usedInMealServings.toLocaleString('vi-VN')}/${allowance.perDoseServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} ở ${MEAL_TYPE_LABELS[targetMealType]} · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} cho bữa khác`
+                            : `Còn ${maxAllowedInMealNow.toLocaleString('vi-VN')}/${allowance.perDoseServings.toLocaleString('vi-VN')} ${prod.servingUnitShort} cho bữa này · Còn ${allowance.remainingServings.toLocaleString('vi-VN')}/${allowance.maxDailyServings.toLocaleString('vi-VN')} ${prod.servingUnitShort}/ngày`;
+
+                          return (
+                            <div
+                              key={prod.id}
+                              data-testid={`diary-search-lyna-item-${prod.id}`}
+                              className="p-3 flex items-center justify-between gap-3 bg-white/70 hover:bg-white transition-colors"
+                            >
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                {prod.imageUrl && (
+                                  <img
+                                    src={prod.imageUrl}
+                                    alt={prod.shortName}
+                                    className="w-10 h-10 rounded-lg object-cover border border-[#176B57]/20 bg-white shrink-0"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="px-1.5 py-0.5 rounded bg-[#176B57] text-white text-[10px] font-semibold">
+                                      Sản phẩm Lyna
+                                    </span>
+                                    <p className="text-sm font-bold text-slate-900 truncate">
+                                      {prod.name}
+                                    </p>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 mt-0.5">
+                                    {prod.brand} · Đơn vị: {prod.servingUnitShort} · Mã:{' '}
+                                    <code>{prod.id}</code>
+                                  </p>
+                                  <p
+                                    className={`text-[11px] mt-0.5 font-medium ${
+                                      hasAllergyConflict || !allowance.eligibleByAge
+                                        ? 'text-[#9a4635]'
+                                        : 'text-[#176B57]'
+                                    }`}
+                                  >
+                                    {statusLine}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                data-testid={`diary-search-lyna-select-${prod.id}`}
+                                disabled={!onSelectLynaProduct}
+                                onClick={() => {
+                                  if (!onSelectLynaProduct) return;
+                                  onClose();
+                                  onSelectLynaProduct(prod, targetMealType);
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                Xem &amp; Thêm
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  ) : (
-                    searchResults.map((food) => {
-                      const isFav = favoriteFoodIds.includes(food.id);
-                      return (
-                        <div
-                          key={food.id}
-                          className="p-3 hover:bg-[#F3F6F5] flex items-center justify-between gap-3"
-                        >
+                  )}
+
+                  {(searchResults.length > 0 || lynaSearchResults.length === 0) && (
+                    <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+                      {searchResults.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-500">
+                          Không tìm thấy thực phẩm phù hợp. Bạn có thể chuyển sang tab{' '}
                           <button
                             type="button"
+                            onClick={() => setTab('manual')}
+                            className="text-[#176B57] font-semibold underline"
+                          >
+                            Nhập thủ công
+                          </button>
+                          .
+                        </div>
+                      ) : (
+                        searchResults.map((food) => {
+                          const isFav = favoriteFoodIds.includes(food.id);
+                          return (
+                            <div
+                              key={food.id}
+                              className="p-3 hover:bg-[#F3F6F5] flex items-center justify-between gap-3"
+                            >
+                              <button
+                                type="button"
                             onClick={() => handleSelectFood(food)}
                             className="flex-1 text-left min-w-0"
                           >
@@ -829,9 +979,11 @@ export const FoodSearchDialog: React.FC<FoodSearchDialogProps> = ({
                               <Plus className="w-4 h-4" />
                             </button>
                           </div>
-                        </div>
-                      );
-                    })
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
                   )}
                 </div>
               )}

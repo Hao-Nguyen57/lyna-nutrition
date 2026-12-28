@@ -3,10 +3,16 @@ import {
   getFoodMicronutrientProfile,
   resolveFoodNutrientSourceMeta,
 } from '../../data/foodMicronutrientsV3';
+import { getLynaProductById, isLynaProductId } from '../../data/lynaProducts';
 import { MICRONUTRIENT_DEFINITIONS } from '../../data/micronutrientDefinitions';
 import { searchFoods } from '../diary/search';
+import {
+  calculateLynaProductForServings,
+  lynaProductToSearchFood,
+} from '../lyna/lynaProductEngine';
 import { CustomRecipe } from '../../types/diary';
 import { Food, FoodPortion, FoodState } from '../../types/food';
+import { LynaProduct } from '../../types/lynaProduct';
 import {
   formatFoodSourceCitation,
   formatMicronutrientSourceLabel,
@@ -110,6 +116,8 @@ export interface FoodNutritionDetail {
     tone: 'official' | 'mixed' | 'estimated' | 'warning' | 'custom';
   } | null;
   referencePortions: FoodPortion[];
+  /** Populated when the selected Explorer item is an official Lyna product */
+  lynaProduct?: LynaProduct | null;
 }
 
 /**
@@ -234,9 +242,22 @@ export function customRecipeToExplorerFood(recipe: CustomRecipe): Food {
  * Merges standard/custom foods with saved custom recipes into a deduplicated list
  * without mutating the original arrays.
  */
-export function mergeExplorerFoods(foods: Food[], customRecipes: CustomRecipe[] = []): Food[] {
+export function mergeExplorerFoods(
+  foods: Food[],
+  customRecipes: CustomRecipe[] = [],
+  lynaProducts: readonly LynaProduct[] = []
+): Food[] {
   const seen = new Set<string>();
   const merged: Food[] = [];
+
+  for (const product of lynaProducts) {
+    if (!product.visible) continue;
+    const lynaFood = lynaProductToSearchFood(product);
+    if (!seen.has(lynaFood.id)) {
+      seen.add(lynaFood.id);
+      merged.push(lynaFood);
+    }
+  }
 
   for (const recipe of customRecipes) {
     const recipeFood = customRecipeToExplorerFood(recipe);
@@ -334,6 +355,209 @@ export function filterAndSortExplorerFoods(
  * - Preserves exact original calculation basis (100 g edible portion vs 1 serving VDD) without fabricating conversions.
  */
 export function buildFoodNutritionDetail(food: Food): FoodNutritionDetail {
+  const lynaProduct = isLynaProductId(food.id) ? getLynaProductById(food.id) ?? null : null;
+  if (lynaProduct) {
+    const displayServings =
+      lynaProduct.id === 'lyna-ultra-colostrum' ? 1 : lynaProduct.defaultServings;
+    const calc = calculateLynaProductForServings(lynaProduct, displayServings);
+    const labelSource = `Nhãn chính thức ${lynaProduct.brand}`;
+    const basisShortLabel =
+      lynaProduct.id === 'lyna-ultra-colostrum'
+        ? `1 muỗng (${lynaProduct.gramsPerServingUnit ?? 10} g)`
+        : `${displayServings} ${lynaProduct.servingUnitShort}`;
+    const basisFullLabel =
+      lynaProduct.id === 'lyna-ultra-colostrum'
+        ? `1 muỗng (${lynaProduct.gramsPerServingUnit ?? 10} g bột) — quy đổi tuyến tính từ nhãn 16 g`
+        : `${displayServings} ${lynaProduct.servingUnitShort} (1 khẩu phần nhãn chính thức)`;
+
+    const n = calc.nutrients;
+    const energyValue =
+      lynaProduct.perServingUnit.energyKcal !== null && isRecordedNumber(n.energyKcal)
+        ? n.energyKcal
+        : null;
+    const missingCoreNutrients: string[] = [];
+    if (energyValue === null) missingCoreNutrients.push('Năng lượng');
+    if (!isRecordedNumber(n.proteinG)) missingCoreNutrients.push('Chất đạm');
+    if (!isRecordedNumber(n.carbohydrateG)) missingCoreNutrients.push('Carbohydrate');
+    if (!isRecordedNumber(n.fatG)) missingCoreNutrients.push('Chất béo');
+    if (!isRecordedNumber(n.fiberG)) missingCoreNutrients.push('Chất xơ');
+
+    const primaryMacros: ExplorerNutrientRow[] = [
+      {
+        id: 'proteinG',
+        label: 'Chất đạm (Protein)',
+        value: isRecordedNumber(n.proteinG) ? n.proteinG : null,
+        formattedValue: formatExplorerNumber(n.proteinG),
+        unit: 'g',
+        sourceLabel: isRecordedNumber(n.proteinG) ? labelSource : undefined,
+        dataOriginKind: isRecordedNumber(n.proteinG) ? 'official' : undefined,
+      },
+      {
+        id: 'carbohydrateG',
+        label: 'Carbohydrate / Bột đường',
+        value: isRecordedNumber(n.carbohydrateG) ? n.carbohydrateG : null,
+        formattedValue: formatExplorerNumber(n.carbohydrateG),
+        unit: 'g',
+        sourceLabel: isRecordedNumber(n.carbohydrateG) ? labelSource : undefined,
+        dataOriginKind: isRecordedNumber(n.carbohydrateG) ? 'official' : undefined,
+      },
+      {
+        id: 'fatG',
+        label: 'Chất béo (Lipid)',
+        value: isRecordedNumber(n.fatG) ? n.fatG : null,
+        formattedValue: formatExplorerNumber(n.fatG),
+        unit: 'g',
+        sourceLabel: isRecordedNumber(n.fatG) ? labelSource : undefined,
+        dataOriginKind: isRecordedNumber(n.fatG) ? 'official' : undefined,
+      },
+      {
+        id: 'fiberG',
+        label: 'Chất xơ',
+        value: isRecordedNumber(n.fiberG) ? n.fiberG : null,
+        formattedValue: formatExplorerNumber(n.fiberG),
+        unit: 'g',
+        sourceLabel: isRecordedNumber(n.fiberG) ? labelSource : undefined,
+        dataOriginKind: isRecordedNumber(n.fiberG) ? 'official' : undefined,
+      },
+    ];
+
+    const vitamins: ExplorerNutrientRow[] = [];
+    const minerals: ExplorerNutrientRow[] = [];
+    const otherItems: ExplorerNutrientRow[] = [];
+
+    for (const def of MICRONUTRIENT_DEFINITIONS) {
+      const val = calc.micronutrientsSnapshot[def.id]?.amount;
+      if (!isRecordedNumber(val)) continue;
+      const row: ExplorerNutrientRow = {
+        id: def.id,
+        label: def.labelVi,
+        value: val,
+        formattedValue: formatExplorerNumber(val),
+        unit: def.unit,
+        sourceLabel: labelSource,
+        isEstimated: false,
+        dataOriginKind: 'official',
+      };
+      if (def.group === 'vitamin') vitamins.push(row);
+      else minerals.push(row);
+    }
+
+    if (isRecordedNumber(calc.fattyAcids.totalOmega3Mg)) {
+      otherItems.push({
+        id: 'omega3Mg',
+        label: 'Omega-3 tổng',
+        value: calc.fattyAcids.totalOmega3Mg,
+        formattedValue: formatExplorerNumber(calc.fattyAcids.totalOmega3Mg),
+        unit: 'mg',
+        sourceLabel: labelSource,
+        dataOriginKind: 'official',
+      });
+    }
+    if (isRecordedNumber(calc.fattyAcids.dhaPlusEpaMg)) {
+      otherItems.push({
+        id: 'dhaPlusEpaMg',
+        label: 'DHA + EPA',
+        value: calc.fattyAcids.dhaPlusEpaMg,
+        formattedValue: formatExplorerNumber(calc.fattyAcids.dhaPlusEpaMg),
+        unit: 'mg',
+        sourceLabel: labelSource,
+        dataOriginKind: 'official',
+      });
+    }
+    if (isRecordedNumber(calc.fattyAcids.epaMg)) {
+      otherItems.push({
+        id: 'epaMg',
+        label: 'EPA',
+        value: calc.fattyAcids.epaMg,
+        formattedValue: formatExplorerNumber(calc.fattyAcids.epaMg),
+        unit: 'mg',
+        sourceLabel: labelSource,
+        dataOriginKind: 'official',
+      });
+    }
+    if (isRecordedNumber(calc.fattyAcids.dhaMg)) {
+      otherItems.push({
+        id: 'dhaMg',
+        label: 'DHA',
+        value: calc.fattyAcids.dhaMg,
+        formattedValue: formatExplorerNumber(calc.fattyAcids.dhaMg),
+        unit: 'mg',
+        sourceLabel: labelSource,
+        dataOriginKind: 'official',
+      });
+    }
+    for (const bio of calc.bioactiveHighlights) {
+      if (!isRecordedNumber(bio.amount)) continue;
+      otherItems.push({
+        id: `bio_${bio.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        label: bio.name,
+        value: bio.amount,
+        formattedValue: formatExplorerNumber(bio.amount),
+        unit: bio.unit,
+        sourceLabel: labelSource,
+        dataOriginKind: 'official',
+      });
+    }
+    if (isRecordedNumber(n.totalSugarG)) {
+      otherItems.push({
+        id: 'totalSugarG',
+        label: 'Đường tổng số',
+        value: n.totalSugarG,
+        formattedValue: formatExplorerNumber(n.totalSugarG),
+        unit: 'g',
+        sourceLabel: labelSource,
+        dataOriginKind: 'official',
+      });
+    }
+
+    const optionalGroups: ExplorerNutrientGroup[] = [];
+    if (vitamins.length > 0) optionalGroups.push({ id: 'vitamins', title: 'Vitamin', items: vitamins });
+    if (minerals.length > 0) optionalGroups.push({ id: 'minerals', title: 'Khoáng chất', items: minerals });
+    if (otherItems.length > 0) {
+      optionalGroups.push({
+        id: 'other',
+        title:
+          lynaProduct.productRole === 'omega3_supplement'
+            ? 'Axit béo thiết yếu & Hoạt chất'
+            : 'Thành phần khác & Hoạt chất',
+        items: otherItems,
+      });
+    }
+
+    return {
+      food,
+      categoryLabel: 'Sản phẩm Lyna',
+      preparationStateLabel: FOOD_STATE_LABELS[food.preparationState],
+      basisShortLabel,
+      basisFullLabel,
+      basisFootnote: lynaProduct.servingBasisLabel,
+      energy: {
+        value: energyValue,
+        formattedValue: formatExplorerNumber(energyValue),
+        unit: 'kcal',
+      },
+      primaryMacros,
+      optionalGroups,
+      hasAnyDetailedNutrients: optionalGroups.length > 0,
+      hasIncompleteMacros: hasIncompleteMacros(food),
+      missingCoreNutrients,
+      hasMissingCoreNutrients: missingCoreNutrients.length > 0,
+      estimatedMicronutrientCount: 0,
+      hasEstimatedMicronutrients: false,
+      foodSourceCitation: labelSource,
+      micronutrientSourceCitations: [labelSource],
+      hasMixedNutrientSources: false,
+      profileNote: lynaProduct.verificationSummary,
+      limitNote: lynaProduct.dailyRecommendedText,
+      verificationBadge: {
+        label: 'Sản phẩm Lyna chính thức',
+        tone: 'official',
+      },
+      referencePortions: [],
+      lynaProduct,
+    };
+  }
+
   const n = food.nutrientsPer100g;
   const isCustomFood = Boolean(food.isCustom || food.verificationStatus === 'user_custom');
   const isCustomRecipe = isCustomFood && food.verificationStatus === 'recipe_calculated';

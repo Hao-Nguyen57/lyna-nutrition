@@ -388,6 +388,19 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
     [lynaPickerMeal, selectedDate, activeDiary, mealPlanDayForDate]
   );
 
+  const combinedUsedInDialogMeal = useMemo(
+    () =>
+      dialogOpen
+        ? getCombinedUsedInMealByProductId({
+            date: selectedDate,
+            mealType: targetMeal,
+            diary: activeDiary,
+            mealPlanDay: mealPlanDayForDate,
+          })
+        : null,
+    [dialogOpen, targetMeal, selectedDate, activeDiary, mealPlanDayForDate]
+  );
+
   const lynaAgeExceedances = useMemo(
     () =>
       detectLynaAgeLimitExceedances({
@@ -1063,6 +1076,26 @@ export const FoodDiaryPage: React.FC<FoodDiaryPageProps> = ({
         favoriteFoodIds={preferences.favoriteFoodIds}
         recentFoodIds={preferences.recentFoodIds}
         preferences={preferences}
+        lynaProducts={LYNA_PRODUCTS}
+        profile={profile}
+        combinedUsedTodayByProductId={combinedUsedTodayByProductId}
+        combinedUsedInMealByProductId={combinedUsedInDialogMeal}
+        onSelectLynaProduct={(prod, mealType) => {
+          setDialogOpen(false);
+          const usedToday = combinedUsedTodayByProductId[prod.id] ?? 0;
+          const usedInMeal = combinedUsedInDialogMeal?.[prod.id] ?? 0;
+          const allowance = resolveDailyLynaAllowance(
+            prod,
+            profile.age,
+            usedToday,
+            usedInMeal
+          );
+          setLynaPreviewTarget({
+            product: prod,
+            mealType,
+            initialServings: allowance.suggestedServingsForNextMeal,
+          });
+        }}
         onClose={() => setDialogOpen(false)}
         onToggleFavorite={onToggleFavorite}
         onAddFood={onAddFood}

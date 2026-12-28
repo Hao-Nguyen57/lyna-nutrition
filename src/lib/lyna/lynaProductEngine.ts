@@ -7,7 +7,8 @@ import {
   MICRONUTRIENT_DEFINITIONS,
 } from '../../data/micronutrientDefinitions';
 import { DailyDiary, EntryMethod, MealItem, MealTypeId, UserFoodPreferences } from '../../types/diary';
-import { NutrientValues } from '../../types/food';
+import { Food, NutrientValues } from '../../types/food';
+import { searchFoods } from '../diary/search';
 import {
   CombinedDailyLynaUsage,
   DailyFattyAcidsSummary,
@@ -1691,4 +1692,121 @@ export function detectLynaAgeLimitExceedances(params: {
   }
 
   return exceedances;
+}
+
+const LYNA_PRODUCT_SEARCH_ALIASES: Record<LynaProductId, readonly string[]> = {
+  'lyna-ultra-colostrum': [
+    'Ultra Colostrum',
+    'Sữa non Ultra Colostrum',
+    'Sua non',
+    'Lyna Ultra Colostrum',
+    'Dr. Nurtures',
+    'Colostrum',
+    'lyna-ultra-colostrum',
+  ],
+  'lyna-nordic-seal-omega3-s2': [
+    'S2',
+    'Omega 3 S2',
+    'Omega-3 S2',
+    'Norsel S2',
+    'Norsel Omega 3 S2',
+    'Nordic Seal S2',
+    'Lyna S2',
+    'Lyna Omega-3 S2',
+    'lyna-nordic-seal-omega3-s2',
+  ],
+  'lyna-nordic-seal-omega3-s3': [
+    'S3',
+    'Omega 3 S3',
+    'Omega-3 S3',
+    'Norsel S3',
+    'Norsel Omega 3 S3',
+    'Nordic Seal S3',
+    'Lyna S3',
+    'Lyna Omega-3 S3',
+    'lyna-nordic-seal-omega3-s3',
+  ],
+};
+
+/**
+ * Builds a read-only `Food` view model for a verified Lyna product so Tra cứu thực phẩm
+ * and unified search share the exact same `searchFoods()` engine without mutating `FOOD_DATABASE_V2`.
+ *
+ * Basis displayed in Explorer:
+ * - Ultra Colostrum: 1 muỗng (10 g bột), scaled linearly from official 16 g label basis.
+ * - Nordic Seal Omega-3 S2 & S3: 2 viên (1 khẩu phần nhãn chính thức); undeclared energy/macros remain null.
+ */
+export function lynaProductToSearchFood(product: LynaProduct): Food {
+  const displayServings = product.id === 'lyna-ultra-colostrum' ? 1 : product.defaultServings;
+  const calc = calculateLynaProductForServings(product, displayServings);
+  const perServingLabel =
+    product.id === 'lyna-ultra-colostrum'
+      ? `1 muỗng (${product.gramsPerServingUnit ?? 10} g bột)`
+      : `${displayServings} ${product.servingUnitShort} (khẩu phần nhãn)`;
+
+  const customMicros: Partial<Record<MicronutrientId, number | null>> = {};
+  for (const [k, v] of Object.entries(calc.micronutrientsSnapshot)) {
+    if (v && typeof v.amount === 'number' && Number.isFinite(v.amount)) {
+      customMicros[k as MicronutrientId] = v.amount;
+    }
+  }
+
+  return {
+    id: product.id,
+    name: product.name,
+    englishName: product.shortName,
+    aliases: [
+      ...(LYNA_PRODUCT_SEARCH_ALIASES[product.id] ?? []),
+      product.productLine,
+      product.brand,
+      product.id,
+    ],
+    category: 'packaged_foods',
+    preparationState: 'ready',
+    servingOnly: true,
+    nutrientsPer100g: {
+      energyKcal: calc.nutrients.energyKcal,
+      proteinG: calc.nutrients.proteinG,
+      carbohydrateG: calc.nutrients.carbohydrateG,
+      fatG: calc.nutrients.fatG,
+      fiberG: calc.nutrients.fiberG,
+      totalSugarG: calc.nutrients.totalSugarG,
+      sodiumMg: calc.nutrients.sodiumMg,
+    },
+    portions: [
+      {
+        id: `lyna-serving-${product.id}`,
+        label: perServingLabel,
+        quantity: displayServings,
+        weightG: calc.internalWeightG,
+        source: `Nhãn sản phẩm ${product.brand}`,
+        isEstimated: false,
+      },
+    ],
+    source: `Sản phẩm chính thức Lyna · ${product.brand}`,
+    dataVersion: product.dataVersion,
+    verificationStatus: 'official',
+    limitNote: product.dailyRecommendedText,
+    isCustom: false,
+    customMicronutrientsPer100g:
+      Object.keys(customMicros).length > 0 ? customMicros : undefined,
+    customWaterGPer100g: null,
+  };
+}
+
+/**
+ * Searches Lyna products using the exact same word-boundary & Vietnamese diacritic
+ * `searchFoods()` engine used by Food Nutrition Explorer and Food Diary.
+ */
+export function searchLynaProducts(
+  products: readonly LynaProduct[],
+  query: string
+): LynaProduct[] {
+  if (!query.trim() || products.length === 0) return [];
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const searchableFoods = products.map(lynaProductToSearchFood);
+  const hits = searchFoods(searchableFoods, { query });
+  return hits
+    .map((f) => productById.get(f.id as LynaProductId))
+    .filter((p): p is LynaProduct => Boolean(p));
 }
