@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { APP_VERSION_TAG } from '../config/appVersion';
 import { BmiScaleBar } from '../components/dashboard/BmiScaleBar';
 import { OverviewPdfPreviewModal } from '../components/dashboard/OverviewPdfPreviewModal';
 import { LYNA_PRODUCT_MAP } from '../data/lynaProducts';
@@ -315,7 +316,7 @@ describe('v0.5.3 P0 – Pediatric BMI-for-age (VDD QĐ 3777/QĐ-BYT & WHO 2006/2
     );
 
     for (const html of [printHtml, previewHtml]) {
-      expect(html).toContain('LYNA NUTRITION v0.5.3');
+      expect(html).toContain(`LYNA NUTRITION ${APP_VERSION_TAG}`);
       expect(html).toContain('17.8');
       expect(html).toContain('Bình thường');
       expect(html).toContain('144 tháng');
@@ -340,7 +341,7 @@ describe('v0.5.3 P0 – Pediatric BMI-for-age (VDD QĐ 3777/QĐ-BYT & WHO 2006/2
       dailyPortions: portions,
     });
     const copyText = buildNutritionSummaryText(BASE_PROFILE, plan12, portions, meals);
-    expect(copyText.split('\n')[0]).toBe('=== LYNA NUTRITION v0.5.3 ===');
+    expect(copyText.split('\n')[0]).toBe(`=== LYNA NUTRITION ${APP_VERSION_TAG} ===`);
     expect(copyText).toContain('17.8 kg/m² — Bình thường');
     expect(copyText).toContain('144 tháng');
     expect(copyText).toContain('3777/QĐ-BYT');

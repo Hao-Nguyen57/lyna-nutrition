@@ -1,36 +1,37 @@
-# LYNA NUTRITION v0.4
+# LYNA NUTRITION v0.6.0
 
-Web App tương tác bằng tiếng Việt giúp người trưởng thành khỏe mạnh đánh giá thể trạng, tính nhu cầu dinh dưỡng cá nhân, lập thực đơn 7 ngày thông minh, ghi nhật ký ăn uống & nước uống hằng ngày, theo dõi Macro & 24 vi chất dinh dưỡng, phân bổ lại bữa ăn thông minh và đề xuất thực phẩm phù hợp có truy xuất nguồn gốc khoa học.
+Web App tương tác bằng tiếng Việt giúp người dùng cá nhân và tư vấn viên dinh dưỡng đánh giá thể trạng (BMI người lớn & BMI trẻ em theo VDD QĐ 3777/QĐ-BYT & WHO), tính nhu cầu dinh dưỡng (REE/TDEE/Macro), lập thực đơn thông minh 7/14/30 ngày, ghi nhật ký ăn uống & nước uống, theo dõi 24 vi chất & axit béo thiết yếu, tích hợp 3 sản phẩm Lyna và quản lý nhiều hồ sơ khách hàng trực tuyến với phân quyền bảo mật RLS.
 
 Dự án thuộc hệ sinh thái chăm sóc sức khỏe khách hàng của **Lyna Pharmtech**.
 
-## Tính năng chính
+## Tính năng nổi bật
 
-### Nền tảng v0.1 (Đánh giá & Lập kế hoạch)
-- **Hồ sơ cá nhân & Sàng lọc an toàn**: Nhập thông tin nhân trắc, 5 mức độ vận động kèm ví dụ, 5 mục tiêu dinh dưỡng, lọc chế độ ăn/dị ứng và cờ sàng lọc an toàn (tuổi, thai kỳ, cho con bú, bệnh lý, hạn chế dịch/điện giải).
-- **Nutrition Engine độc lập**: Tính BMI (WHO Quốc tế & ngưỡng châu Á WHO 2004), REE (Mifflin–St Jeor 1990), TDEE, năng lượng mục tiêu, cá nhân hóa Macro theo hệ số 4–4–9, chất xơ, đường tự do, natri/muối.
-- **Khẩu phần ăn & Phân bổ 3–6 bữa**: Quy đổi thực phẩm tham khảo, thay thế món tương đương, tùy chỉnh tỷ lệ bữa ăn (tổng 100%).
+### Nâng cấp v0.6.0 – User Accounts & Customer Management
+- **Xác thực Supabase Auth & Chế độ khách (`AuthContext`, `AuthModal`, `AccountSettingsModal`)**:
+  - Đăng ký (Họ tên, Email, Mật khẩu, bắt buộc đồng ý Điều khoản sử dụng & Chính sách bảo mật lưu version), xác thực email (kèm gửi lại email xác thực), đăng nhập/đăng xuất, quên & đặt lại mật khẩu, đổi mật khẩu, chỉnh sửa thông tin tài khoản, và yêu cầu xóa tài khoản.
+  - **Bảo toàn hoàn toàn Chế độ khách**: người dùng chưa đăng nhập vẫn sử dụng đầy đủ công cụ dinh dưỡng lưu cục bộ trên trình duyệt; chỉ yêu cầu đăng nhập khi mở **Khách hàng của tôi** và đồng bộ trực tuyến.
+  - Tự động xóa bộ nhớ phiên tạm của tài khoản khi đăng xuất mà không ảnh hưởng dữ liệu Chế độ khách.
+- **Module Khách hàng của tôi (`CustomersPage`, `CustomerFormModal`, `CustomerNotesModal`)**:
+  - Tạo nhiều hồ sơ khách hàng độc lập và hồ sơ dinh dưỡng cho chính mình; cấp mã khách hàng tự động theo từng chủ tài khoản (`KH-0001`, `KH-0002`...).
+  - Tìm kiếm, lọc trạng thái, sắp xếp, chỉnh sửa, ghi chú tư vấn (`customer_notes`), lưu trữ, khôi phục và xóa vĩnh viễn có xác nhận.
+  - Chuyển đổi nhanh khách hàng ở thanh tiêu đề kèm thanh nhận diện cố định khách hàng đang thao tác, kiểm soát đồng bộ bất đồng bộ theo `epoch` và React key cô lập hoàn toàn trạng thái giữa các hồ sơ.
+- **Database 12 bảng & Bảo mật RLS (`supabase/migrations/`)**:
+  - 12 bảng chuẩn hóa (`profiles`, `customers`, `customer_profiles`, `body_measurements`, `nutrition_goals`, `food_diary_entries`, `hydration_logs`, `meal_plans`, `meal_plan_items`, `product_logs`, `customer_notes`, `consent_records`) có version-controlled SQL migrations.
+  - Bật RLS 100%, thu hồi quyền `anon`/`PUBLIC`, áp dụng `(select auth.uid())` cho toàn bộ thao tác CRUD và trigger chống thay đổi trái phép `owner_id`, `customer_id`, `meal_plan_id`, `default_customer_id`.
+- **Chuyển dữ liệu LocalStorage & JSON (`localToCloudMigration.ts`, `LocalMigrationModal`)**:
+  - Tự động phát hiện dữ liệu cục bộ, cho phép tải sao lưu JSON trước khi chuyển, hỏi xác nhận, chọn tạo mới hoặc gộp vào khách hàng hiện có với kiểm tra trùng lặp, hỗ trợ nhập từ tệp JSON khi đổi trình duyệt/domain, không tự xóa dữ liệu cũ trên thiết bị.
 
-### Phiên bản v0.2 (Food Diary, Calorie/Macro Tracker & Smart Meal Redistribution)
-- **Nhật ký ăn uống theo ngày**: Ghi nhận món ăn theo từng bữa (múi giờ `Asia/Ho_Chi_Minh`), đánh dấu hoàn thành ngày, sao chép bữa/món, chống nhập ngày tương lai và chống bấm đúp.
-- **Thư viện 114 thực phẩm Việt Nam**: Chia 13 nhóm, tách riêng sống/chín, tìm kiếm có dấu/không dấu/gần đúng, quy đổi khẩu phần thực tế và đơn vị mật độ `ml` có kiểm soát.
-- **Tạo món thủ công & Custom Recipe Builder**: Tạo/sửa/xóa công thức từ nguyên liệu, nhập vi chất tùy chọn (*Người dùng nhập*).
-- **Smart Meal Redistribution**: 4 trạng thái bữa (`Chưa ăn`, `Đang ghi nhận`, `Đã hoàn thành`, `Đã bỏ bữa`), 3 chế độ phân bổ lại (*Tự động cân bằng*, *Ưu tiên bữa chính*, *Phân bổ thủ công*), tách riêng kế hoạch dự kiến và thực ăn.
-- **Lịch sử & Sao lưu**: Biểu đồ 7/14/30 ngày, biểu đồ phân bổ theo bữa, Export/Import JSON và CSV UTF-8 BOM.
+### Các nền tảng trước đó (v0.1 – v0.5.4) được bảo toàn 100%
+- **v0.5.4**: Chuẩn hóa tìm kiếm thực phẩm tiếng Việt có dấu/không dấu chính xác cao và tích hợp tìm kiếm sản phẩm Lyna (S2, S3, Ultra Colostrum) thống nhất giữa Tra cứu và Nhật ký.
+- **v0.5.3**: Food Nutrition Explorer 2 cột (danh sách + chi tiết dinh dưỡng & vi chất), BMI trẻ em/thanh thiếu niên (3–18 tuổi) theo Quyết định 3777/QĐ-BYT & WHO 2006/2007 và REE Schofield trẻ em.
+- **v0.5.2**: Theo dõi axit béo thiết yếu (DHA+EPA, Omega-3, Omega-6) kèm bộ lọc đồng bộ Tổng quan, thang màu vi chất mới, lịch sử cân nặng theo thời điểm và xuất báo cáo PDF Tổng quan cá nhân.
+- **v0.5.0 – v0.5.1**: Tích hợp 3 sản phẩm Lyna (*Ultra Colostrum*, *Nordic Seal Omega-3 S2*, *Nordic Seal Omega-3 S3*), mở rộng thư viện lên 1.300+ thực phẩm/món ăn VDD kèm quản trị nguồn theo từng vi chất và liên kết nước pha sữa non.
+- **v0.1 – v0.4**: Nutrition Engine, Nhật ký ăn uống, Bỏ bữa & Phân bổ lại thông minh, 24 Vi chất & Nước uống, Thực đơn thông minh 7/14/30 ngày, Sao lưu/Khôi phục JSON & Xuất CSV/PDF.
 
-### Nâng cấp v0.3 (Micronutrients & Hydration)
-- **Vitamin & khoáng chất (24 vi chất)**: Dữ liệu trích xuất offline từ **USDA FoodData Central SR Legacy (2018-04, CC0)** cho 101/114 thực phẩm kèm mã bản ghi `FDC:xxxxxx`, đối chiếu theo **FAO/INFOODS v1.2**; mốc tham chiếu **NASEM/IOM DRI** (19–30, 31–50, 51–70, >70 theo giới) và giới hạn **WHO Natri (< 2.000 mg/ngày)**.
-- **Nhật ký Nước uống & Liên kết 1:1**: Ghi nhanh `+150/+250/+500 mL` và đồ uống tùy chỉnh; tách biệt nước lọc, thể tích đồ uống (với mục tiêu cá nhân tùy chọn) và tổng nước ước tính từ đồ uống + thực phẩm (tham chiếu EFSA AI 2.000/2.500 mL); liên kết `hydrationLinkId` 1:1 cho đồ uống có calo đảm bảo không cộng trùng.
-- **Phân tích theo ngày, 7 ngày & 30 ngày**: Hiển thị độ phủ `x/y món`, phân biệt rõ 0 / thiếu dữ liệu / dưới LOQ, trung bình chỉ tính trên ngày hoàn thành đủ dữ liệu, nhóm theo mốc nếu mốc thay đổi trong kỳ.
-- **Gợi ý thực phẩm giàu vi chất**: Lọc chặt dị ứng/chế độ ăn và natri, chặn thêm vào bữa đã bỏ, xem trước chênh lệch trước khi thêm hoặc thay món, giữ nguyên quy tắc phân bổ Macro v0.2.
-- **Trang Nguồn dữ liệu & Ma trận kiểm chứng**: Minh bạch mọi nguồn, độ phủ từng chất trong app và trong [SOURCES.md](./SOURCES.md), [VERIFICATION_MATRIX.md](./VERIFICATION_MATRIX.md).
-
-### Nâng cấp v0.4 – Giai đoạn 1 (Smart Meal Planner – Thực đơn 7 ngày)
-- **Tạo thực đơn 7 ngày (`MealPlannerPage`, `mealPlannerEngine.ts`)**: Tạo kế hoạch 7 ngày liên tiếp theo ngày địa phương (chọn ngày bắt đầu, mặc định hôm nay), sử dụng mục tiêu calo/macro, cấu trúc 3–6 bữa, chế độ ăn & dị ứng hiện có (lọc dị ứng nghiêm ngặt `allergySafety.ts`), chế độ *Ưu tiên đa dạng* hoặc *Cho phép lặp món*, thiết kế dữ liệu mở rộng sẵn cho 14–30 ngày và tách biệt hoàn toàn với Nhật ký (không tự ghi đã ăn khi mới tạo).
-- **Đổi món có xem trước (`SwapPlannedItemModal`)**: Đề xuất món thay thế phù hợp loại bữa, dị ứng và mục tiêu bữa; xem trước chênh lệch Calo/Macro/vi chất của món, bữa và cả ngày trước khi xác nhận; không làm thay đổi bản ghi nhật ký đã ăn hay món khác đã khóa.
-- **Khóa & mở khóa món**: Món đã khóa được giữ nguyên khi tạo lại ngày hoặc 7 ngày, phần mục tiêu còn lại phân bổ cho các món chưa khóa; yêu cầu xác nhận mở khóa trước khi đổi hoặc xóa trực tiếp.
-- **Bỏ & khôi phục bữa ăn trong thực đơn (`SkipPlannedMealModal`)**: Giữ nguyên danh sách món để khôi phục, loại bữa đã bỏ khỏi tổng dự kiến ngày, tái phân bổ lại các bữa còn lại bằng quy tắc & giới hạn trần v0.2 (hiển thị rõ phần calo/macro chưa phân bổ nếu có) và không làm thay đổi bản ghi Nhật ký đã ăn.
-- **Xác nhận món đã ăn vào Nhật ký (`ConfirmEatenModal`)**: Xác nhận từng món hoặc cả bữa với khối lượng thực tế có thể chỉnh sửa; chống trùng tuyệt đối theo `plannedItemId` (khi bấm nhanh, tải lại trang hoặc thử lại sau lỗi bán phần); phát hiện món đã ghi thủ công để chọn liên kết hoặc ghi mới; đồng bộ hai chiều khi xóa bản ghi bên Nhật ký; sao lưu & khôi phục JSON `v4.0.0` tương thích ngược v0.1–v0.3.
+## Tài liệu kỹ thuật & bàn giao v0.6.0
+- Hướng dẫn Database Schema, ER Diagram, Supabase Auth/SMTP/Redirect, Cloudflare & Website Deployment, Backup & Rollback: [`docs/V0.6.0_HANDOFF_GUIDE.md`](./docs/V0.6.0_HANDOFF_GUIDE.md)
+- Báo cáo kiểm thử chức năng & bảo mật RLS: [`docs/V0.6.0_TEST_AND_SECURITY_REPORT.md`](./docs/V0.6.0_TEST_AND_SECURITY_REPORT.md)
+- Nguồn dữ liệu khoa học & Ma trận kiểm chứng: [`SOURCES.md`](./SOURCES.md), [`VERIFICATION_MATRIX.md`](./VERIFICATION_MATRIX.md)
 
 ## Cài đặt và chạy trên máy tính
 
@@ -40,13 +41,18 @@ Yêu cầu: **Node.js >= 18 LTS** và **npm**.
 # 1. Cài đặt thư viện
 npm install
 
-# 2. Chạy môi trường phát triển
+# 2. Cấu hình biến môi trường Supabase (tùy chọn; thiếu biến này app vẫn chạy Chế độ khách cục bộ)
+cp .env.example .env.local
+# Điền VITE_SUPABASE_URL và VITE_SUPABASE_PUBLISHABLE_KEY của môi trường development/staging vào .env.local
+# TUYỆT ĐỐI KHÔNG đưa Secret Key / Service Role Key vào frontend hoặc GitHub.
+
+# 3. Chạy môi trường phát triển
 npm run dev
 
-# 3. Kiểm tra TypeScript & Chạy toàn bộ 85 kiểm thử tự động (v0.1 + v0.2 + v0.3 + v0.4)
-npx tsc --project tsconfig.app.json --noEmit
+# 4. Kiểm tra TypeScript & Chạy toàn bộ kiểm thử tự động
+npx tsc -b --noEmit
 npm test
 
-# 4. Build bản production
+# 5. Build bản production
 npm run build
 ```

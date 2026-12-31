@@ -1,11 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { CloudUpload, Loader2, UserPlus, Users } from 'lucide-react';
+import { AccountSettingsModal } from './components/auth/AccountSettingsModal';
+import { AuthModal } from './components/auth/AuthModal';
 import { SafetyBanner } from './components/common/SafetyBanner';
 import { OverviewPdfPreviewModal } from './components/dashboard/OverviewPdfPreviewModal';
+import {
+  AccountHeaderControls,
+  ActiveCustomerContextBanner,
+} from './components/layout/AccountHeaderControls';
+import { LocalMigrationModal } from './components/migration/LocalMigrationModal';
 import { MacroAdjustModal } from './components/nutrition/MacroAdjustModal';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import {
+  CustomerWorkspaceProvider,
+  useCustomerWorkspace,
+} from './contexts/CustomerWorkspaceContext';
+import { FOOD_DATABASE_V2 } from './data/foodsV2';
 import { useFoodDiary } from './hooks/useFoodDiary';
 import { useNutritionPlan } from './hooks/useNutritionPlan';
 import { useUserProfile } from './hooks/useUserProfile';
 import { DashboardLayout, NavTabId } from './layouts/DashboardLayout';
+import { CustomersPage } from './pages/CustomersPage';
 import { FoodDiaryPage } from './pages/FoodDiaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { KnowledgePage } from './pages/KnowledgePage';
@@ -20,18 +35,42 @@ import {
   copySummaryToClipboard,
   triggerPrintPdf,
 } from './services/exportService';
+import { CustomerWorkspaceBundle } from './types/customer';
 
-const ALWAYS_ALLOWED_TABS: NavTabId[] = ['profile', 'knowledge', 'sources'];
+const ALWAYS_ALLOWED_TABS: NavTabId[] = ['profile', 'knowledge', 'sources', 'customers'];
 const LOGGING_ALLOWED_WHEN_SUPERVISED: NavTabId[] = ['diary', 'micronutrients'];
 
-export function App() {
-  const [activeTab, setActiveTab] = useState<NavTabId>('overview');
+interface NutritionWorkspaceProps {
+  storageMode: 'local' | 'cloud';
+  customerId: string | null;
+  initialBundle?: CustomerWorkspaceBundle;
+  onCloudBundleChange?: (customerId: string, nextBundle: CustomerWorkspaceBundle) => void;
+  activeTab: NavTabId;
+  setActiveTab: (tab: NavTabId) => void;
+  headerAccountSlot: React.ReactNode;
+  topBannerSlot: React.ReactNode;
+}
+
+const NutritionWorkspace: React.FC<NutritionWorkspaceProps> = ({
+  storageMode,
+  customerId,
+  initialBundle,
+  onCloudBundleChange,
+  activeTab,
+  setActiveTab,
+  headerAccountSlot,
+  topBannerSlot,
+}) => {
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
   const [expandDiaryMealRatios, setExpandDiaryMealRatios] = useState<boolean>(false);
   const [plannerFocusDate, setPlannerFocusDate] = useState<string | null>(null);
   const [macroModalOpen, setMacroModalOpen] = useState<boolean>(false);
   const [overviewPdfOpen, setOverviewPdfOpen] = useState<boolean>(false);
-  const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile();
+
+  const { profile, updateProfile, replaceProfile, resetProfile } = useUserProfile({
+    storageMode,
+    initialProfile: initialBundle?.profile,
+  });
   const { plan, portions, mealDistribution } = useNutritionPlan(profile);
   const isClinicalHardBlockCondition =
     profile.specialCondition === 'medical_condition' ||
@@ -41,8 +80,24 @@ export function App() {
     plan.safety.isValidInput &&
     isClinicalHardBlockCondition &&
     LOGGING_ALLOWED_WHEN_SUPERVISED.includes(activeTab);
-  const tabBlocked = hardBlocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && !allowSupervisedLogging;
-  const diaryState = useFoodDiary(profile, plan, hardBlocked, replaceProfile);
+  const tabBlocked =
+    hardBlocked && !ALWAYS_ALLOWED_TABS.includes(activeTab) && !allowSupervisedLogging;
+
+  const diaryState = useFoodDiary(profile, plan, hardBlocked, replaceProfile, {
+    storageMode,
+    initialBundle,
+  });
+
+  // Skip very first emission on mount so opening a customer doesn't write unnecessarily
+  const hasMountedRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (storageMode !== 'cloud' || !customerId || !onCloudBundleChange) return;
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    onCloudBundleChange(customerId, diaryState.workspaceBundle);
+  }, [storageMode, customerId, onCloudBundleChange, diaryState.workspaceBundle]);
 
   useEffect(() => {
     if (!pendingScrollId) return;
@@ -117,7 +172,13 @@ export function App() {
       }}
       exportDisabled={hardBlocked}
       onReset={resetProfile}
+      headerAccountSlot={headerAccountSlot}
+      topBannerSlot={activeTab !== 'customers' ? topBannerSlot : null}
     >
+      {activeTab === 'customers' && (
+        <CustomersPage onOpenCustomerDashboard={() => setActiveTab('overview')} />
+      )}
+
       {tabBlocked && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4">
           <SafetyBanner safety={plan.safety} />
@@ -386,10 +447,7 @@ export function App() {
       )}
 
       {!hardBlocked && activeTab === 'portions' && (
-        <PortionsPage
-          foods={diaryState.allFoods}
-          customRecipes={diaryState.customRecipes}
-        />
+        <PortionsPage foods={diaryState.allFoods} customRecipes={diaryState.customRecipes} />
       )}
 
       {activeTab === 'knowledge' && <KnowledgePage />}
@@ -425,6 +483,192 @@ export function App() {
         />
       )}
     </DashboardLayout>
+  );
+};
+
+const AppShell: React.FC = () => {
+  const { user } = useAuth();
+  const {
+    isCloudMode,
+    activeCustomerId,
+    activeBundle,
+    workspaceRevision,
+    bundleLoading,
+    bundleError,
+    customersLoading,
+    legacyLocalSummary,
+    migrationModalOpen,
+    openMigrationModal,
+    closeMigrationModal,
+    scheduleBundleSync,
+    selectCustomer,
+  } = useCustomerWorkspace();
+
+  const [activeTab, setActiveTab] = useState<NavTabId>('overview');
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState<boolean>(false);
+
+  const headerAccountSlot = (
+    <AccountHeaderControls
+      onOpenCustomersPage={() => setActiveTab('customers')}
+      onOpenAccountSettings={() => setAccountSettingsOpen(true)}
+    />
+  );
+
+  const topBannerSlot = (
+    <ActiveCustomerContextBanner onOpenCustomersPage={() => setActiveTab('customers')} />
+  );
+
+  const renderBody = () => {
+    // 1. Guest Mode (unauthenticated): 100% local LocalStorage workflow
+    if (!isCloudMode || !user) {
+      return (
+        <NutritionWorkspace
+          key="guest-local"
+          storageMode="local"
+          customerId={null}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          headerAccountSlot={headerAccountSlot}
+          topBannerSlot={null}
+        />
+      );
+    }
+
+    // 2. Authenticated Cloud Mode with loaded customer bundle:
+    // Mounting with a customer-scoped React key guarantees ZERO cross-customer state bleed!
+    if (activeCustomerId && activeBundle && !bundleLoading) {
+      return (
+        <NutritionWorkspace
+          key={`cloud:${user.id}:${activeCustomerId}:rev${workspaceRevision}`}
+          storageMode="cloud"
+          customerId={activeCustomerId}
+          initialBundle={activeBundle}
+          onCloudBundleChange={scheduleBundleSync}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          headerAccountSlot={headerAccountSlot}
+          topBannerSlot={topBannerSlot}
+        />
+      );
+    }
+
+    // 3. Authenticated Cloud Mode while loading a customer OR when user has 0 customers yet
+    return (
+      <DashboardLayout
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onCopySummary={async () => false}
+        onPrint={() => {}}
+        exportDisabled={true}
+        onReset={() => {}}
+        hideResetButton={true}
+        headerAccountSlot={headerAccountSlot}
+        topBannerSlot={activeTab !== 'customers' ? topBannerSlot : null}
+      >
+        {activeTab === 'customers' ? (
+          <CustomersPage onOpenCustomerDashboard={() => setActiveTab('overview')} />
+        ) : activeTab === 'portions' ? (
+          <PortionsPage foods={FOOD_DATABASE_V2} customRecipes={[]} />
+        ) : activeTab === 'knowledge' ? (
+          <KnowledgePage />
+        ) : activeTab === 'sources' ? (
+          <SourcesPage />
+        ) : bundleLoading || customersLoading ? (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center space-y-3">
+            <Loader2 className="w-7 h-7 animate-spin text-[#176B57] mx-auto" />
+            <p className="text-sm font-semibold text-slate-800">
+              Đang tải dữ liệu hồ sơ khách hàng từ Supabase...
+            </p>
+            <p className="text-xs text-slate-500">
+              Hệ thống bảo vệ đồng bộ độc lập để tránh lẫn dữ liệu giữa các hồ sơ.
+            </p>
+          </div>
+        ) : bundleError ? (
+          <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-3">
+            <p className="text-sm font-bold text-rose-700">{bundleError}</p>
+            <div className="flex justify-center gap-2">
+              {activeCustomerId && (
+                <button
+                  type="button"
+                  onClick={() => void selectCustomer(activeCustomerId)}
+                  className="px-4 py-2 rounded-xl bg-[#176B57] text-white text-xs font-semibold"
+                >
+                  Thử tải lại
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('customers')}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700"
+              >
+                Quay lại Khách hàng của tôi
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200/80 p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#176B57]/10 text-[#176B57] mx-auto flex items-center justify-center">
+              <Users className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-bold text-slate-900">
+                Chọn hoặc tạo hồ sơ khách hàng đầu tiên
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Tài khoản của bạn hiện chưa có hồ sơ khách hàng nào đang mở. Tạo hồ sơ dinh dưỡng
+                cho chính bạn, thêm khách hàng mới hoặc chuyển dữ liệu cũ từ thiết bị này.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab('customers')}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#176B57] hover:bg-[#135948] text-white text-xs font-semibold"
+              >
+                <UserPlus className="w-4 h-4" />
+                Mở trang Khách hàng của tôi
+              </button>
+              {legacyLocalSummary?.hasMeaningfulData && (
+                <button
+                  type="button"
+                  onClick={openMigrationModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#176B57] text-[#176B57] hover:bg-[#176B57]/5 text-xs font-semibold"
+                >
+                  <CloudUpload className="w-4 h-4" />
+                  Chuyển dữ liệu từ thiết bị này
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </DashboardLayout>
+    );
+  };
+
+  return (
+    <>
+      {renderBody()}
+      <AuthModal />
+      <AccountSettingsModal
+        open={accountSettingsOpen}
+        onClose={() => setAccountSettingsOpen(false)}
+      />
+      <LocalMigrationModal
+        open={migrationModalOpen}
+        onClose={closeMigrationModal}
+        onCompleted={() => setActiveTab('overview')}
+      />
+    </>
+  );
+};
+
+export function App() {
+  return (
+    <AuthProvider>
+      <CustomerWorkspaceProvider>
+        <AppShell />
+      </CustomerWorkspaceProvider>
+    </AuthProvider>
   );
 }
 

@@ -28,6 +28,7 @@ export default defineConfig({
             if (id.includes('d3-') || id.includes('victory-vendor') || id.includes('lodash')) {
               return 'charts-vendor';
             }
+            if (id.includes('@supabase')) return 'supabase-vendor';
             if (id.includes('react-dom') || id.includes('react/') || id.includes('scheduler')) {
               return 'react-vendor';
             }

@@ -91,11 +91,15 @@ import { customRecipeToPlannerFood } from '../lib/planner/allergySafety';
 import {
   ALL_ESSENTIAL_FATTY_ACID_IDS,
   AppSettingsV2,
+  DEFAULT_APP_SETTINGS_V2,
+  DEFAULT_FOOD_PREFERENCES,
+  DEFAULT_HYDRATION_SETTINGS,
   ensureV2StorageMigration,
   exportAllDataJson,
   exportDiariesToCsv,
   exportHydrationToCsv,
   exportMicronutrientsToCsv,
+  FullExportPayloadV2,
   loadAppSettingsV2,
   loadCustomFoods,
   loadCustomRecipes,
@@ -116,8 +120,11 @@ import {
   saveHydrationSettings,
   saveMealPlan,
   saveWeightLogs,
+  SCHEMA_VERSION,
   validateAndImportDataJson,
 } from '../services/storageV2';
+import { parseBackupJsonPure } from '../lib/migration/localToCloudMigration';
+import { CustomerWorkspaceBundle } from '../types/customer';
 import {
   CustomRecipe,
   DailyDiary,
@@ -174,37 +181,77 @@ function hasTodayPlanSnapshotChanged(a: DailyDiary, b: DailyDiary): boolean {
   return false;
 }
 
+export interface UseFoodDiaryOptions {
+  storageMode?: 'local' | 'cloud';
+  initialBundle?: CustomerWorkspaceBundle;
+}
+
 export function useFoodDiary(
   profile: UserProfile,
   plan: NutritionPlanSummary,
   isProfileBlocked = false,
-  onProfileImported?: (importedProfile: UserProfile) => void
+  onProfileImported?: (importedProfile: UserProfile) => void,
+  options?: UseFoodDiaryOptions
 ) {
-  useEffect(() => {
-    ensureV2StorageMigration();
-  }, []);
+  const isCloudMode = options?.storageMode === 'cloud';
+  const initialBundle = options?.initialBundle;
 
-  const [appSettings, setAppSettings] = useState<AppSettingsV2>(() => loadAppSettingsV2());
+  useEffect(() => {
+    if (isCloudMode) return;
+    ensureV2StorageMigration();
+  }, [isCloudMode]);
+
+  const persistDiaries = useCallback(
+    (next: Record<string, DailyDiary>): { ok: boolean; error?: string } =>
+      isCloudMode ? { ok: true } : saveDiaries(next),
+    [isCloudMode]
+  );
+  const persistMealPlan = useCallback(
+    (next: MealPlan | null): { ok: boolean; error?: string } =>
+      isCloudMode ? { ok: true } : saveMealPlan(next),
+    [isCloudMode]
+  );
+  const persistHydrationLogs = useCallback(
+    (next: Record<string, DailyHydrationLog>): { ok: boolean; error?: string } =>
+      isCloudMode ? { ok: true } : saveHydrationLogs(next),
+    [isCloudMode]
+  );
+
+  const [appSettings, setAppSettings] = useState<AppSettingsV2>(() =>
+    isCloudMode ? (initialBundle?.appSettings ?? { ...DEFAULT_APP_SETTINGS_V2 }) : loadAppSettingsV2()
+  );
   const todayStr = getTodayDateString(appSettings.timezone);
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [diaries, setDiaries] = useState<Record<string, DailyDiary>>(() => loadDiaries());
-  const [customFoods, setCustomFoods] = useState<Food[]>(() => loadCustomFoods());
-  const [customRecipes, setCustomRecipes] = useState<CustomRecipe[]>(() => loadCustomRecipes());
+  const [diaries, setDiaries] = useState<Record<string, DailyDiary>>(() =>
+    isCloudMode ? (initialBundle?.diaries ?? {}) : loadDiaries()
+  );
+  const [customFoods, setCustomFoods] = useState<Food[]>(() =>
+    isCloudMode ? (initialBundle?.customFoods ?? []) : loadCustomFoods()
+  );
+  const [customRecipes, setCustomRecipes] = useState<CustomRecipe[]>(() =>
+    isCloudMode ? (initialBundle?.customRecipes ?? []) : loadCustomRecipes()
+  );
   const [preferences, setPreferences] = useState<UserFoodPreferences>(() =>
-    loadFoodPreferences()
+    isCloudMode
+      ? (initialBundle?.preferences ?? { ...DEFAULT_FOOD_PREFERENCES })
+      : loadFoodPreferences()
   );
   const [hydrationLogs, setHydrationLogs] = useState<Record<string, DailyHydrationLog>>(() =>
-    loadHydrationLogs()
+    isCloudMode ? (initialBundle?.hydrationLogs ?? {}) : loadHydrationLogs()
   );
   const [hydrationSettings, setHydrationSettings] = useState<HydrationGoalSettings>(() =>
-    loadHydrationSettings()
+    isCloudMode
+      ? (initialBundle?.hydrationSettings ?? { ...DEFAULT_HYDRATION_SETTINGS })
+      : loadHydrationSettings()
   );
   const [weightLogs, setWeightLogs] = useState<WeightLogEntry[]>(() =>
-    loadWeightLogs(loadAppSettingsV2().timezone)
+    isCloudMode ? (initialBundle?.weightLogs ?? []) : loadWeightLogs(loadAppSettingsV2().timezone)
   );
   const [mealPlan, setMealPlan] = useState<MealPlan | null>(() =>
-    reconcileMealPlanWithDiaries(loadMealPlan(), loadDiaries())
+    isCloudMode
+      ? reconcileMealPlanWithDiaries(initialBundle?.mealPlan ?? null, initialBundle?.diaries ?? {})
+      : reconcileMealPlanWithDiaries(loadMealPlan(), loadDiaries())
   );
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
 
@@ -219,7 +266,7 @@ export function useFoodDiary(
   const hydrationLinkSeqRef = useRef<number>(0);
 
   useEffect(() => {
-    const res = saveDiaries(diaries);
+    const res = persistDiaries(diaries);
     if (!res.ok && res.error) setStorageWarning(res.error);
     // Keep v0.4 MealPlan diary links synchronized whenever diary entries are edited or deleted
     setMealPlan((prev) => {
@@ -227,40 +274,46 @@ export function useFoodDiary(
       const reconciled = reconcileMealPlanWithDiaries(prev, diaries);
       return reconciled ?? prev;
     });
-  }, [diaries]);
+  }, [diaries, persistDiaries]);
 
   useEffect(() => {
-    const res = saveMealPlan(mealPlan);
+    const res = persistMealPlan(mealPlan);
     if (!res.ok && res.error) setStorageWarning(res.error);
-  }, [mealPlan]);
+  }, [mealPlan, persistMealPlan]);
 
   useEffect(() => {
-    saveHydrationLogs(hydrationLogs);
-  }, [hydrationLogs]);
+    persistHydrationLogs(hydrationLogs);
+  }, [hydrationLogs, persistHydrationLogs]);
 
   useEffect(() => {
+    if (isCloudMode) return;
     saveWeightLogs(weightLogs, appSettings.timezone);
-  }, [weightLogs, appSettings.timezone]);
+  }, [isCloudMode, weightLogs, appSettings.timezone]);
 
   useEffect(() => {
+    if (isCloudMode) return;
     saveHydrationSettings(hydrationSettings);
-  }, [hydrationSettings]);
+  }, [isCloudMode, hydrationSettings]);
 
   useEffect(() => {
+    if (isCloudMode) return;
     saveCustomFoods(customFoods);
-  }, [customFoods]);
+  }, [isCloudMode, customFoods]);
 
   useEffect(() => {
+    if (isCloudMode) return;
     saveCustomRecipes(customRecipes);
-  }, [customRecipes]);
+  }, [isCloudMode, customRecipes]);
 
   useEffect(() => {
+    if (isCloudMode) return;
     saveFoodPreferences(preferences);
-  }, [preferences]);
+  }, [isCloudMode, preferences]);
 
   useEffect(() => {
+    if (isCloudMode) return;
     saveAppSettingsV2(appSettings);
-  }, [appSettings]);
+  }, [isCloudMode, appSettings]);
 
   const allFoods = useMemo(() => [...customFoods, ...FOOD_DATABASE_V2], [customFoods]);
 
@@ -686,7 +739,7 @@ export function useFoodDiary(
         }
         const committedHyd = hydCheck.entry;
         hydrationLogsRef.current = { ...hydrationLogsRef.current, [targetDate]: hydCheck.log };
-        saveHydrationLogs(hydrationLogsRef.current);
+        persistHydrationLogs(hydrationLogsRef.current);
         setHydrationLogs((prev) => {
           const baseLog =
             prev[targetDate] ?? createEmptyHydrationLog(targetDate, profile, hydrationSettings);
@@ -784,7 +837,7 @@ export function useFoodDiary(
               if (res.ok) {
                 const nextHydLogs = { ...hydrationLogsRef.current, [selectedDate]: res.log };
                 hydrationLogsRef.current = nextHydLogs;
-                saveHydrationLogs(nextHydLogs);
+                persistHydrationLogs(nextHydLogs);
               }
             }
           }
@@ -862,7 +915,7 @@ export function useFoodDiary(
               [selectedDate]: removeHydrationEntryFromLog(curHyd, entry.id),
             };
             hydrationLogsRef.current = nextHydLogs;
-            saveHydrationLogs(nextHydLogs);
+            persistHydrationLogs(nextHydLogs);
           }
         }
         setHydrationLogs((prev) => {
@@ -1566,7 +1619,38 @@ export function useFoodDiary(
     setWeightLogs((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const exportJsonBackup = useCallback(() => exportAllDataJson(), []);
+  const exportJsonBackup = useCallback(() => {
+    if (!isCloudMode) {
+      return exportAllDataJson();
+    }
+    const payload: FullExportPayloadV2 = {
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      profile,
+      diaries,
+      customFoods,
+      customRecipes,
+      preferences,
+      appSettings,
+      hydrationLogs,
+      hydrationSettings,
+      mealPlan,
+      weightLogs,
+    };
+    return JSON.stringify(payload, null, 2);
+  }, [
+    isCloudMode,
+    profile,
+    diaries,
+    customFoods,
+    customRecipes,
+    preferences,
+    appSettings,
+    hydrationLogs,
+    hydrationSettings,
+    mealPlan,
+    weightLogs,
+  ]);
   const exportCsvBackup = useCallback(() => exportDiariesToCsv(diaries), [diaries]);
   const exportMicronutrientsCsv = useCallback(
     () =>
@@ -1627,7 +1711,7 @@ export function useFoodDiary(
         return { ok: false, error: res.error };
       }
       const reconciled = reconcileMealPlanWithDiaries(res.mealPlan, diariesRef.current);
-      const saveRes = saveMealPlan(reconciled);
+      const saveRes = persistMealPlan(reconciled);
       if (!saveRes.ok) {
         if (saveRes.error) setStorageWarning(saveRes.error);
         return { ok: false, error: saveRes.error };
@@ -1696,7 +1780,7 @@ export function useFoodDiary(
       });
       const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
       if (reconciled) {
-        saveMealPlan(reconciled);
+        persistMealPlan(reconciled);
         mealPlanRef.current = reconciled;
         setMealPlan(reconciled);
       }
@@ -1740,7 +1824,7 @@ export function useFoodDiary(
       });
       const reconciled = reconcileMealPlanWithDiaries(next, diariesRef.current);
       if (reconciled) {
-        saveMealPlan(reconciled);
+        persistMealPlan(reconciled);
         mealPlanRef.current = reconciled;
         setMealPlan(reconciled);
       }
@@ -1964,7 +2048,7 @@ export function useFoodDiary(
       }
       const reconciled = reconcileMealPlanWithDiaries(res.mealPlan, diariesRef.current);
       if (reconciled) {
-        saveMealPlan(reconciled);
+        persistMealPlan(reconciled);
         mealPlanRef.current = reconciled;
         setMealPlan(reconciled);
       }
@@ -1996,8 +2080,8 @@ export function useFoodDiary(
   const deleteMealPlan = useCallback(() => {
     mealPlanRef.current = null;
     setMealPlan(null);
-    saveMealPlan(null);
-  }, []);
+    persistMealPlan(null);
+  }, [persistMealPlan]);
 
   /**
    * Idempotently confirms a single planned item as eaten and logs (or links) it in DailyDiary.
@@ -2084,7 +2168,7 @@ export function useFoodDiary(
           redistributionOpts(baseDiary)
         );
         const nextDiaries = { ...diariesRef.current, [params.date]: linkedDiary };
-        const persisted = saveDiaries(nextDiaries);
+        const persisted = persistDiaries(nextDiaries);
         if (!persisted.ok) {
           if (persisted.error) setStorageWarning(persisted.error);
           return { ok: false, error: persisted.error ?? 'Lỗi lưu nhật ký.' };
@@ -2099,7 +2183,7 @@ export function useFoodDiary(
           stableItemId: plannedItem.stableItemId,
           diaryEntryId: existingManual.id,
         });
-        saveMealPlan(nextPlan);
+        persistMealPlan(nextPlan);
         mealPlanRef.current = nextPlan;
         setMealPlan(nextPlan);
         return { ok: true, diaryEntryId: existingManual.id };
@@ -2244,7 +2328,7 @@ export function useFoodDiary(
         redistributionOpts(modifiedDiary)
       );
       const nextDiaries = { ...diariesRef.current, [params.date]: redistributed };
-      const persisted = saveDiaries(nextDiaries);
+      const persisted = persistDiaries(nextDiaries);
       if (!persisted.ok) {
         if (persisted.error) setStorageWarning(persisted.error);
         return { ok: false, error: persisted.error ?? 'Lỗi lưu bản ghi vào nhật ký.' };
@@ -2255,7 +2339,7 @@ export function useFoodDiary(
 
       if (pendingHydLog) {
         const nextHydLogs = { ...hydrationLogsRef.current, [params.date]: pendingHydLog };
-        saveHydrationLogs(nextHydLogs);
+        persistHydrationLogs(nextHydLogs);
         hydrationLogsRef.current = nextHydLogs;
         setHydrationLogs(nextHydLogs);
       }
@@ -2267,7 +2351,7 @@ export function useFoodDiary(
         stableItemId: plannedItem.stableItemId,
         diaryEntryId: newMealItem.id,
       });
-      saveMealPlan(nextPlan);
+      persistMealPlan(nextPlan);
       mealPlanRef.current = nextPlan;
       setMealPlan(nextPlan);
 
@@ -2340,6 +2424,34 @@ export function useFoodDiary(
 
   const importJsonBackup = useCallback(
     (rawJson: string) => {
+      if (isCloudMode) {
+        const parsed = parseBackupJsonPure(rawJson);
+        if (!parsed.ok || !parsed.bundle) {
+          return { ok: false, error: parsed.error };
+        }
+        const importedBundle = parsed.bundle;
+        if (onProfileImported) {
+          onProfileImported({
+            ...importedBundle.profile,
+            id: profile.id,
+            name: profile.name,
+          });
+        }
+        diariesRef.current = importedBundle.diaries;
+        setDiaries(importedBundle.diaries);
+        setCustomFoods(importedBundle.customFoods);
+        setCustomRecipes(importedBundle.customRecipes);
+        setPreferences(importedBundle.preferences);
+        setAppSettings(importedBundle.appSettings);
+        hydrationLogsRef.current = importedBundle.hydrationLogs;
+        setHydrationLogs(importedBundle.hydrationLogs);
+        setHydrationSettings(importedBundle.hydrationSettings);
+        setWeightLogs(importedBundle.weightLogs);
+        mealPlanRef.current = importedBundle.mealPlan;
+        setMealPlan(importedBundle.mealPlan);
+        return { ok: true };
+      }
+
       const res = validateAndImportDataJson(rawJson);
       if (res.ok && res.imported) {
         if (onProfileImported) {
@@ -2364,7 +2476,34 @@ export function useFoodDiary(
       }
       return res;
     },
-    [onProfileImported]
+    [isCloudMode, onProfileImported, profile.id, profile.name]
+  );
+
+  const workspaceBundle = useMemo<CustomerWorkspaceBundle>(
+    () => ({
+      profile,
+      diaries,
+      customFoods,
+      customRecipes,
+      preferences,
+      appSettings,
+      hydrationLogs,
+      hydrationSettings,
+      mealPlan,
+      weightLogs,
+    }),
+    [
+      profile,
+      diaries,
+      customFoods,
+      customRecipes,
+      preferences,
+      appSettings,
+      hydrationLogs,
+      hydrationSettings,
+      mealPlan,
+      weightLogs,
+    ]
   );
 
   return {
@@ -2463,5 +2602,6 @@ export function useFoodDiary(
     deleteMealPlan,
     confirmMealPlanItemToDiary,
     confirmMealPlanWholeMealToDiary,
+    workspaceBundle,
   };
 }

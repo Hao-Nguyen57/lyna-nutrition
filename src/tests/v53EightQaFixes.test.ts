@@ -565,11 +565,11 @@ describe('v0.5.3 – Regression suite for all 8 QA fixes', () => {
   // LỖI 8 — Unified single-source app version v0.5.3
   // =========================================================================
   it('Bug #8: synchronizes single-source version v0.5.3 across package.json, package-lock.json, Sidebar, Copy Summary, and PDF exports', () => {
-    expect(pkg.version).toBe('0.5.3');
-    expect(pkgLock.version).toBe('0.5.3');
-    expect((pkgLock.packages as Record<string, { version?: string }>)[''].version).toBe('0.5.3');
-    expect(APP_VERSION).toBe('0.5.3');
-    expect(APP_VERSION_TAG).toBe('v0.5.3');
+    expect(pkg.version).toBe('0.6.0');
+    expect(pkgLock.version).toBe(pkg.version);
+    expect((pkgLock.packages as Record<string, { version?: string }>)[''].version).toBe(pkg.version);
+    expect(APP_VERSION).toBe(pkg.version);
+    expect(APP_VERSION_TAG).toBe(`v${pkg.version}`);
 
     // Sidebar displays v0.5.3
     const layoutHtml = renderToStaticMarkup(
@@ -583,7 +583,7 @@ describe('v0.5.3 – Regression suite for all 8 QA fixes', () => {
         children: React.createElement('div', null, 'content'),
       })
     );
-    expect(layoutHtml).toContain('v0.5.3 · Lyna Pharmtech');
+    expect(layoutHtml).toContain(`${APP_VERSION_TAG} · Lyna Pharmtech`);
 
     // Copy summary starts with === LYNA NUTRITION v0.5.3 ===
     const plan = computeNutritionPlan(BASE_PROFILE);
@@ -599,11 +599,11 @@ describe('v0.5.3 – Regression suite for all 8 QA fixes', () => {
       dailyPortions: portions,
     });
     const summaryText = buildNutritionSummaryText(BASE_PROFILE, plan, portions, meals);
-    expect(summaryText.split('\n')[0]).toBe('=== LYNA NUTRITION v0.5.3 ===');
+    expect(summaryText.split('\n')[0]).toBe(`=== LYNA NUTRITION ${APP_VERSION_TAG} ===`);
 
     // Overview PDF and Meal Plan PDF carry v0.5.3
     const overviewPdf = buildOverviewPdfModel({ profile: BASE_PROFILE, plan });
-    expect(overviewPdf.header.subtitle).toContain('v0.5.3');
+    expect(overviewPdf.header.subtitle).toContain(APP_VERSION_TAG);
 
     const mealPlanRes = generateSevenDayMealPlan({
       profile: BASE_PROFILE,
@@ -620,6 +620,6 @@ describe('v0.5.3 – Regression suite for all 8 QA fixes', () => {
     const mealPlanHtml = buildMealPlanPrintHtml(mealPlanRes.mealPlan!, {
       name: BASE_PROFILE.name,
     });
-    expect(mealPlanHtml).toContain('LYNA NUTRITION v0.5.3');
+    expect(mealPlanHtml).toContain(`LYNA NUTRITION ${APP_VERSION_TAG}`);
   });
 });

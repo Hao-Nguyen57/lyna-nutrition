@@ -15,10 +15,12 @@ import {
   RotateCcw,
   Sparkles,
   User,
+  Users,
 } from 'lucide-react';
 
 export type NavTabId =
   | 'overview'
+  | 'customers'
   | 'diary'
   | 'planner'
   | 'profile'
@@ -37,6 +39,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard },
+  { id: 'customers', label: 'Khách hàng của tôi', shortLabel: 'Khách hàng', icon: Users },
   { id: 'diary', label: 'Nhật ký ăn uống', shortLabel: 'Nhật ký', icon: CalendarDays },
   { id: 'planner', label: 'Thực đơn thông minh', shortLabel: 'Thực đơn', icon: CalendarRange },
   { id: 'profile', label: 'Hồ sơ cá nhân', shortLabel: 'Cá nhân', icon: User },
@@ -63,6 +66,12 @@ interface DashboardLayoutProps {
   onPrint: () => void;
   exportDisabled: boolean;
   onReset: () => void;
+  /** Optional v0.6.0 account / customer switcher slot in top header */
+  headerAccountSlot?: React.ReactNode;
+  /** Optional v0.6.0 persistent active-customer banner above main content */
+  topBannerSlot?: React.ReactNode;
+  /** Hide Reset button when no active customer is loaded in cloud mode */
+  hideResetButton?: boolean;
   children: React.ReactNode;
 }
 
@@ -73,6 +82,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   onPrint,
   exportDisabled,
   onReset,
+  headerAccountSlot,
+  topBannerSlot,
+  hideResetButton = false,
   children,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -173,41 +185,43 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {headerAccountSlot}
             <button
               type="button"
               onClick={handleCopy}
               disabled={exportDisabled}
-              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700"
+              className="lg:hidden inline-flex items-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700"
               title="Sao chép kết quả"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-[#176B57]" /> : <Copy className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{copied ? 'Đã chép' : 'Sao chép'}</span>
             </button>
             <button
               type="button"
               onClick={onPrint}
               disabled={exportDisabled}
-              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700"
+              className="lg:hidden inline-flex items-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700"
               title="In hoặc lưu PDF"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">In / PDF</span>
             </button>
-            <button
-              type="button"
-              onClick={onReset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600"
-              title="Đặt lại toàn bộ dữ liệu"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Reset dữ liệu</span>
-            </button>
+            {!hideResetButton && (
+              <button
+                type="button"
+                onClick={onReset}
+                className="inline-flex items-center gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600"
+                title="Đặt lại toàn bộ dữ liệu"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Reset dữ liệu</span>
+              </button>
+            )}
           </div>
         </header>
 
         {/* Page Content */}
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          {topBannerSlot}
           {children}
         </main>
       </div>

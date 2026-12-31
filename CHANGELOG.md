@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## v0.6.0 – User Accounts & Customer Management (2026-12-31)
+
+### Tính năng mới
+- **Hệ thống tài khoản Supabase Auth & Chế độ khách (`src/lib/supabase/client.ts`, `src/contexts/AuthContext.tsx`, `src/components/auth/*`)**:
+  - Hỗ trợ đầy đủ đăng ký (họ tên, email, mật khẩu >= 8 ký tự, đồng ý Điều khoản sử dụng & Chính sách bảo mật có lưu phiên bản), xác thực email kèm gửi lại email xác thực, đăng nhập/đăng xuất, quên & đặt lại mật khẩu (`PASSWORD_RECOVERY`), đổi mật khẩu, chỉnh sửa thông tin tài khoản và gửi/hủy yêu cầu xóa tài khoản.
+  - Giữ nguyên hoàn toàn Chế độ khách cục bộ cho người chưa đăng nhập; chỉ yêu cầu đăng nhập cho **Khách hàng của tôi** và đồng bộ trực tuyến.
+  - Tự động dọn sạch bộ nhớ phiên tạm của tài khoản (`lyna_v06_account_cache_*`) khi đăng xuất mà không ảnh hưởng dữ liệu Chế độ khách.
+- **Module Khách hàng của tôi (`src/pages/CustomersPage.tsx`, `src/components/customers/*`, `src/contexts/CustomerWorkspaceContext.tsx`)**:
+  - Quản lý nhiều hồ sơ khách hàng độc lập và hồ sơ dinh dưỡng cho chính mình; cấp mã khách hàng tự động theo từng chủ tài khoản (`KH-0001`, `KH-0002`...).
+  - Tìm kiếm theo tên/mã/SĐT/ghi chú, lọc theo trạng thái theo dõi, sắp xếp, chỉnh sửa, quản lý ghi chú tư vấn (`customer_notes`), lưu trữ, khôi phục và xóa hồ sơ có xác nhận.
+  - Bộ chuyển đổi nhanh khách hàng ở thanh tiêu đề, thanh nhận diện cố định khách hàng đang quản lý và trạng thái đồng bộ (`Đang lưu...` / `Đã lưu` / `Mất mạng · Thử lại` / `Hết phiên · Đăng nhập lại`).
+  - Kiểm soát chuyển đổi khách hàng bất đồng bộ (flush theo đúng `customerId` trước khi chuyển, kiểm tra `switchEpochRef` loại bỏ phản hồi cũ và gắn React `key` theo khách hàng để không lẫn trạng thái giữa các hồ sơ).
+- **Supabase Database Schema & Bảo mật RLS (`supabase/migrations/20261231042326_v060_core_schema.sql`, `supabase/migrations/20261231042406_v060_rls_and_security.sql`)**:
+  - Thiết kế 12 bảng dữ liệu chuẩn hóa gắn `owner_id` và `customer_id`, bật RLS toàn bộ, thu hồi quyền `PUBLIC`/`anon`, áp dụng policy theo `(select auth.uid())`, cùng trigger chặn sửa trái phép `owner_id`, `customer_id`, `meal_plan_id`, `author_id`, `user_id` và `default_customer_id`.
+- **Chuyển dữ liệu LocalStorage & JSON (`src/lib/migration/localToCloudMigration.ts`, `src/components/migration/LocalMigrationModal.tsx`)**:
+  - Phát hiện dữ liệu cục bộ trên thiết bị, hỗ trợ sao lưu JSON trước khi chuyển, chọn tạo mới hoặc gộp vào khách hàng hiện có với cơ chế khử trùng lặp, hỗ trợ nhập từ tệp JSON khi đổi trình duyệt/domain, không tự động xóa LocalStorage cũ.
+- **Kiểm thử & Tài liệu bàn giao (`src/tests/v60UserAccountsAndCustomers.test.ts`, `docs/V0.6.0_HANDOFF_GUIDE.md`, `docs/V0.6.0_TEST_AND_SECURITY_REPORT.md`)**:
+  - Tổng **233/233 test PASS** (26 file test), **59/59 kiểm thử cô lập RLS & API trực tiếp** giữa 2 tài khoản A/B trên Supabase dev/staging, 0 cảnh báo Security Advisors, đã kiểm thử Chrome Desktop & Mobile.
+
+## v0.5.0 – v0.5.4 (Tóm tắt các mốc trước v0.6.0)
+- **v0.5.4**: Tối ưu thuật toán tìm kiếm tiếng Việt có dấu/không dấu chính xác theo từ nguyên và tích hợp tìm kiếm sản phẩm Lyna (S2, S3, Ultra Colostrum) thống nhất giữa Tra cứu và Nhật ký.
+- **v0.5.3**: Nâng cấp Food Nutrition Explorer 2 cột, đánh giá BMI trẻ em 3–18 tuổi theo VDD QĐ 3777/QĐ-BYT & WHO 2006/2007 và công thức REE Schofield trẻ em.
+- **v0.5.2**: Theo dõi axit béo thiết yếu đồng bộ Tổng quan, thang màu vi chất mới, lịch sử cân nặng theo thời điểm và xuất PDF Tổng quan cá nhân.
+- **v0.5.0 – v0.5.1**: Tích hợp 3 sản phẩm Lyna (*Ultra Colostrum*, *Nordic Seal Omega-3 S2*, *Nordic Seal Omega-3 S3*), mở rộng thư viện 1.300+ thực phẩm/món ăn VDD và đồng bộ nước pha sữa non.
+
 ## v0.4.0 – Smart Meal Planner (Giai đoạn 1: Thực đơn 7 ngày) (2026-12-10)
 
 ### Tính năng mới
